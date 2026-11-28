@@ -304,4 +304,27 @@ describe("historyDb — Phase 2 authoritative task.snapshot", () => {
     assert.equal(healed.phases[0].runs.length, 3);
     assert.ok(healed.phases[0].runs.every((r) => r.phaseId === "__discover_plan__"));
   });
+
+  test("links roadmap planning task and unit tasks via roadmapId and roadmapTitle in listTasksDb", async () => {
+    const repo = await makeTempDir("yimpim-historydb-roadmap-link-");
+    // Planning task starts without roadmapId, then emits roadmap.state
+    appendHistoryEntryDb(repo, "task.start", { taskId: "rm-plan-1", prompt: "Plan roadmap: Portfolio" }, "2026-01-01T00:00:00.000Z", "portfolio", 100);
+    appendHistoryEntryDb(repo, "roadmap.state", { roadmapId: "rm-42", title: "Portfolio Site", done: 0, total: 2, state: "active", units: [] }, "2026-01-01T00:00:05.000Z", "portfolio", 100);
+    appendHistoryEntryDb(repo, "task.end", { taskId: "rm-plan-1", state: "done", tokensUsed: 15000, costUsd: 0.12 }, "2026-01-01T00:00:06.000Z", "portfolio", 100);
+
+    // Unit 1 starts with roadmapId + roadmapUnitId
+    appendHistoryEntryDb(repo, "task.start", { taskId: "rm-unit-1", prompt: "Build hero", roadmapId: "rm-42", roadmapUnitId: "u1" }, "2026-01-01T00:01:00.000Z", "portfolio", 100);
+    appendHistoryEntryDb(repo, "roadmap.state", { roadmapId: "rm-42", title: "Portfolio Site", done: 1, total: 2, state: "active", units: [] }, "2026-01-01T00:02:00.000Z", "portfolio", 100);
+    appendHistoryEntryDb(repo, "task.end", { taskId: "rm-unit-1", state: "done", tokensUsed: 20000, costUsd: 0.05 }, "2026-01-01T00:02:01.000Z", "portfolio", 100);
+
+    const { entries } = listTasksDb(repo, 10);
+    assert.equal(entries.length, 2);
+    assert.equal(entries[0].taskId, "rm-unit-1");
+    assert.equal(entries[0].roadmapId, "rm-42");
+    assert.equal(entries[0].roadmapTitle, "Portfolio Site");
+    assert.equal(entries[0].roadmapUnitId, "u1");
+    assert.equal(entries[1].taskId, "rm-plan-1");
+    assert.equal(entries[1].roadmapId, "rm-42");
+    assert.equal(entries[1].roadmapTitle, "Portfolio Site");
+  });
 });

@@ -272,6 +272,10 @@ export interface TaskIndexEntry {
   /** This task's own task.end eventId — where its file's range ends. null while still running. */
   lastEventId: number | null;
   attachments: string[];
+  /** Roadmap linkage when this task is roadmap planning or a roadmap unit. */
+  roadmapId?: string;
+  roadmapTitle?: string;
+  roadmapUnitId?: string;
 }
 
 export interface TaskSnapshotWorker {
@@ -318,6 +322,9 @@ export interface TaskSnapshotWire {
   endedAt: string | null;
   updatedAt: string;
   phases: TaskSnapshotPhase[];
+  roadmapId?: string;
+  roadmapTitle?: string;
+  roadmapUnitId?: string;
 }
 
 /**

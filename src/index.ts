@@ -5189,8 +5189,13 @@ async function main(): Promise<void> {
       if (hint && !referenceDir) console.log(`[ROADMAP] I could not find a folder matching "${hint}", so I am planning from your description alone.`);
       console.log(`[ROADMAP] Planning the whole job${referenceDir ? ` from "${referenceDir}"` : ""}. This can take a minute...`);
       const docs = renderUserDocuments(mergeUnique(userNamedFiles(text, repoRoot), turnDocuments), repoRoot);
-      const made = await createRoadmap(roadmapDeps(), { goal: text, referenceDir, docs });
-      console.log(made.text);
+      const firstLinePrompt = text.split("\n").map((l) => l.trim()).find(Boolean) ?? text;
+      let made: { ok: boolean; text: string } = { ok: false, text: "" };
+      await asOwnTask(`Plan roadmap: ${firstLinePrompt.slice(0, 140)}`, async () => {
+        made = await createRoadmap(roadmapDeps(), { goal: text, referenceDir, docs });
+        console.log(made.text);
+        return made.ok;
+      });
       if (!made.ok) return "handled";
       // Choosing "Plan a roadmap" in the question that carried the spending notice IS the confirmation: it is not asked again.
       if (spendAcknowledged) {

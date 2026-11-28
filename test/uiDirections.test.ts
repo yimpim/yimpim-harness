@@ -50,6 +50,41 @@ describe("the answer", () => {
   test("anything else is references: addresses, paths and names, without the filler words; quoted names stay whole", () => {
     assert.deepEqual(parseReferenceAnswer(`like linear.app and "Stripe dashboard", inspo/home.png`), { mode: "references", inputs: ["linear.app", "Stripe dashboard", "inspo/home.png"] });
   });
+  test("natural-language phone reply resolves images inside ./screenshots without splitting English stopwords into [REFERENCE] lookups", async () => {
+    const dir = tmp();
+    fs.mkdirSync(path.join(dir, "screenshots"), { recursive: true });
+    // Minimal valid 1x1 PNG header bytes
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+    fs.writeFileSync(path.join(dir, "screenshots", "hero.png"), png);
+    fs.writeFileSync(path.join(dir, "screenshots", "projects.jpg"), png);
+    fs.writeFileSync(path.join(dir, "screenshots", "notes.txt"), "ignore me");
+
+    const parsed = parseReferenceAnswer("in the project folder there is a screenshot folder with screenshots for inspiration", dir);
+    assert.deepEqual(parsed, { mode: "references", inputs: ["screenshots/hero.png", "screenshots/projects.jpg"] });
+
+    // Explicit directory reply also expands up to 4 images
+    const dirReply = parseReferenceAnswer("./screenshots", dir);
+    assert.deepEqual(dirReply, { mode: "references", inputs: ["screenshots/hero.png", "screenshots/projects.jpg"] });
+
+    // End-to-end through askForLook: no `[REFERENCE] in:` or `[REFERENCE] folder:` logs
+    const logs: string[] = [];
+    let seenInputs: string[] = [];
+    await askForLook(
+      {
+        visionModels: ["v"],
+        autonomous: false,
+        newProject: true,
+        ask: async () => "in the project folder there is a screenshot folder with screenshots for inspiration",
+        references: async (inputs) => {
+          seenInputs = inputs;
+          return inputs.map((i) => ({ input: i, kind: "image", label: path.basename(i), status: "ok", images: [i] }));
+        },
+      },
+      { repoRoot: dir, call: async () => JSON.stringify({ mood: "editorial", palette: ["#0A0A0A"], type: "Inter", layout: "grid" }), log: (l) => logs.push(l) }
+    );
+    assert.deepEqual(seenInputs, ["screenshots/hero.png", "screenshots/projects.jpg"]);
+    assert.ok(logs.every((l) => !/\[REFERENCE\]\s+(?:in|the|folder|there|with|for|inspiration):/i.test(l)));
+  });
   test("the question offers both choices and asks for a screenshot first", () => {
     assert.match(REFERENCE_QUESTION, /a screenshot works best/);
     assert.ok(REFERENCE_QUESTION.includes(SHOW_DIRECTIONS) && REFERENCE_QUESTION.includes(DECIDE_LOOK));

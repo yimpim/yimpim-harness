@@ -112,6 +112,9 @@ function initSchema(db: DatabaseSync): void {
       started_at       TEXT NOT NULL,
       ended_at         TEXT,
       updated_at       TEXT NOT NULL,
+      roadmap_id       TEXT,
+      roadmap_title    TEXT,
+      roadmap_unit_id  TEXT,
       PRIMARY KEY (repo_root, task_id)
     );
 
@@ -134,6 +137,18 @@ function initSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_events_repo_event_id ON events (repo_root, event_id);
     CREATE INDEX IF NOT EXISTS idx_events_repo_task ON events (repo_root, task_id, seq_order);
     CREATE INDEX IF NOT EXISTS idx_tasks_repo_first ON tasks (repo_root, first_event_id DESC);
+  `);
+
+  // Safe additive column migrations for existing ~/.yimpim/yimpim.db databases.
+  for (const col of ["roadmap_id TEXT", "roadmap_title TEXT", "roadmap_unit_id TEXT"]) {
+    try {
+      db.exec(`ALTER TABLE tasks ADD COLUMN ${col}`);
+    } catch {
+      // Column already exists.
+    }
+  }
+
+  db.exec(`
 
     CREATE TABLE IF NOT EXISTS usage_meta (
       id              INTEGER PRIMARY KEY CHECK (id = 1),
@@ -840,11 +855,15 @@ export function appendHistoryEntryDb(
 
       const prompt = typeof (payload as any).prompt === "string" ? firstLine((payload as any).prompt) : "";
       const attachments = Array.isArray((payload as any).attachments) ? (payload as any).attachments : [];
+      const roadmapId = typeof (payload as any).roadmapId === "string" && (payload as any).roadmapId ? (payload as any).roadmapId : null;
+      const roadmapTitle = typeof (payload as any).roadmapTitle === "string" && (payload as any).roadmapTitle ? (payload as any).roadmapTitle : null;
+      const roadmapUnitId = typeof (payload as any).roadmapUnitId === "string" && (payload as any).roadmapUnitId ? (payload as any).roadmapUnitId : null;
       db.prepare(`
         INSERT INTO tasks (
           repo_root, task_id, repo_name, title, prompt, state, attachments_json,
-          first_event_id, last_event_id, started_at, ended_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, NULL, ?, NULL, ?)
+          first_event_id, last_event_id, started_at, ended_at, updated_at,
+          roadmap_id, roadmap_title, roadmap_unit_id
+        ) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, NULL, ?, NULL, ?, ?, ?, ?)
         ON CONFLICT(repo_root, task_id) DO UPDATE SET
           repo_name = excluded.repo_name,
           title = excluded.title,
@@ -855,8 +874,11 @@ export function appendHistoryEntryDb(
           last_event_id = NULL,
           started_at = excluded.started_at,
           ended_at = NULL,
-          updated_at = excluded.updated_at
-      `).run(norm, taskId, repoName ?? null, prompt, prompt, JSON.stringify(attachments), assignedEventId, at, at);
+          updated_at = excluded.updated_at,
+          roadmap_id = COALESCE(excluded.roadmap_id, tasks.roadmap_id),
+          roadmap_title = COALESCE(excluded.roadmap_title, tasks.roadmap_title),
+          roadmap_unit_id = COALESCE(excluded.roadmap_unit_id, tasks.roadmap_unit_id)
+      `).run(norm, taskId, repoName ?? null, prompt, prompt, JSON.stringify(attachments), assignedEventId, at, at, roadmapId, roadmapTitle, roadmapUnitId);
       updateTaskSnapshotInTx(db, norm, taskId, kind, payload, at, repoName);
     } else {
       const currentOpenTask = openTaskIdByRepo.get(norm) ?? null;
@@ -868,7 +890,33 @@ export function appendHistoryEntryDb(
       db.prepare("INSERT INTO events (repo_root, event_id, task_id, kind, at, payload_json) VALUES (?, ?, ?, ?, ?, ?)")
         .run(norm, assignedEventId, effectiveTaskId, kind, at, JSON.stringify(payload));
 
-      if (kind === "plan.ready" && payloadTaskId) {
+      if (kind === "roadmap.state") {
+        const rmObj = (payload as any).roadmap && typeof (payload as any).roadmap === "object" ? (payload as any).roadmap : payload;
+        const rmId = typeof rmObj?.roadmapId === "string" && rmObj.roadmapId && rmObj.roadmapId !== "*" ? rmObj.roadmapId : null;
+        const rmTitle =
+          typeof (payload as any).title === "string" && (payload as any).title
+            ? firstLine((payload as any).title)
+            : typeof rmObj?.goal === "string" && rmObj.goal
+              ? firstLine(rmObj.goal)
+              : null;
+        if (rmId) {
+          if (currentOpenTask) {
+            db.prepare(`
+              UPDATE tasks
+              SET roadmap_id = COALESCE(roadmap_id, ?),
+                  roadmap_title = COALESCE(?, roadmap_title)
+              WHERE repo_root = ? AND task_id = ?
+            `).run(rmId, rmTitle, norm, currentOpenTask);
+          }
+          if (rmTitle) {
+            db.prepare(`
+              UPDATE tasks
+              SET roadmap_title = COALESCE(?, roadmap_title)
+              WHERE repo_root = ? AND roadmap_id = ?
+            `).run(rmTitle, norm, rmId);
+          }
+        }
+      } else if (kind === "plan.ready" && payloadTaskId) {
         const goal = typeof (payload as any).goal === "string" ? firstLine((payload as any).goal) : null;
         const phaseCount = Array.isArray((payload as any).phases) ? (payload as any).phases.length : null;
         db.prepare(`
@@ -1081,7 +1129,8 @@ export function listTasksDb(
   const rows = db
     .prepare(
       `SELECT task_id, repo_name, title, prompt, state, phase_count, tokens_used, cost_usd,
-              attachments_json, first_event_id, last_event_id, started_at, ended_at
+              attachments_json, first_event_id, last_event_id, started_at, ended_at,
+              roadmap_id, roadmap_title, roadmap_unit_id
        FROM tasks
        WHERE repo_root = ?
        ORDER BY first_event_id DESC`
@@ -1100,6 +1149,9 @@ export function listTasksDb(
       last_event_id: number | null;
       started_at: string;
       ended_at: string | null;
+      roadmap_id: string | null;
+      roadmap_title: string | null;
+      roadmap_unit_id: string | null;
     }>;
 
   const all: TaskIndexEntry[] = rows.map((r) => {
@@ -1121,6 +1173,9 @@ export function listTasksDb(
       firstEventId: r.first_event_id,
       lastEventId: r.last_event_id,
       attachments,
+      ...(r.roadmap_id ? { roadmapId: r.roadmap_id } : {}),
+      ...(r.roadmap_title ? { roadmapTitle: r.roadmap_title } : {}),
+      ...(r.roadmap_unit_id ? { roadmapUnitId: r.roadmap_unit_id } : {}),
     };
     if (typeof r.phase_count === "number") entry.phaseCount = r.phase_count;
     if (typeof r.tokens_used === "number") entry.tokensUsed = r.tokens_used;

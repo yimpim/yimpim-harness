@@ -9,8 +9,8 @@
  */
 import path from "node:path";
 import fs from "node:fs";
-import { gatherReferences, referenceBrowser, describeReferences, type Reference } from "./uiReference.js";
-import { readReferences, writeReads, type ReferenceRead, type Call } from "./referenceRead.js";
+import { gatherReferences, referenceBrowser, describeReferences, describeCues, type Reference } from "./uiReference.js";
+import { readReferences, writeReads, renderReads, type ReferenceRead, type Call } from "./referenceRead.js";
 import type { Renderer } from "./svgRender.js";
 import { hexToOklch } from "./colorlib.js";
 import { directionSystem, parseDirection, buildDesignSystem, type Direction, type DesignSystem, type UiStack } from "./uiDesign.js";
@@ -47,18 +47,164 @@ export const REFERENCE_QUESTION =
   "Before I design the look: is there an app or a site whose look you like? Type image paths, web addresses or a product's " +
   `name, separated by spaces (a screenshot works best). Or choose "${SHOW_DIRECTIONS}" to pick from three looks, or "${DECIDE_LOOK}".`;
 
-export type IntakeAnswer = { mode: "directions" } | { mode: "decide" } | { mode: "references"; inputs: string[] };
+export type IntakeAnswer =
+  | { mode: "directions" }
+  | { mode: "decide" }
+  | { mode: "references"; inputs: string[]; styleNotes?: string };
 
-/** The person's answer: one of the two choices, or their references (quoted names with spaces stay whole). */
-export function parseReferenceAnswer(answer: string | undefined): IntakeAnswer {
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp)$/i;
+const URL_OR_DOMAIN_RE = /^(?:https?:\/\/\S+|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.(?:app|com|io|dev|ai|org|net|co|design|so|xyz|me|gg|sh|site|studio)(?:\/\S*)?)$/i;
+const PATH_LIKE_RE = /^(?:\.{1,2}[\\/]|[a-z0-9._-]+[\\/])[a-z0-9._\\/-]*$/i;
+const FILLER_WORDS_RE = /^(?:like|and|or|the|a|an|look|of|similar|to|something)$/i;
+const PROSE_STOPWORDS = new Set([
+  "in", "on", "at", "by", "for", "from", "with", "into", "onto", "of", "to", "the", "a", "an",
+  "this", "that", "these", "those", "there", "here", "is", "are", "was", "were", "be", "have",
+  "has", "had", "my", "our", "your", "their", "its", "it", "i", "we", "you", "they", "me", "us",
+  "project", "repo", "repository", "workspace", "root", "folder", "dir", "directory", "path",
+  "file", "files", "image", "images", "img", "pic", "pics", "picture", "pictures", "photo",
+  "photos", "screenshot", "screenshots", "screen", "screens", "reference", "references", "ref",
+  "refs", "inspo", "inspiration", "example", "examples", "sample", "samples", "use", "using",
+  "check", "look", "looking", "see", "please", "put", "placed", "saved", "stored", "some",
+  "all", "just", "also", "like", "and", "or", "but", "so", "as", "style", "vibe", "design",
+]);
+
+/**
+ * Scan a workspace-relative directory for image files (.png/.jpg/.jpeg/.webp),
+ * sorted deterministically and capped at `limit` (default 4). Never escapes `repoRoot`.
+ */
+export function scanReferenceDirectory(repoRoot: string, dirPath: string, limit = 4): string[] {
+  const rootAbs = path.resolve(repoRoot);
+  const abs = path.resolve(rootAbs, dirPath);
+  const relToRoot = path.relative(rootAbs, abs);
+  if (relToRoot.startsWith("..") || path.isAbsolute(relToRoot)) return [];
+  try {
+    if (!fs.statSync(abs).isDirectory()) return [];
+    const entries = fs.readdirSync(abs, { withFileTypes: true });
+    const files: string[] = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !IMAGE_EXT_RE.test(entry.name)) continue;
+      const rel = path.relative(rootAbs, path.join(abs, entry.name)).replace(/\\/g, "/");
+      files.push(rel);
+    }
+    files.sort((a, b) => a.localeCompare(b));
+    return files.slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+function resolveDirectoryOrFile(repoRoot: string | undefined, token: string, limit = 4): string[] | null {
+  if (!repoRoot) return null;
+  const rootAbs = path.resolve(repoRoot);
+  const abs = path.resolve(rootAbs, token);
+  const relToRoot = path.relative(rootAbs, abs);
+  if (relToRoot.startsWith("..") || path.isAbsolute(relToRoot)) return null;
+  try {
+    const stat = fs.statSync(abs);
+    if (stat.isDirectory()) return scanReferenceDirectory(repoRoot, token, limit);
+    if (stat.isFile() && IMAGE_EXT_RE.test(token)) return [relToRoot.replace(/\\/g, "/")];
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+const DEFAULT_SCREENSHOT_DIRS = ["screenshots", "screenshot", "references", "inspo", "design-references"];
+
+/**
+ * Parse the user's reply to the visual reference question.
+ *
+ * Handles:
+ *  - "Decide for me" / "Show me 3 directions"
+ *  - Direct URLs, quoted product names, file paths, and directory paths (expanding directories up to 4 images)
+ *  - Natural-language sentences from a phone (e.g. "in the project folder there is a screenshot folder with screenshots for inspiration"),
+ *    scanning matching workspace folders (or `./screenshots` when present) without turning English stopwords into bogus `[REFERENCE]` lookups.
+ */
+export function parseReferenceAnswer(answer: string | undefined, repoRoot?: string): IntakeAnswer {
   const a = (answer ?? "").trim();
   if (!a || a.toLowerCase() === DECIDE_LOOK.toLowerCase() || /^(decide|you decide|no|none|skip|nothing)\b/i.test(a)) return { mode: "decide" };
   if (a.toLowerCase() === SHOW_DIRECTIONS.toLowerCase() || /^(show|directions|options|3|three)\b/i.test(a)) return { mode: "directions" };
-  const inputs: string[] = [];
-  for (const m of a.matchAll(/"([^"]+)"|'([^']+)'|(\S+)/g)) inputs.push(m[1] ?? m[2] ?? m[3]);
-  // "like linear.app and stripe.com" -> the addresses and names, without the filler words.
-  const kept = inputs.map((s) => s.replace(/[,;]+$/, "")).filter((s) => s && !/^(like|and|or|the|a|an|look|of|similar|to|something)$/i.test(s));
-  return kept.length ? { mode: "references", inputs: kept } : { mode: "decide" };
+
+  const rawTokens: Array<{ text: string; quoted: boolean }> = [];
+  for (const m of a.matchAll(/"([^"]+)"|'([^']+)'|(\S+)/g)) {
+    const quoted = m[1] !== undefined || m[2] !== undefined;
+    const text = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+    if (text) rawTokens.push({ text, quoted });
+  }
+
+  const cleanToken = (s: string) => s.replace(/^[(["']+|[),.;:!?\]"']+$/g, "");
+  const unquotedWords = rawTokens.filter((t) => !t.quoted).map((t) => cleanToken(t.text).toLowerCase()).filter(Boolean);
+  const stopwordHits = unquotedWords.filter((w) => PROSE_STOPWORDS.has(w)).length;
+  const isNaturalLanguage = unquotedWords.length >= 5 && stopwordHits >= 3;
+
+  const collected: string[] = [];
+  const pushUnique = (item: string) => {
+    if (item && !collected.includes(item)) collected.push(item);
+  };
+
+  if (isNaturalLanguage) {
+    // 1. Extract explicit quoted names, URLs/domains, and file/dir paths.
+    for (const tok of rawTokens) {
+      if (tok.quoted) {
+        const resolved = resolveDirectoryOrFile(repoRoot, tok.text, 4);
+        if (resolved && resolved.length > 0) resolved.forEach(pushUnique);
+        else pushUnique(tok.text);
+        continue;
+      }
+      const cleaned = cleanToken(tok.text);
+      if (!cleaned) continue;
+      if (URL_OR_DOMAIN_RE.test(cleaned)) {
+        pushUnique(cleaned);
+        continue;
+      }
+      if (PATH_LIKE_RE.test(cleaned) || IMAGE_EXT_RE.test(cleaned)) {
+        const resolved = resolveDirectoryOrFile(repoRoot, cleaned, 4);
+        if (resolved && resolved.length > 0) resolved.forEach(pushUnique);
+        else pushUnique(cleaned);
+        continue;
+      }
+      // Check if an unquoted token directly names an existing directory in repoRoot (e.g. "screenshots").
+      const dirResolved = resolveDirectoryOrFile(repoRoot, cleaned, 4);
+      if (dirResolved && dirResolved.length > 0) {
+        dirResolved.forEach(pushUnique);
+      }
+    }
+
+    // 2. If the sentence mentions screenshots/folder/inspiration (or no explicit image paths were found yet)
+    //    and a standard screenshot folder like `./screenshots` exists in the workspace, scan it automatically.
+    if (repoRoot && collected.filter((c) => IMAGE_EXT_RE.test(c)).length === 0) {
+      const mentionsFolderOrImages = /\b(?:screenshot|screenshots|folder|dir|directory|inspo|inspiration|reference|references|images?|pics?)\b/i.test(a);
+      if (mentionsFolderOrImages || collected.length === 0) {
+        for (const candidateDir of DEFAULT_SCREENSHOT_DIRS) {
+          const imgs = scanReferenceDirectory(repoRoot, candidateDir, 4);
+          if (imgs.length > 0) {
+            imgs.forEach(pushUnique);
+            break;
+          }
+        }
+      }
+    }
+
+    const capped = collected.slice(0, 4);
+    if (capped.length > 0) {
+      return { mode: "references", inputs: capped };
+    }
+    // Natural-language style note with no files/URLs found: do NOT split stopwords into bogus lookups.
+    return { mode: "decide" };
+  }
+
+  // Short structured reply: URLs, paths, directories, or product names.
+  for (const tok of rawTokens) {
+    const cleaned = tok.quoted ? tok.text : tok.text.replace(/[,;]+$/, "");
+    if (!cleaned || (!tok.quoted && FILLER_WORDS_RE.test(cleaned))) continue;
+    const resolved = resolveDirectoryOrFile(repoRoot, cleaned, 4);
+    if (resolved && resolved.length > 0) {
+      resolved.forEach(pushUnique);
+    } else {
+      pushUnique(cleaned);
+    }
+  }
+  return collected.length ? { mode: "references", inputs: collected.slice(0, 4) } : { mode: "decide" };
 }
 
 export interface IntakeResult {
@@ -84,7 +230,7 @@ export async function askForLook(intake: VisualIntake, o: { repoRoot: string; ca
     o.log("[DESIGN] Nobody to ask about the look (or questions are off), so the recommended direction is used.");
     return { mode: "decide", reads: [] };
   }
-  const answer = parseReferenceAnswer(await intake.ask(REFERENCE_QUESTION, [SHOW_DIRECTIONS, DECIDE_LOOK], DECIDE_LOOK));
+  const answer = parseReferenceAnswer(await intake.ask(REFERENCE_QUESTION, [SHOW_DIRECTIONS, DECIDE_LOOK], DECIDE_LOOK), o.repoRoot);
   if (answer.mode !== "references") return { mode: answer.mode, reads: [] };
   const outDir = path.join(o.repoRoot, "design-system", "references");
   const refs = await (intake.references ?? realReferences(o.repoRoot))(answer.inputs, outDir);
@@ -281,4 +427,41 @@ export async function chooseFromDirections(intake: VisualIntake, c: DirectionCon
     direction: chosen.direction,
     note: `Chosen from three directions (design-system/directions.png): ${chosen.n}. ${chosen.pitch}${others.length ? ` Not chosen: ${others.join("; ")}.` : ""}`,
   };
+}
+
+// ----------------------------------------------------------------------------------------------- building from the references
+
+/**
+ * The references as the direction step is given them: what each looks like (measured facts first), what to borrow and what not
+ * to copy. A recalled one (a product named, not seen) is marked to be weighed lightly.
+ */
+export function inspirationForDirection(reads: ReferenceRead[]): string {
+  if (reads.length === 0) return "";
+  return (
+    "The person's references: what they look like, read from their screenshots. Build the direction from these: take their " +
+    "hierarchy, density, surfaces, type and colour restraint as principles, follow what each says to borrow, never copy what it " +
+    "says not to, and never reproduce a reference's logo, name, illustrations, layout or wording. Where they disagree, follow the " +
+    "ones seen over the ones recalled. Measured values are facts about the reference, not a palette to copy: choose this " +
+    "product's own signature colour.\n\n" +
+    renderReads(reads)
+  );
+}
+
+/** For MASTER.md: what each reference contributed, and what was deliberately not copied. */
+export function referencesSection(reads: ReferenceRead[]): string {
+  if (reads.length === 0) return "";
+  return (
+    "## What this was built from\n" +
+    "The look was set from the references the person gave (details in design-system/references/READ.md). Take their principles; " +
+    "never copy them.\n\n" +
+    reads
+      .map(
+        (r) =>
+          `### ${r.label}${r.source === "recalled" ? " (named, not seen)" : ""}\n${r.essence}\n` +
+          (r.measured ? `- Measured on it: ${describeCues(r.measured)}\n` : "") +
+          `- Borrowed:\n${r.borrow.map((b) => `  - ${b}`).join("\n")}\n` +
+          (r.doNotCopy.length ? `- Deliberately not copied:\n${r.doNotCopy.map((b) => `  - ${b}`).join("\n")}\n` : "")
+      )
+      .join("\n")
+  );
 }
