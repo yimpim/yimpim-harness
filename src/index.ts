@@ -5363,6 +5363,15 @@ async function main(): Promise<void> {
     phaseUsageLog = {};
     remote?.push("task.start", { taskId: currentTaskId, runId, prompt, attachments: [] });
     taskRunning = true;
+    remote?.updateStatus({
+      taskId: currentTaskId,
+      activeTaskId: currentTaskId,
+      state: "running",
+      taskRunning: true,
+      taskStatus: "running",
+      goal: prompt.slice(0, 200),
+      phases: [],
+    });
     usageLedger().beginTask(currentTaskId, { repo: path.basename(repoRoot), title: prompt });
     let state: "done" | "failed" = "failed";
     try {
