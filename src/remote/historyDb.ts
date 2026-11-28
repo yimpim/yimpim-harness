@@ -681,13 +681,18 @@ function applyEventToSnapshot(
     const rawPhaseName = typeof (payload as any).phaseName === "string" && (payload as any).phaseName ? (payload as any).phaseName : undefined;
     const normalizedRawPhaseId = normalizeSnapshotPhaseId(rawPhaseId, rawPhaseName);
 
+    const stage = (payload as any).stage;
     const isDiscoveryOrPlanning =
       normalizedRawPhaseId === DISCOVER_PLAN_PHASE_ID ||
       (!normalizedRawPhaseId &&
         (agent.toUpperCase() === "DISCOVERY" ||
           agent.toUpperCase() === "PLANNER" ||
           agent.toUpperCase() === "TESTABILITY_PLANNER" ||
-          (payload as any).stage === "planning"));
+          agent.toUpperCase() === "EXISTENCE" ||
+          agent.toUpperCase() === "ROADMAP_PLANNER" ||
+          stage === "planning" ||
+          stage === "intake" ||
+          stage === "pre_plan"));
 
     const targetPhaseId =
       normalizedRawPhaseId ??

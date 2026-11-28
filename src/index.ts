@@ -6,6 +6,7 @@ import readline from "readline/promises";
 import { emitKeypressEvents } from "node:readline";
 import { execFile } from "child_process";
 import { escapesProject, describeStagedDeletions, filterExistingStagedDeletions } from "./deletionEvidence.js";
+import { TaskScopeController } from "./taskScope.js";
 import { promisify } from "util";
 import { AgentConfig } from "./config.js";
 import { OpenRouterClient } from "./openrouter.js";
@@ -706,7 +707,7 @@ async function checkWhatExists(text: string, client: OpenRouterClient, config: A
     const cheapModels = config.existence.tiered === false ? [] : (config.models.existence ?? config.models.discovery);
     const useCheap = cheapModels.length > 0 && cheapModels.join("|") !== config.models.planner.join("|");
     const counted = (tier: "cheap" | "strong", models: string[]) => async (messages: any[]): Promise<string> => {
-      const out = await runLabeledCompletion({ client, models, messages: messages as any, agentName: "EXISTENCE", jsonMode: true, reason: reportOnly ? "Checking the work against the document" : "Checking what already exists" });
+      const out = await runLabeledCompletion({ client, models, messages: messages as any, agentName: "EXISTENCE", jsonMode: true, stage: "intake", reason: reportOnly ? "Checking the work against the document" : "Checking what already exists" });
       const sys = String(messages[0]?.content ?? "");
       const label = sys === JUDGE_WHOLE_SYSTEM ? "whole-file" : sys === JUDGE_COMBINE_SYSTEM ? "combine" : sys === JUDGE_SYSTEM ? "judge" : "extract";
       countCall(tally, label, tier, messages.map((m) => String(m?.content ?? "")).join(""), out);
@@ -4435,6 +4436,7 @@ async function main(): Promise<void> {
   // session can run many unrelated tasks back to back without restarting,
   // and a client reconciling on runId alone merges all of them into one.
   // Freshly regenerated at the top of every taskLoop iteration below.
+  const taskScope = new TaskScopeController();
   let currentTaskId = "";
   // Distinct from currentTaskId being non-empty: currentTaskId deliberately
   // keeps the JUST-FINISHED task's id after task.end (status pushes during
@@ -4777,7 +4779,16 @@ async function main(): Promise<void> {
       // advisor.answer kinds (which never shipped before, so have no such
       // back-compat constraint) can correctly omit taskId while idle — see
       // translateForRemote's own comment.
-      const translated = foldedPlannerPass ? undefined : translateForRemote(event, currentPhaseForEvents, currentTaskId, eventWorkerId, taskRunning);
+      const translated = foldedPlannerPass
+        ? undefined
+        : translateForRemote(
+            event,
+            currentPhaseForEvents,
+            currentTaskId,
+            eventWorkerId,
+            taskRunning,
+            { roadmapId: taskScope.roadmapId, roadmapUnitId: taskScope.roadmapUnitId }
+          );
       if (translated) remote.push(translated.kind, translated.payload);
       // Usage refreshed after every agent — not just at the handful of
       // phase/task boundaries that already call updateStatus. The RAW event
@@ -5062,7 +5073,7 @@ async function main(): Promise<void> {
     // The libraries the plan names are looked up in the real registry before the roadmap is saved.
     packageNotes: makePackageNotes(),
     complete: (messages) =>
-      runLabeledCompletion({ client, models: config.models.planner, messages: messages as any, agentName: "ROADMAP_PLANNER", jsonMode: true, reason: "Planning the roadmap" }),
+      runLabeledCompletion({ client, models: config.models.planner, messages: messages as any, agentName: "ROADMAP_PLANNER", jsonMode: true, stage: "intake", reason: "Planning the roadmap" }),
     ask:
       isInteractive() || remote?.connected
         ? async (q) =>
@@ -5226,7 +5237,11 @@ async function main(): Promise<void> {
       }
       if (clearlyBig && roadmapExists && !canAsk) {
         console.log("[ROADMAP] A roadmap already exists and nobody is here to ask, so this is added to it.");
-        console.log(await changeRoadmap(roadmapDeps(), text));
+        const firstLinePrompt = text.split("\n").map((l) => l.trim()).find(Boolean) ?? text;
+        await asOwnTask(`Update roadmap: ${firstLinePrompt.slice(0, 140)}`, async () => {
+          console.log(await changeRoadmap(roadmapDeps(), text));
+          return true;
+        });
         return "handled";
       }
     }
@@ -5251,7 +5266,11 @@ async function main(): Promise<void> {
         ["Add it to the roadmap", SINGLE]
       );
       if (!pick.startsWith("Add")) return "single";
-      console.log(await changeRoadmap(roadmapDeps(), text));
+      const firstLinePrompt = text.split("\n").map((l) => l.trim()).find(Boolean) ?? text;
+      await asOwnTask(`Update roadmap: ${firstLinePrompt.slice(0, 140)}`, async () => {
+        console.log(await changeRoadmap(roadmapDeps(), text));
+        return true;
+      });
       return "handled";
     }
     const pick = await ask(
@@ -5298,7 +5317,11 @@ async function main(): Promise<void> {
         return "started";
       }
     } else if (cmd.kind === "add") {
-      console.log(await changeRoadmap(roadmapDeps(), cmd.request));
+      const firstLineReq = cmd.request.split("\n").map((l) => l.trim()).find(Boolean) ?? cmd.request;
+      await asOwnTask(`Update roadmap: ${firstLineReq.slice(0, 140)}`, async () => {
+        console.log(await changeRoadmap(roadmapDeps(), cmd.request));
+        return true;
+      });
     } else if (cmd.kind === "sync") {
       const drift = checkDrift(repoRoot);
       const n = drift ? absorbUncovered(repoRoot, drift.uncovered) : 0;
@@ -5348,7 +5371,7 @@ async function main(): Promise<void> {
       await work();
       return;
     }
-    currentTaskId = `task-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    currentTaskId = taskScope.open();
     try {
       currentTaskBaseSha = (await repo.git(["rev-parse", "HEAD"])).trim() || undefined;
     } catch {
@@ -5771,6 +5794,7 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
       ...(cost !== undefined ? { cost, costUsd: cost } : {}),
     });
     taskRunning = false;
+    taskScope.close();
     // Closes the task's ledger record, then tells a paired phone the new
     // lifetime total — after task.end, so the phone sees it as the last word.
     usageLedger().endTask(currentTaskId, state);
@@ -6310,7 +6334,11 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
     // task would pick up the NEW id before the new task has anything to show
     // for it, and the previous task's own final "done" status risks the same
     // if anything executes between it and here before this line moves.
-    currentTaskId = `task-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const activeUnitRoadmapId = activeUnitId ? loadRoadmap(repoRoot)?.createdAt ?? null : null;
+    currentTaskId = taskScope.open({
+      roadmapId: activeUnitRoadmapId,
+      roadmapUnitId: activeUnitId ?? null,
+    });
     try {
       currentTaskBaseSha = (await repo.git(["rev-parse", "HEAD"])).trim() || undefined;
     } catch {
@@ -7567,11 +7595,8 @@ The user wants you to decide, not ask: ${d.choice}`);
   // note (lastFailure.ts) was warning about is no longer blocking things —
   // clear it so it stops being surfaced to future planning.
   clearLastFailure(repoRoot);
-  // Only now, after every one of this task's own closing lines above has
-  // been printed — see endTask's own comment for why task.end has to come last.
-  await endTask("done", events.usageDelta(currentTaskUsageStart));
-
-  // A polish task that just passed: look at the same screens again and compare (uiPolish.ts). Any other task clears it.
+  // A polish task that just passed: look at the same screens again and compare (uiPolish.ts) BEFORE endTask()
+  // so its DESIGNER calls stay inside this taskId rather than leaking after task.end.
   if (pendingPolish) {
     const p = pendingPolish;
     pendingPolish = undefined;
@@ -7583,7 +7608,7 @@ The user wants you to decide, not ask: ${d.choice}`);
           repoRoot,
           visionModels: config.models.designerVision ?? config.models.verifierVision ?? config.models.editorVision ?? config.models.verifier,
           call: (ms, messages, label, json) =>
-            runLabeledCompletion({ client, models: ms, messages: messages as any, agentName: "DESIGNER", jsonMode: json, reason: `UI polish: ${label}` }),
+            runLabeledCompletion({ client, models: ms, messages: messages as any, agentName: "DESIGNER", jsonMode: json, stage: "polish", reason: `UI polish: ${label}` }),
           log: (line) => console.log(line),
           renderer,
         });
@@ -7595,6 +7620,10 @@ The user wants you to decide, not ask: ${d.choice}`);
       }
     }
   }
+
+  // Only now, after every one of this task's own closing lines above has
+  // been printed — see endTask's own comment for why task.end has to come last.
+  await endTask("done", events.usageDelta(currentTaskUsageStart));
 
     if (loopsBackToPrompt) {
       // Consumed by this task already (or never populated) — starting the

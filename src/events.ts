@@ -64,9 +64,8 @@ export type YimpimEvent =
       allowed?: boolean;
       safeCount?: number;
       totalJudges?: number;
-      /** The pass runs before the Planner, as part of planning (the pre-Planner threat triage): a phone folds it into the
-       *  Discover & Plan card instead of opening an orphan card. Unset for everything else. */
-      stage?: "planning";
+      /** Orthogonal lifecycle stage tag so phones know where/why a persona ran. */
+      stage?: import("./taskScope.js").WorkerStage;
     }
   | {
       type: "agent.end";

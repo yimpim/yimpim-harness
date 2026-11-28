@@ -319,8 +319,8 @@ export interface LabeledCompletionOptions {
   reason?: string;
   /** A background check with no visible result: its worker is not shown on a phone (see events.ts's background). */
   background?: boolean;
-  /** Part of planning, before the Planner runs (see events.ts's agent.start stage). */
-  stage?: "planning";
+  /** Orthogonal lifecycle stage tag (intake, pre_plan, planning, execution, replan, polish, cleanup, background_helper). */
+  stage?: import("./taskScope.js").WorkerStage;
 }
 
 /**

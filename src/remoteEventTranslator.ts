@@ -9,6 +9,7 @@
  */
 
 import { YimpimEvent } from "./events.js";
+import { isPrePlanStage } from "./taskScope.js";
 
 /** The minimal phase shape the translator needs, to avoid importing planner.ts's full PlannedPhase just for three fields. */
 export interface PhaseContext {
@@ -65,7 +66,8 @@ export function translateForRemote(
   currentPhase?: PhaseContext,
   taskId?: string,
   workerId?: string,
-  taskRunning?: boolean
+  taskRunning?: boolean,
+  roadmap?: { roadmapId?: string | null; roadmapUnitId?: string | null }
 ): TranslatedRemoteEvent | undefined {
   switch (event.type) {
     case "plan.ready":
@@ -124,10 +126,19 @@ export function translateForRemote(
       // stale id — the new fields (exchangeId) carry no such back-compat
       // obligation, so there's nothing to preserve here.
       const workerTaskId = event.agent === "ADVISOR" ? (taskRunning ? taskId : undefined) : taskId;
+      const prePlan = isPrePlanStage(event.stage);
+      const roadmapFields =
+        roadmap && (roadmap.roadmapId || roadmap.roadmapUnitId)
+          ? {
+              ...(roadmap.roadmapId ? { roadmapId: roadmap.roadmapId } : {}),
+              ...(roadmap.roadmapUnitId ? { roadmapUnitId: roadmap.roadmapUnitId } : {}),
+            }
+          : {};
       return {
         kind: "worker.start",
         payload: {
           taskId: workerTaskId,
+          ...roadmapFields,
           workerId,
           agent: event.agent,
           phaseId: currentPhase?.id,
@@ -135,8 +146,9 @@ export function translateForRemote(
           // A security check (a command's review, the post-phase review) belongs to the phase it runs in, or the one just finished
           // when it runs between phases: a phone nests it inside that phase's card instead of opening a card of its own.
           ...(event.agent === "SECURITY" && currentPhase?.id ? { parentPhaseId: currentPhase.id } : {}),
-          // The pre-Planner threat triage belongs to planning: a phone folds it into the Discover & Plan card, not an orphan card.
-          ...(event.stage === "planning" ? { parentPhaseId: DISCOVER_AND_PLAN_PHASE_ID, stage: "planning" as const } : {}),
+          // Intake/pre-plan/planning passes fold into the Discover & Plan card instead of opening an orphan card.
+          ...(prePlan && !currentPhase?.id ? { parentPhaseId: DISCOVER_AND_PLAN_PHASE_ID } : {}),
+          ...(event.stage ? { stage: event.stage } : {}),
           acceptanceCriteria: currentPhase?.verification,
           retryOf: event.retryOf,
           attempt: event.attempt,
