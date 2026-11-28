@@ -11,7 +11,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { renderReview, renderReviewBrief, type StaticReview } from "../src/staticQa.js";
 import { terminalView, setVerbose } from "../src/consoleView.js";
-import { describeStagedDeletions, escapesProject } from "../src/deletionEvidence.js";
+import { describeStagedDeletions, escapesProject, filterExistingStagedDeletions } from "../src/deletionEvidence.js";
 import { makePanel, type Judge } from "../src/commandPanel.js";
 import { AgentTools } from "../src/agentTools.js";
 import { ConfigSchema } from "../src/config.js";
@@ -193,6 +193,26 @@ describe("the end of a run asks the panel before a person, and deletes when nobo
   test("both ways of deleting share one routine", () => {
     assert.equal((body.match(/fs\.unlinkSync/g) ?? []).length, 1);
     assert.equal((body.match(/await removeAll\(\)/g) ?? []).length, 2);
+  });
+  test("skips staged files that were already removed from disk earlier in the run", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yimpim-filter-staged-"));
+    try {
+      fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "src/still-here.ts"), "export const x = 1;\n");
+      const remaining = filterExistingStagedDeletions(dir, ["src/already-removed.ts", "src/still-here.ts"]);
+      assert.deepEqual(remaining, ["src/still-here.ts"]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  test("confirmStagedDeletions runs BEFORE endTask on both success and failure/abort paths so cleanup questions reach the phone while the task is still live", () => {
+    const doneIdx = idx.indexOf('await endTask("done"');
+    const cleanupBeforeDoneIdx = idx.lastIndexOf("await confirmStagedDeletions(", doneIdx);
+    assert.ok(doneIdx > 0 && cleanupBeforeDoneIdx > 0 && cleanupBeforeDoneIdx < doneIdx, "cleanup must run before endTask('done')");
+
+    const failIdx = idx.indexOf('await endTask(err instanceof AbortedError ? "aborted" : "failed"');
+    const cleanupBeforeFailIdx = idx.lastIndexOf("await confirmStagedDeletions(", failIdx);
+    assert.ok(failIdx > 0 && cleanupBeforeFailIdx > 0 && cleanupBeforeFailIdx < failIdx, "cleanup must run before failure/abort endTask");
   });
 });
 

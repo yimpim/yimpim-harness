@@ -19,6 +19,24 @@ export function escapesProject(files: string[]): boolean {
   return files.some((f) => path.isAbsolute(f) || f.split(/[\\/]/).includes(".."));
 }
 
+/**
+ * Filter a list of staged-for-deletion paths down to those that still exist on
+ * disk. A file may have been staged earlier in the run and later removed via an
+ * approved `git rm` or shell command; re-prompting or running the security panel
+ * on a path that is already gone is pure noise.
+ */
+export function filterExistingStagedDeletions(repoRoot: string, files: string[]): string[] {
+  return files.filter((f) => {
+    if (escapesProject([f])) return true;
+    try {
+      fs.lstatSync(path.join(repoRoot, f));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** One line per file, for the judges. */
 export function describeStagedDeletions(repoRoot: string, files: string[], ctx: { createdThisRun(f: string): boolean; reasonOf(f: string): string | undefined }): string[] {
   return files.map((f) => {

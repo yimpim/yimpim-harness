@@ -5,7 +5,7 @@ import process from "process";
 import readline from "readline/promises";
 import { emitKeypressEvents } from "node:readline";
 import { execFile } from "child_process";
-import { escapesProject, describeStagedDeletions } from "./deletionEvidence.js";
+import { escapesProject, describeStagedDeletions, filterExistingStagedDeletions } from "./deletionEvidence.js";
 import { promisify } from "util";
 import { AgentConfig } from "./config.js";
 import { OpenRouterClient } from "./openrouter.js";
@@ -2389,7 +2389,7 @@ async function confirmStagedDeletions(
   runId: string,
   remote: RemoteSession | undefined
 ): Promise<void> {
-  const staged = agentTools.getStagedDeletions();
+  const staged = filterExistingStagedDeletions(repoRoot, agentTools.getStagedDeletions());
   if (staged.length === 0) return;
 
   console.log(`\n🗑️  [CLEANUP] ${staged.length} file(s) were staged for deletion this run:`);
@@ -2459,7 +2459,7 @@ async function confirmStagedDeletions(
   const answer = await askAnywhere(
     {
       id: `cleanup_${runId}`,
-      kind: "blocking",
+      kind: "approval",
       prompt:
         `${staged.length} file(s) were staged for deletion this run:\n${staged.map((f) => `- ${f}`).join("\n")}\n\n` +
         `${panelNote ? `Security review: ${panelNote}\n\n` : ""}Remove them now?`,
@@ -7530,6 +7530,11 @@ The user wants you to decide, not ask: ${d.choice}`);
     // best effort
   }
 
+  // Run staged-file cleanup BEFORE finish()/endTask() so any cleanup approval
+  // question stays connected to the live task (reaches the phone before
+  // task.end) and any declined cleanup manual step is included in manual.steps.
+  await confirmStagedDeletions(agentTools, repoRoot, runId, remote);
+
   console.log(`\n==================================================`);
   finish(true);
   console.log(`✅ [ALL PHASES SUCCEEDED] ${pipelineVerdict(phaseConfidences)}`);
@@ -7551,8 +7556,6 @@ The user wants you to decide, not ask: ${d.choice}`);
   // Only now, after every one of this task's own closing lines above has
   // been printed — see endTask's own comment for why task.end has to come last.
   await endTask("done", events.usageDelta(currentTaskUsageStart));
-
-  await confirmStagedDeletions(agentTools, repoRoot, runId, remote);
 
   // A polish task that just passed: look at the same screens again and compare (uiPolish.ts). Any other task clears it.
   if (pendingPolish) {
@@ -7835,6 +7838,10 @@ The user wants you to decide, not ask: ${d.choice}`);
         events.emit({ type: "manual.steps", steps: manualSteps });
       }
 
+      // Run staged-file cleanup BEFORE endTask() so any cleanup approval
+      // question stays connected to the live task on the phone.
+      await confirmStagedDeletions(agentTools, repoRoot, runId, remote);
+
       // Unlike the updateStatus call above, this doesn't need activePlan —
       // the task ended either way, and PUSH_BROKER_SPEC.md's own contract
       // covers done/failed/aborted alike, once, not just the success path
@@ -7844,8 +7851,6 @@ The user wants you to decide, not ask: ${d.choice}`);
       // above — see endTask's own comment for why task.end has to come last,
       // not right after updateStatus.
       await endTask(err instanceof AbortedError ? "aborted" : "failed", taskUsage);
-
-      await confirmStagedDeletions(agentTools, repoRoot, runId, remote);
 
       if (loopsBackToPrompt) {
         pendingAttachments.length = 0;
