@@ -5,6 +5,9 @@
  * the Editor writes the real navigation steps afterwards.
  */
 export const VERIFICATION_BULLET_RULES = `VERIFICATION BULLETS (each string in "verification"):
+   - Never assert anything about PROGRESS.md or QA_REVIEW.md: QA does not review them, so such a check can only fail.
+   - A requirement about wording, voice or content (written in first person, names something) is checked in the phase that writes that text.
+   - No style-tidiness checks ("no hard-coded pixel values") unless the task or the project's own rules ask for it, and never for hairlines.
    - Prefix every bullet with a sequential ID: "[A1] ...", "[A2] ...", counting across the whole plan (later
      phases continue the numbering). Later steps refer to an assertion by this ID.
    - State an OUTCOME someone could observe or measure: text or an element that is visible, a value that
@@ -1131,6 +1134,9 @@ terminal and a phone, so structure carries real weight:
 
 /** How many files one phase may hold when they make one change (`planning.filesPerPhase`). */
 let filesPerPhase = 3;
+export function currentFilesPerPhase(): number {
+  return filesPerPhase;
+}
 export function setFilesPerPhase(count: number): void {
   filesPerPhase = count;
 }
@@ -1150,5 +1156,9 @@ const groupedRule = (count: number): string =>
 
 /** The Planner's instructions with the configured phase size. */
 export function plannerSystem(count: number = filesPerPhase): string {
-  return count <= 1 ? PLANNER_SYSTEM : PLANNER_SYSTEM.replace(ONE_FILE_RULE, () => groupedRule(count));
+  if (count <= 1) return PLANNER_SYSTEM;
+  // Later rules speak of one file per phase as the default; with grouped phases that would contradict rule 1.
+  return PLANNER_SYSTEM.replace(ONE_FILE_RULE, () => groupedRule(count))
+    .replace("the one-file-per-phase default", "the phase size limit")
+    .replace("cannot satisfy this one file at a time", "cannot satisfy this within the phase size limit");
 }

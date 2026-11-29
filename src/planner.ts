@@ -10,6 +10,8 @@
  * phase containing the whole plan — exactly the previous behaviour.
  */
 
+import { mergeStylesWithPage, type StyleMerge } from "./styleMerge.js";
+import { currentFilesPerPhase } from "./prompts.js";
 import { z } from "zod";
 import { normalizeVerificationIds, parseVerificationBullet } from "./verificationBullets.js";
 import { ManualStep } from "./agentTools.js";
@@ -448,6 +450,7 @@ export interface PlanResult {
   allPhases: PlannedPhase[];
   /** Phases that only wrote a failing test, folded into the phase after them (see redTestMerge.ts). Empty when there were none. */
   redTestMerges?: RedTestMerge[];
+  styleMerges?: StyleMerge[];
 }
 
 export interface DiscoveryTaskFindings {
@@ -556,6 +559,16 @@ export function withoutProgressPhases<T extends { executor?: string; files?: str
     (phase.executor ?? "EDITOR") === "EDITOR" && (phase.files?.length ?? 0) > 0 && phase.files!.every((f) => /(^|[\\/])PROGRESS\.md$/i.test(f));
   const kept = phases.filter((phase) => !onlyProgress(phase));
   return kept.some((phase) => (phase.executor ?? "EDITOR") === "EDITOR") ? kept : phases;
+}
+
+/**
+ * QA never reviews the harness's own files, so a check whose subject is one of them can only fail. It is removed, unless it is
+ * the phase's only check.
+ */
+export function withoutUncheckable<T extends { verification?: string[] }>(phase: T): T {
+  const unseen = /^\s*(\[[^\]]*\]\s*)*[`'"]?(PROGRESS|QA_REVIEW)\.md\b/i;
+  const kept = (phase.verification ?? []).filter((bullet) => !unseen.test(bullet));
+  return kept.length > 0 && kept.length < (phase.verification?.length ?? 0) ? { ...phase, verification: kept } : phase;
 }
 
 /** Strip code fences and pull the outermost JSON object from model text. */
@@ -667,7 +680,9 @@ export function parsePlan(raw: string, fallbackGoal: string): PlanResult {
   // A phase that only writes a test meant to fail cannot pass on its own: it joins the phase with the fix, before the cap and the IDs.
   const merged = mergeRedTestPhases(shaped);
   const redTestMerges = merged.merges;
-  const allPhases = result.data.symptoms?.length ? merged.phases : withoutProgressPhases(merged.phases);
+  // A plan with symptoms points at phases by number, so its phases are left as written.
+  const styled = result.data.symptoms?.length ? { phases: merged.phases, merges: [] } : mergeStylesWithPage(merged.phases, currentFilesPerPhase());
+  const allPhases = (result.data.symptoms?.length ? styled.phases : withoutProgressPhases(styled.phases)).map(withoutUncheckable);
   normalizeVerificationIds({ phases: allPhases });
   const phases = allPhases.slice(0, MAX_PLAN_PHASES);
 
@@ -678,6 +693,7 @@ export function parsePlan(raw: string, fallbackGoal: string): PlanResult {
     truncatedFromPhaseCount: proposedCount > MAX_PLAN_PHASES ? proposedCount : undefined,
     allPhases,
     redTestMerges,
+    styleMerges: styled.merges,
   };
 }
 

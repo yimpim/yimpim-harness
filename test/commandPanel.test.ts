@@ -371,10 +371,12 @@ describe("the wiring", () => {
   test("the panel is built from the configured models when two or more differ; otherwise the single reviewer stays", () => {
     const src = fs.readFileSync("src/index.ts", "utf8");
     assert.ok(src.includes("pickJudges(config.models, { size: panelCfg?.size, models: panelCfg?.models })"));
-    assert.ok(src.includes("agentTools.setCommandReviewer((req) => panel.reviewCommand(req), { coversElevated: true });"));
+    // A plain read of secret-free project files needs no vote (readOnlyCommand.ts); everything else is the panel's.
+    assert.ok(src.includes("agentTools.setCommandReviewer(async (req) => plainRead(req, config.safety?.blockedFilePatterns) ?? panel.reviewCommand(req), { coversElevated: true });"));
     assert.ok(src.includes("agentTools.setActionReviewer((a) => panel.reviewAction(a));"));
     assert.ok(src.includes("models: [model], messages: messages as any, agentName: \"SECURITY\""), "each judge is exactly its own model, no fallback to another judge");
-    assert.ok(/\} else \{\s*\n\s*agentTools\.setCommandReviewer\(\s*\n\s*makeCommandReviewer\(/.test(src));
+    assert.ok(/\} else \{\s*\n\s*const single = makeCommandReviewer\(/.test(src));
+    assert.ok(src.includes("plainRead(req, config.safety?.blockedFilePatterns) ?? single(req)"));
     assert.ok(!/gemini|hydrogen|deepseek/i.test(fs.readFileSync("src/commandPanel.ts", "utf8")), "no model name is built in");
   });
   test("the dependency plan and the package confirmation ask the panel before a person", () => {

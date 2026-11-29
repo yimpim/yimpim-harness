@@ -247,6 +247,7 @@ export function makePanel(judges: Judge[]): Panel {
     });
     let outcome: ReviewOutcome = { allow: false, why: "security panel did not complete" };
     let safeCount = 0;
+    let reasons: string[] = [];
     let summary = formatSecuritySummary(0, totalJudges, label, false);
     try {
       // All judges at once, each on its own, each given exactly the same thing. One that fails is a vote that is not "safe", never a pass.
@@ -260,6 +261,7 @@ export function makePanel(judges: Judge[]): Panel {
         })
       );
       safeCount = votes.filter((v) => v.verdict === "safe").length;
+      reasons = votes.filter((v) => v.verdict !== "safe").map((v) => `${shortModel(v.model)}: ${v.reason || "gave no usable answer"}`.slice(0, 240));
       const allSafe = totalJudges > 0 && safeCount === totalJudges;
       outcome = allSafe
         ? { allow: true, why: `${totalJudges} of ${totalJudges} security judges said safe: ${votes[0].reason || "reviewed and judged safe"}` }
@@ -292,6 +294,7 @@ export function makePanel(judges: Judge[]): Panel {
         allowed: outcome.allow,
         safeCount,
         totalJudges,
+        ...(reasons.length > 0 ? { reasons } : {}),
       });
     }
   };

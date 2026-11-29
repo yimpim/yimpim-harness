@@ -414,6 +414,11 @@ export interface CheckOptions {
   files?: FileText[];
   /** The request and any document it names, as the person wrote them: the places they cite (file.kt:1720-2040) are read where they are cited. */
   sourceText?: string;
+  /**
+   * Read whole files for everything still undecided (the default). Off for an ordinary build request, where whole files are read only
+   * for what something suggests may already be there: reading them to confirm that a new thing is not there costs more than it saves.
+   */
+  thorough?: boolean;
 }
 
 /** Checks each requirement against the code. Never throws: a requirement the model could not judge is "unclear". */
@@ -539,7 +544,9 @@ export async function checkRequirements(o: CheckOptions): Promise<Checked[]> {
   // requirement that points at it, so a big file costs one read however many requirements are about it.
   const undecided = o.requirements.filter((r) => {
     const c = out.get(r.id);
-    return c && (c.verdict === "partial" || c.verdict === "unclear") && c.note !== "No code in the project matched it.";
+    if (!c || (c.verdict !== "partial" && c.verdict !== "unclear") || c.note === "No code in the project matched it.") return false;
+    // A quote found in the code, or a "built" claim that could not be quoted, is a reason to look properly.
+    return o.thorough !== false || c.evidence.length > 0 || c.note.startsWith("Claimed ");
   });
   const filesOf = new Map(undecided.map((req) => [req.id, findCandidates(req, files, lower, boost, 3, false, strongFor(req), citedFor(req)).map((c) => c.file)]));
   const askedAbout = new Map<string, Requirement[]>();
@@ -675,7 +682,7 @@ export async function checkExistence(a: ExistenceArgs): Promise<ExistenceResult>
   }
   if (!parsed || !parsed.applies) return none;
   a.onRequirements?.(parsed.requirements.length);
-  const items = await checkRequirements({ call: a.call, cheapCall: a.cheapCall, repoRoot: a.repoRoot, requirements: parsed.requirements, shortlist: a.shortlist, built: a.built, exclude: a.exclude, sourceText: `${a.request}\n${a.docs ?? ""}` });
+  const items = await checkRequirements({ call: a.call, cheapCall: a.cheapCall, repoRoot: a.repoRoot, requirements: parsed.requirements, shortlist: a.shortlist, built: a.built, exclude: a.exclude, sourceText: `${a.request}\n${a.docs ?? ""}`, thorough: Boolean(a.audit || a.docs) });
   const checkable = items.filter((i) => i.verdict !== "manual");
   const excerpts = mergeRefs(items.flatMap((i) => i.placed ?? [])).slice(0, 12);
   return { applies: true, items, allBuilt: checkable.length > 0 && checkable.every((i) => i.verdict === "built"), note: "", ...(excerpts.length > 0 ? { excerpts } : {}) };

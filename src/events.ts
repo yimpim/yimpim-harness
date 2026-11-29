@@ -107,6 +107,8 @@ export type YimpimEvent =
       elapsedMs?: number;
       /** The same usage split by the model that was called. Set by EventBus.emit(). */
       models?: ModelSpend[];
+      /** Why a check came out as it did, one line per objection (or the one reviewer's reason). */
+      reasons?: string[];
       /** The files this worker read or outlined (at most 40). Set by EventBus.emit(). */
       filesRead?: string[];
     }
@@ -279,7 +281,8 @@ class EventBus {
       event.tokensUsed = Math.max(0, delta.total - frame.childTokens);
       if (delta.costKnown) event.costUsd = Math.max(0, delta.cost - frame.childCost);
       const parent = this.workerStack[this.workerStack.length - 1];
-      if (parent) {
+      // A background worker is never shown on its own, so what it used stays part of the worker that asked for it.
+      if (parent && !event.background) {
         parent.childMs += elapsed;
         parent.childTokens += delta.total;
         parent.childCost += delta.cost;

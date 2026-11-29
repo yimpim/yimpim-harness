@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import { describeStyleMerge } from "./styleMerge.js";
+import { plainRead } from "./readOnlyCommand.js";
+import { dirtyPathsOf } from "./porcelain.js";
+import { reportWork, filesIn, existenceSummary } from "./workerReport.js";
 import { setFilesPerPhase } from "./prompts.js";
 import { designSummary } from "./designSummary.js";
 import path from "path";
@@ -743,6 +747,7 @@ async function checkWhatExists(text: string, client: OpenRouterClient, config: A
     }
     if (found.applies) {
       console.log("\n🔎 [EXISTS] Checked what this asks for against the code (each quote below was verified in the file):\n" + renderExistence(found));
+      reportWork(repoRoot, "EXISTENCE", existenceSummary(found.items));
       if (reportOnly && !found.allBuilt) {
         const manual = found.items.filter((i) => i.verdict === "manual").length;
         const checkable = found.items.length - manual;
@@ -1241,12 +1246,7 @@ function printPlan(repoRoot: string): void {
 async function snapshotDirtyPaths(repo: RepoTools): Promise<Set<string>> {
   try {
     const out = await repo.git(["status", "--porcelain=v1", "--untracked-files=all"]);
-    return new Set(
-      out
-        .split(/\r?\n/)
-        .filter((l) => l.trim())
-        .map((l) => l.slice(3).trim().replace(/^"|"$/g, ""))
-    );
+    return new Set(dirtyPathsOf(out));
   } catch {
     return new Set();
   }
@@ -3539,6 +3539,7 @@ Test hook just added: ${hookHowTo}` : hookHowTo;
       // The phase passed. Whatever it changed (a function moved, a file renamed
       // or split, a new file), the repo map is re-derived from the real code now,
       // so nothing downstream reads where things used to be.
+      agentTools.noteUnchecked(result.unchecked ?? [], phaseName);
       try {
         const changedByPhase = await agentTouchedPaths(repo, preExistingDirty);
         changedByPhase.forEach((f) => taskTouchedFiles.add(f.replace(/\\/g, "/")));
@@ -4995,15 +4996,14 @@ async function main(): Promise<void> {
             runLabeledCompletion({ client, models: [model], messages: messages as any, agentName: "SECURITY", jsonMode: true, reasoning: panelCfg?.reasoning ?? "medium", reason: `Security panel: ${model}`, background: true }),
         }))
       );
-      agentTools.setCommandReviewer((req) => panel.reviewCommand(req), { coversElevated: true });
+      agentTools.setCommandReviewer(async (req) => plainRead(req, config.safety?.blockedFilePatterns) ?? panel.reviewCommand(req), { coversElevated: true });
       agentTools.setActionReviewer((a) => panel.reviewAction(a));
       console.log(`[SECURITY] Commands and installs are judged by ${judgeModels.length} models (${judgeModels.join(", ")}); a person is asked only if any of them says not safe.`);
     } else {
-      agentTools.setCommandReviewer(
-        makeCommandReviewer((messages) =>
-          runLabeledCompletion({ client, models: securityModels(config.models), messages: messages as any, agentName: "SECURITY", jsonMode: true, reason: "Security: reviewing a command", background: true })
-        )
+      const single = makeCommandReviewer((messages) =>
+        runLabeledCompletion({ client, models: securityModels(config.models), messages: messages as any, agentName: "SECURITY", jsonMode: true, reason: "Security: reviewing a command", background: true })
       );
+      agentTools.setCommandReviewer(async (req) => plainRead(req, config.safety?.blockedFilePatterns) ?? single(req));
     }
   }
   verifier.setWriteEpochProvider(() => agentTools.writesSoFar());
@@ -5629,6 +5629,7 @@ async function main(): Promise<void> {
         },
         request
       );
+      if (result.ok) reportWork(repoRoot, "DESIGNER", result.text, filesIn(result.dir), "Design result");
       console.log(`
 ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
       return result.ok;
@@ -6721,6 +6722,7 @@ You have a small budget: after about ${DISCOVERY_FILE_BUDGET} files read or ${DI
             openRenderer,
           },
         });
+        if (made?.created) reportWork(repoRoot, "DESIGNER", made.summary, made.files, "Design system");
         if (made) console.log("🎨 [DESIGN] " + made.summary);
         // Inside a roadmap, what the design system leaves to do (icons, empty states, the app icon and logo) becomes units in the "Design" area.
         if (made?.created) {
@@ -7055,6 +7057,7 @@ ${discoveryOutput ?? ""}`,
       // No Planner ran for a diagnosed fix: the plan was built from the diagnosis, and the line must not say otherwise.
       console.log(direct ? `[FIX] The fix is ${activePlan.phases.length} phase(s), built from the diagnosis.` : `[PLANNER] Produced ${activePlan.phases.length} phase(s).`);
       for (const m of parsed.redTestMerges ?? []) console.log(describeRedTestMerge(m));
+      for (const m of parsed.styleMerges ?? []) console.log(describeStyleMerge(m));
       if (parsed.truncatedFromPhaseCount) {
         console.warn(
           `[PLANNER] ⚠️ The model actually proposed ${parsed.truncatedFromPhaseCount} phases — capped at 12; ` +
@@ -7253,6 +7256,7 @@ The user wants you to decide, not ask: ${d.choice}`);
       }
       console.log(`[PLANNER] Produced ${activePlan.phases.length} phase(s) after clarification.`);
       for (const m of parsed.redTestMerges ?? []) console.log(describeRedTestMerge(m));
+      for (const m of parsed.styleMerges ?? []) console.log(describeStyleMerge(m));
       if (parsed.truncatedFromPhaseCount) {
         console.warn(
           `[PLANNER] ⚠️ The model actually proposed ${parsed.truncatedFromPhaseCount} phases — capped at 12; ` +

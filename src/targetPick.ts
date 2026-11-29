@@ -18,6 +18,15 @@ import { isSourceCodePath } from "./focusTests.js";
 const norm = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "");
 
 /** Files the Editor read that are real, existing source files (not tests, docs, folders). */
+/** Markup, styles and configuration: a web page or an app's settings are what many tasks change. Lock files and notes are not. */
+function isProjectFile(rel: string): boolean {
+  return (
+    /\.(html?|css|scss|sass|less|json|ya?ml|toml|xml|gradle|sql)$/i.test(rel) &&
+    !/(^|\/)(node_modules|\.agent|\.expo|dist|build)\//.test(rel) &&
+    !/(^|\/)(package-lock\.json|pnpm-lock\.yaml|npm-shrinkwrap\.json)$/i.test(rel)
+  );
+}
+
 export function candidateTargets(inspected: string[], repoRoot: string, limit = 12): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -27,7 +36,7 @@ export function candidateTargets(inspected: string[], repoRoot: string, limit = 
     seen.add(rel);
     // "search:..." entries and other non-paths
     if (/^(search|grep|list|outline):/i.test(rel) || /\s/.test(rel)) continue;
-    if (!isSourceCodePath(rel)) continue;
+    if (!isSourceCodePath(rel) && !isProjectFile(rel)) continue;
     try {
       const full = path.resolve(repoRoot, rel);
       if (!full.startsWith(path.resolve(repoRoot))) continue;

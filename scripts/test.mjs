@@ -6,8 +6,9 @@
  * expansion on Windows anyway (npm runs them through cmd.exe). Discovering
  * files here, in plain Node, works identically everywhere.
  */
-import { readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import os from "node:os";
 import path from "node:path";
 
 function findTests(dir) {
@@ -28,5 +29,14 @@ if (files.length === 0) {
   process.exit(1);
 }
 
-const result = spawnSync(process.execPath, ["--import", "tsx", "--test", ...files], { stdio: "inherit" });
+// Tests must not write into the real history or usage totals under the home folder: both go to a throwaway folder.
+const scratch = mkdtempSync(path.join(os.tmpdir(), "yimpim-test-"));
+const env = { ...process.env, YIMPIM_HISTORY_DB: path.join(scratch, "history.db"), YIMPIM_USAGE_FILE: path.join(scratch, "usage.json") };
+
+const result = spawnSync(process.execPath, ["--import", "tsx", "--test", ...files], { stdio: "inherit", env });
+try {
+  rmSync(scratch, { recursive: true, force: true });
+} catch {
+  // a file still held open is left for the system's own clean-up
+}
 process.exit(result.status ?? 1);

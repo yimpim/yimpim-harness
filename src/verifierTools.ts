@@ -11,6 +11,7 @@
  *    reported confidence. Only positive evidence of a defect fails a run.
  */
 
+import { uncheckedPoints, labelUnchecked, type Unchecked } from "./unchecked.js";
 import { logLocal } from "./localLog.js";
 import { execFile, execFileSync } from "child_process";
 import fsSync from "fs";
@@ -249,6 +250,8 @@ export interface VerificationResult {
   /** App states QA could not reach, each with the cause. The caller decides
    *  whether anything can be built to reach them (see testability.ts). */
   unreachableStates?: string[];
+  /** What the phase passed without having checked. */
+  unchecked?: Unchecked[];
   /** How much was actually executed/observed vs inferred from source. */
   confidence?: Confidence;
   /** Full human-readable evidence report. */
@@ -1119,7 +1122,8 @@ export class AutonomousVerifier {
     }
 
     const verdict = ledger.verdict();
-    console.log(`\n[QA] ${verdict.summary}\n`);
+    const unchecked = verdict.passed ? uncheckedPoints(ledger.all(), this.unreachableStates) : [];
+    console.log(`\n[QA] ${labelUnchecked(verdict.summary, unchecked)}\n`);
 
     events.emit({
       type: "verdict",
@@ -1143,6 +1147,7 @@ export class AutonomousVerifier {
       stacks: profile.stacks,
       screenshots: ledger.artifacts(),
       unreachableStates: this.unreachableStates.length > 0 ? [...new Set(this.unreachableStates)] : undefined,
+      unchecked: unchecked.length > 0 ? unchecked : undefined,
       visualAdvisories: [
         ...verdict.advisories.map((a) => `${a.gate}: ${a.detail}`),
         ...verdict.degradations.map((d) => `${d.gate}: ${d.detail} (compensated by ${d.degradedTo})`),

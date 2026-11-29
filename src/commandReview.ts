@@ -272,6 +272,7 @@ export function makeCommandReviewer(call: ReviewCall): (req: ReviewRequest) => P
         safeCount,
         totalJudges: 1,
         summary,
+        reasons: [String(outcome.why).slice(0, 240)],
       });
     }
     // A failed review is not remembered, so the next ask tries it again.

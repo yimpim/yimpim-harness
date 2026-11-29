@@ -1,3 +1,4 @@
+import { answerSummary } from "./workerReport.js";
 import fsSync from "node:fs";
 import path from "node:path";
 import { OpenRouterClient, FunctionTool, ChatMessage } from "./openrouter.js";
@@ -337,13 +338,6 @@ export interface LabeledCompletionOptions {
  * "response shape varies by provider/route" narrowing every one of these
  * callers otherwise duplicated individually.
  */
-/** A diagnosis cut to what fits on a worker's end event. */
-export function diagnosisSummary(answer: string | undefined): string | undefined {
-  const text = (answer ?? "").replace(/\n{3,}/g, "\n\n").trim();
-  if (!text) return undefined;
-  return text.length > 900 ? `${text.slice(0, 899)}…` : text;
-}
-
 export async function runLabeledCompletion(options: LabeledCompletionOptions): Promise<string> {
   const { client, models, messages, agentName } = options;
   const background = options.background ? { background: true } : {};
@@ -485,14 +479,14 @@ async function runToolAgentConversation(options: AgentRunOptions): Promise<strin
   let endEmitted = false;
   const emitAgentEnd = (roundsSoFar: number, outcome: string, answer?: string) => {
     endEmitted = true;
-    // The repair planner changes nothing: its written diagnosis is its whole result, so it travels with the worker's end.
-    const diagnosis = agentName === "REPAIR_PLANNER" ? diagnosisSummary(answer) : undefined;
+    // Agents whose result is what they say (they change no files of their own): it travels with the worker's end.
+    const result = ["REPAIR_PLANNER", "DISCOVERY", "SETUP"].includes(agentName) ? answerSummary(agentName, answer) : undefined;
     events.emit({
       type: "agent.end",
       agent: agentName,
       rounds: roundsSoFar,
       outcome,
-      ...(diagnosis ? { summary: diagnosis } : {}),
+      ...(result ? { summary: result } : {}),
       ...(options.exchangeId ? { exchangeId: options.exchangeId } : {}),
     });
   };
@@ -791,7 +785,7 @@ async function runToolAgentConversation(options: AgentRunOptions): Promise<strin
         console.log(`\n[${displayName}] ${outcome}${clipped ? ` — ${clipped}` : ""}\n`);
 
         if (args.status === "ALREADY_COMPLETED") {
-          emitAgentEnd(rounds, "completed");
+          emitAgentEnd(rounds, "completed", args.explanation);
           return `TASK_ALREADY_SATISFIED: ${args.explanation}`;
         }
         if (args.status === "CANNOT_LOCATE") {
@@ -873,7 +867,7 @@ async function runToolAgentConversation(options: AgentRunOptions): Promise<strin
         const shownIds = [...String(options.phase?.instructions ?? "").matchAll(/\[(A\d{1,3})\]/gi)].map((m) => m[1]);
         const deltas = sanitizeAssertionDeltas(args.assertionDeltas, shownIds);
         for (const d of deltas) console.log(`[AGENT EXIT] Assertion ${d.id} ${d.action.toUpperCase()}: ${d.reason}`);
-        emitAgentEnd(rounds, "completed");
+        emitAgentEnd(rounds, "completed", args.explanation);
         return (
           `TASK_CONCLUDED: ${args.explanation}${sweepNote ? ` (${sweepNote})` : ""}` +
           encodeAssertionDeltas(deltas) +
