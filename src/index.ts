@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { setFilesPerPhase } from "./prompts.js";
 import { designSummary } from "./designSummary.js";
 import path from "path";
 import fs from "fs";
@@ -404,6 +405,7 @@ Press Tab after typing a command's start (e.g. "/mo") to complete it.
   /remote-control   Pair your phone — sets up everything and shows a QR code
   /link             Link this machine to YIMPIM Pro (cloud-tunnel lease)
   /model            Change the model for any role (Planner, Editor, Verifier, Designer, Security, ...)
+  /files-per-phase  How many files one plan phase may change (1-8), e.g. /files-per-phase 2
   /model-sort       How OpenRouter picks a backend per call (default/throughput/price/latency)
   /api-key          Rotate your OpenRouter key (desktop only)
   /ask              Ask a question, read-only — nothing gets changed
@@ -1174,6 +1176,28 @@ const PROVIDER_SORT_CHOICES = [
   { value: "price" as const, blurb: "Always the cheapest backend, whatever its speed" },
   { value: "latency" as const, blurb: "The backend that starts answering soonest" },
 ];
+
+/** /files-per-phase [n]: show or set how many files one phase of a plan may change together. */
+function changeFilesPerPhase(config: AgentConfig, repoRoot: string, value: string): void {
+  if (!value) {
+    console.log(`Files per phase: ${config.planning.filesPerPhase}. Change it with /files-per-phase <1-8> (1 = one file per phase).`);
+    return;
+  }
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 1 || count > 8) {
+    console.log(`"${value}" is not a whole number from 1 to 8. Nothing changed.`);
+    return;
+  }
+  try {
+    const target = locateConfigFile(repoRoot) ?? globalConfigPath();
+    writeSetting(target, "planning.filesPerPhase", count);
+    config.planning.filesPerPhase = count;
+    setFilesPerPhase(count);
+    console.log(`Files per phase: ${count}. Written to ${target}. The next plan uses it.`);
+  } catch (err: any) {
+    console.log(`Could not save it: ${err?.message ?? String(err)}`);
+  }
+}
 
 /**
  * /model-sort: how OpenRouter picks a backend provider per call. "default" is price first and can hang on a degraded provider for a
@@ -5627,6 +5651,7 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
   // has never programmed can still answer. Asked as written if the model is slow or fails.
   setAnswerDeadline(Math.round((config.interaction.answerTimeoutMinutes ?? 0) * 60_000));
   setAssumptionRoot(repoRoot);
+  setFilesPerPhase(config.planning.filesPerPhase);
   // When nobody answers in time, a model reads the question and answers it (the question's own default stays the safety net). Never for an approval.
   if (config.interaction.modelAnswersOnTimeout !== false) setTimeoutResolver(makeTimeoutResolver({ client, config, repoRoot }));
   setQuestionExplainer((q) =>
@@ -6069,6 +6094,8 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
           } finally {
             resumeInput();
           }
+        } else if (trimmed === "/files-per-phase" || trimmed.startsWith("/files-per-phase ")) {
+          changeFilesPerPhase(config, repoRoot, trimmed.slice("/files-per-phase".length).trim());
         } else if (trimmed === "/model-sort") {
           pauseInput();
           try {

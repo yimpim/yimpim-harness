@@ -375,6 +375,15 @@ export const SETTINGS: SettingDef[] = [
       "autonomous: never wait; open questions are answered from the code and written into the plan. all: ask everything.",
   },
   {
+    key: "planning.filesPerPhase",
+    type: "number",
+    group: "Interaction",
+    common: true,
+    description:
+      "How many files one phase of a plan may change together (1-8, default 3). Lower it for an editor model that struggles with " +
+      "several files at once; 1 is one file per phase. Also: /files-per-phase <number>.",
+  },
+  {
     key: "interaction.confirmContinue",
     type: "boolean",
     group: "Interaction",

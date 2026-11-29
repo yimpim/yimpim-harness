@@ -547,6 +547,17 @@ export function validatePlan(plan: Plan, verifyOnly = false): string[] {
   return errors;
 }
 
+/**
+ * PROGRESS.md is written by the harness, so a phase that only edits it is wasted work. Kept when it is the whole plan, and in a
+ * plan whose reported symptoms point at phases by number.
+ */
+export function withoutProgressPhases<T extends { executor?: string; files?: string[] }>(phases: T[]): T[] {
+  const onlyProgress = (phase: T): boolean =>
+    (phase.executor ?? "EDITOR") === "EDITOR" && (phase.files?.length ?? 0) > 0 && phase.files!.every((f) => /(^|[\\/])PROGRESS\.md$/i.test(f));
+  const kept = phases.filter((phase) => !onlyProgress(phase));
+  return kept.some((phase) => (phase.executor ?? "EDITOR") === "EDITOR") ? kept : phases;
+}
+
 /** Strip code fences and pull the outermost JSON object from model text. */
 function extractJson(text: string): string | undefined {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
@@ -654,7 +665,9 @@ export function parsePlan(raw: string, fallbackGoal: string): PlanResult {
   // refer to one assertion exactly. Done on allPhases: phases is a slice of the
   // same objects, and IDs stay unique across the whole proposal.
   // A phase that only writes a test meant to fail cannot pass on its own: it joins the phase with the fix, before the cap and the IDs.
-  const { phases: allPhases, merges: redTestMerges } = mergeRedTestPhases(shaped);
+  const merged = mergeRedTestPhases(shaped);
+  const redTestMerges = merged.merges;
+  const allPhases = result.data.symptoms?.length ? merged.phases : withoutProgressPhases(merged.phases);
   normalizeVerificationIds({ phases: allPhases });
   const phases = allPhases.slice(0, MAX_PLAN_PHASES);
 

@@ -4,7 +4,7 @@ import { OpenRouterClient, FunctionTool, ChatMessage } from "./openrouter.js";
 import { RepoTools } from "./repoTools.js";
 import { AgentConfig } from "./config.js";
 import { AgentTools, TOOLS_SCHEMA, PLANNER_TOOLS_SCHEMA, PendingQuestion } from "./agentTools.js";
-import { EDITOR_SYSTEM, DISCOVERY_SYSTEM, ADVISOR_SYSTEM, PLANNER_SYSTEM, PLANNER_VERIFY_SYSTEM } from "./prompts.js";
+import { EDITOR_SYSTEM, DISCOVERY_SYSTEM, ADVISOR_SYSTEM, PLANNER_VERIFY_SYSTEM, plannerSystem } from "./prompts.js";
 import { events } from "./events.js";
 import { runControl, AbortedError, askAnywhere } from "./remote/control.js";
 import { sanitizeAssertionDeltas, encodeAssertionDeltas } from "./assertionAudit.js";
@@ -184,7 +184,7 @@ export function buildContextualSystemPrompt(
   // persona (scenarios to check, not files to change) rather than reusing
   // PLANNER_SYSTEM's implementation-decomposition rules unchanged.
   if (agentName === "PLANNER" || agentName === "planner") {
-    persona = `${persona}\n\n${verifyOnly ? PLANNER_VERIFY_SYSTEM : PLANNER_SYSTEM}`;
+    persona = `${persona}\n\n${verifyOnly ? PLANNER_VERIFY_SYSTEM : plannerSystem()}`;
   }
 
   // The tools the project already has (its test runner, its scripts), so an editing agent uses them and does not guess one that is not installed.
@@ -337,6 +337,13 @@ export interface LabeledCompletionOptions {
  * "response shape varies by provider/route" narrowing every one of these
  * callers otherwise duplicated individually.
  */
+/** A diagnosis cut to what fits on a worker's end event. */
+export function diagnosisSummary(answer: string | undefined): string | undefined {
+  const text = (answer ?? "").replace(/\n{3,}/g, "\n\n").trim();
+  if (!text) return undefined;
+  return text.length > 900 ? `${text.slice(0, 899)}…` : text;
+}
+
 export async function runLabeledCompletion(options: LabeledCompletionOptions): Promise<string> {
   const { client, models, messages, agentName } = options;
   const background = options.background ? { background: true } : {};
@@ -476,13 +483,16 @@ async function runToolAgentConversation(options: AgentRunOptions): Promise<strin
   // them already fired, so an unanticipated path (another model exception,
   // anything added later) still can't leave agent.start unmatched.
   let endEmitted = false;
-  const emitAgentEnd = (roundsSoFar: number, outcome: string) => {
+  const emitAgentEnd = (roundsSoFar: number, outcome: string, answer?: string) => {
     endEmitted = true;
+    // The repair planner changes nothing: its written diagnosis is its whole result, so it travels with the worker's end.
+    const diagnosis = agentName === "REPAIR_PLANNER" ? diagnosisSummary(answer) : undefined;
     events.emit({
       type: "agent.end",
       agent: agentName,
       rounds: roundsSoFar,
       outcome,
+      ...(diagnosis ? { summary: diagnosis } : {}),
       ...(options.exchangeId ? { exchangeId: options.exchangeId } : {}),
     });
   };
@@ -654,7 +664,7 @@ async function runToolAgentConversation(options: AgentRunOptions): Promise<strin
         continue;
       }
 
-      emitAgentEnd(rounds, "completed");
+      emitAgentEnd(rounds, "completed", message?.content || "");
       return message?.content || "";
     }
 
@@ -877,6 +887,7 @@ async function runToolAgentConversation(options: AgentRunOptions): Promise<strin
         agent: agentName,
         tool: name,
         target: args?.path ?? args?.pattern ?? undefined,
+        ...(Array.isArray(args?.paths) ? { paths: args.paths.map(String) } : {}),
       });
 
       let toolOutput = "";
@@ -1235,7 +1246,7 @@ async function runToolAgentConversation(options: AgentRunOptions): Promise<strin
     const finalMessage = finalResponse?.choices?.[0]?.message || finalResponse?.message || finalResponse;
     const finalContent = typeof finalMessage?.content === "string" ? finalMessage.content.trim() : "";
     if (finalContent) {
-      emitAgentEnd(rounds, "turn_limit_recovered");
+      emitAgentEnd(rounds, "turn_limit_recovered", finalContent);
       return finalContent;
     }
   } catch (err: any) {

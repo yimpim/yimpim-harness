@@ -256,6 +256,7 @@ STRICT ARCHITECTURAL & ATOMIC RULES:
    - EXCEPTION — CONSOLIDATION (see rule 7): once the plan would exceed 12 phases, closely related files
      MAY be grouped into a single atomic phase instead of emitting phase 13+. This exception exists ONLY to
      stay within the 12 phase limit; at or below that limit, one file per phase remains mandatory.
+   - NEVER plan a phase for PROGRESS.md: the harness writes it itself.
    - EXCEPTION — SHARED SYMBOL RENAME OR REMOVAL: if changing one file (renaming, removing, or changing the
      signature of a symbol, type, or export) leaves every OTHER file that references it unable to compile
      until they are updated too, ALL of those files MUST be planned together as ONE atomic phase — never
@@ -588,7 +589,7 @@ export function buildConsolidationPrompt(
   goal: string,
   verifyOnly = false
 ): string {
-  return `${verifyOnly ? PLANNER_VERIFY_SYSTEM : PLANNER_SYSTEM}
+  return `${verifyOnly ? PLANNER_VERIFY_SYSTEM : plannerSystem()}
 
 CONSOLIDATION PASS — YOUR PREVIOUS PLAN WAS TOO LARGE:
 Your previous proposal contained more than 12 phases, which exceeds the hard phase limit. Review EVERY
@@ -1127,3 +1128,27 @@ terminal and a phone, so structure carries real weight:
     backticks, e.g. \`RaceScreen.kt\`, \`MutationCatalog\`.
   - **Bold** sparingly, for the handful of words that are actually the point
     of a sentence — not whole sentences, and not everything.`;
+
+/** How many files one phase may hold when they make one change (`planning.filesPerPhase`). */
+let filesPerPhase = 3;
+export function setFilesPerPhase(count: number): void {
+  filesPerPhase = count;
+}
+
+/** The one-file-per-phase text of rule 1, replaced when more files may share a phase. */
+const ONE_FILE_RULE = "1. STRICT ATOMIC PHASING:\n   - Every phase \"files\" array MUST contain EXACTLY ONE file. Grouping multiple files into a phase is strictly prohibited.\n   - If 4 files need changes, output EXACTLY 4 phases.\n   - Do NOT bundle state tracking, error handling, and UI into one phase.\n   - EXCEPTION — CONSOLIDATION (see rule 7): once the plan would exceed 12 phases, closely related files\n     MAY be grouped into a single atomic phase instead of emitting phase 13+. This exception exists ONLY to\n     stay within the 12 phase limit; at or below that limit, one file per phase remains mandatory.\n";
+
+const groupedRule = (count: number): string =>
+  "1. PHASE SIZE:\n" +
+  `   - A phase makes ONE change that can be checked by itself. Its "files" array may hold UP TO ${count} files when they all belong to that one\n` +
+  "     change (for example a style value, the stylesheet that uses it and the markup it styles).\n" +
+  "   - Do not split a small change into several phases only because it touches several files.\n" +
+  "   - Give a file its OWN phase when it needs a lot of new code (about 150 lines or more), a rewrite, or is a large new file. A long file that\n" +
+  "     needs only a small edit does not need its own phase. Unrelated changes stay in separate phases.\n" +
+  "   - EXCEPTION — CONSOLIDATION (see rule 7): once the plan would exceed 12 phases, more files MAY be grouped into a phase instead of emitting\n" +
+  "     phase 13+.\n";
+
+/** The Planner's instructions with the configured phase size. */
+export function plannerSystem(count: number = filesPerPhase): string {
+  return count <= 1 ? PLANNER_SYSTEM : PLANNER_SYSTEM.replace(ONE_FILE_RULE, () => groupedRule(count));
+}

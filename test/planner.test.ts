@@ -7,7 +7,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { parsePlan, MAX_PLAN_PHASES, phaseVerificationGoal, validatePlan, Plan, PlannedPhase } from "../src/planner.js";
-import { buildConsolidationPrompt, PLANNER_SYSTEM, PLANNER_VERIFY_SYSTEM } from "../src/prompts.js";
+import { buildConsolidationPrompt, PLANNER_SYSTEM, PLANNER_VERIFY_SYSTEM, plannerSystem } from "../src/prompts.js";
 
 function makePhase(n: number) {
   return { id: `phase-${n}`, name: `Phase ${n}`, goal: `Do step ${n}`, files: [], newFiles: [], changes: [], verification: [] };
@@ -369,7 +369,7 @@ describe("buildConsolidationPrompt", () => {
     const normal = buildConsolidationPrompt(JSON.stringify(result.allPhases), "A big regression sweep");
     const verify = buildConsolidationPrompt(JSON.stringify(result.allPhases), "A big regression sweep", true);
 
-    assert.ok(normal.startsWith(PLANNER_SYSTEM));
+    assert.ok(normal.startsWith(plannerSystem()));
     assert.ok(verify.startsWith(PLANNER_VERIFY_SYSTEM));
     assert.ok(!verify.startsWith(PLANNER_SYSTEM));
   });

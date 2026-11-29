@@ -213,6 +213,8 @@ export const ConfigSchema = z.object({
     .object({
       /** essential: ask only the few things worth a person's time, however many; autonomous: never wait; all: ask everything. */
       questions: z.enum(["autonomous", "essential", "all"]).default("essential"),
+      /** How many files one phase of a plan may change together. 1 = one file per phase. */
+      filesPerPhase: z.number().int().min(1).max(8).default(3),
     })
     .prefault({}),
   safety: z

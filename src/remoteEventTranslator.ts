@@ -197,6 +197,7 @@ function translateCore(
           // How long the worker ran (additive: an older phone build ignores it).
           elapsedMs: event.elapsedMs,
           ...(event.models !== undefined ? { models: event.models } : {}),
+          ...(event.filesRead !== undefined ? { filesRead: event.filesRead } : {}),
           ...(event.summary !== undefined ? { summary: event.summary } : {}),
           ...(event.command !== undefined ? { command: event.command } : event.action !== undefined ? { command: event.action } : {}),
           ...(event.action !== undefined ? { action: event.action } : {}),

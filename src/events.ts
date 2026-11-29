@@ -107,9 +107,11 @@ export type YimpimEvent =
       elapsedMs?: number;
       /** The same usage split by the model that was called. Set by EventBus.emit(). */
       models?: ModelSpend[];
+      /** The files this worker read or outlined (at most 40). Set by EventBus.emit(). */
+      filesRead?: string[];
     }
   | { type: "model.call"; agent: string; model: string; ok: boolean; elapsedMs: number; usage?: TokenUsage; error?: string }
-  | { type: "tool.call"; agent: string; tool: string; target?: string }
+  | { type: "tool.call"; agent: string; tool: string; target?: string; paths?: string[] }
   | { type: "tool.result"; agent: string; tool: string; ok: boolean; bytes: number }
   | { type: "gate.result"; tier: string; gate: string; status: string; blocking: boolean; detail: string; artifacts?: string[] }
   | { type: "verdict"; passed: boolean; confidence: string; blockingFailures: string[]; advisories: string[] }
@@ -187,6 +189,7 @@ interface WorkerFrame {
   childTokens: number;
   childCost: number;
   childModels: ModelSpend[];
+  filesRead: Set<string>;
 }
 
 class EventBus {
@@ -257,7 +260,7 @@ class EventBus {
     // own doc comment on tokensUsed/costUsd for why that matters) — computed
     // here, once, rather than leaving every subscriber to reconstruct it.
     if (event.type === "agent.start") {
-      this.workerStack.push({ agent: event.agent, usageStart: this.usageReport(), startedAt: Date.now(), childMs: 0, childTokens: 0, childCost: 0, childModels: [] });
+      this.workerStack.push({ agent: event.agent, usageStart: this.usageReport(), startedAt: Date.now(), childMs: 0, childTokens: 0, childCost: 0, childModels: [], filesRead: new Set() });
     } else if (event.type === "agent.end" && this.workerStack.length > 0) {
       // The innermost running worker of this name (workers of one name can overlap, e.g. three security judges); a start that never
       // ended above it is dropped with it.
@@ -271,6 +274,7 @@ class EventBus {
       const delta = ran.totals;
       const models = ownModelSpend(ran.byModel, frame.childModels);
       if (models.length > 0) event.models = models;
+      if (frame.filesRead.size > 0) event.filesRead = [...frame.filesRead].slice(0, 40);
       event.elapsedMs = Math.max(0, elapsed - frame.childMs);
       event.tokensUsed = Math.max(0, delta.total - frame.childTokens);
       if (delta.costKnown) event.costUsd = Math.max(0, delta.cost - frame.childCost);
@@ -281,6 +285,11 @@ class EventBus {
         parent.childCost += delta.cost;
         mergeModelSpend(parent.childModels, ownModelSpend(ran.byModel));
       }
+    }
+
+    if (event.type === "tool.call" && (event.tool === "read_file" || event.tool === "get_file_outline")) {
+      const reading = [...this.workerStack].reverse().find((f) => f.agent === event.agent) ?? this.workerStack[this.workerStack.length - 1];
+      for (const file of event.paths ?? (event.target ? [event.target] : [])) reading?.filesRead.add(file);
     }
 
     for (const cb of this.subscribers) cb(event);

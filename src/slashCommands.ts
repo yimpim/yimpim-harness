@@ -28,6 +28,7 @@ export const DESKTOP_SLASH_COMMANDS: SlashCommand[] = [
   { cmd: "/model", desc: "Change the model for one role" },
   { cmd: "/models", desc: "Alias for /model", alias: true },
   { cmd: "/model-sort", desc: "How OpenRouter picks a backend per call" },
+  { cmd: "/files-per-phase", desc: "How many files one plan phase may change" },
   { cmd: "/api-key", desc: "Rotate your OpenRouter key" },
   { cmd: "/ask", desc: "Ask a question, read-only — nothing gets changed" },
   { cmd: "/status", desc: "Models, settings and readiness for this repo" },
