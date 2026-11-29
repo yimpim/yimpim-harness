@@ -9,6 +9,8 @@
  * this process; it can only reach out.
  */
 
+import { forRemote } from "./remoteView.js";
+import { phoneQuestionView } from "../promptStyle.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -167,6 +169,14 @@ const NON_TASK_EVENT_KINDS = new Set([
 ]);
 
 const MAX_RECENT_EVENTS = 500;
+
+/**
+ * Events that change a task's structure. After each one the task's authoritative snapshot is pushed.
+ */
+const LIVE_SNAPSHOT_KINDS = new Set(["task.start", "task.end", "plan.ready", "phase.start", "phase.end", "worker.start", "worker.end"]);
+const LIVE_SNAPSHOT_DELAY_MS = 250;
+/** While a task runs, its snapshot is re-sent this often even with nothing new. */
+const SNAPSHOT_HEARTBEAT_MS = 15_000;
 
 const POLL_BACKOFF_MS = [1000, 2000, 5000, 10_000, 20_000];
 /** ~1 minute of backoff: well past any restart, so a warning means it is real. */
@@ -370,6 +380,12 @@ export class RemoteSession {
   private flushTimer?: NodeJS.Timeout;
   private pollAbort?: AbortController;
   private flushFailures = 0;
+  /** Live snapshot coalescing (see LIVE_SNAPSHOT_KINDS). */
+  private snapshotTimer?: NodeJS.Timeout;
+  private snapshotTimerTaskId?: string;
+  private snapshotHeartbeat?: NodeJS.Timeout;
+  private lastSnapshotRev = new Map<string, number>();
+  private lastSnapshotSentAt = 0;
   private handlers?: RemoteHandlers;
   private seenCommands = new Set<string>();
   /** In-memory session-scoped event ring buffer, reset cleanly on every start(). */
@@ -500,6 +516,7 @@ export class RemoteSession {
 
     this.beginPolling();
     this.beginFlushing();
+    this.beginSnapshotHeartbeat();
 
     return encodePairing({
       v: PROTOCOL_VERSION,
@@ -547,7 +564,7 @@ export class RemoteSession {
   private readonly telemetry = new RemoteTelemetry();
 
   /** Queue an event. Encrypted here; the broker only ever holds ciphertext. */
-  push(kind: string, payload: Record<string, unknown>): void {
+  push(kind: string, payload: Record<string, unknown>, opts?: { persist?: boolean }): void {
     if (!this.connected) return;
     // Before the redactLogs filter below on purpose: counters are not log
     // content, so redacting the phone-visible log must not blind usage counts.
@@ -591,9 +608,14 @@ export class RemoteSession {
     // cached session credentials"), which is actively harmful, not just
     // noise, if it's ever replayed rather than only ever delivered live.
     let eventId: number | undefined;
-    if (this.opts.repoRoot && !NOT_PERSISTED_KINDS.has(kind)) {
+    if (this.opts.repoRoot && !NOT_PERSISTED_KINDS.has(kind) && opts?.persist !== false) {
       eventId = appendHistoryEntry(this.opts.repoRoot, kind, payload, at, this.opts.redactLogs, this.status.repoName);
     }
+
+    // Stored above in full; a client is sent a short form, or nothing (see remoteView.ts).
+    const shown = forRemote(kind, payload);
+    if (shown === null) return;
+    payload = shown;
 
     if (!NON_TASK_EVENT_KINDS.has(kind)) {
       this.hasEmittedTaskEvents = true;
@@ -632,6 +654,12 @@ export class RemoteSession {
         );
       }
     }
+
+    // Queued after the event itself, so the snapshot that reflects it always arrives after it.
+    if (LIVE_SNAPSHOT_KINDS.has(kind) && this.opts.repoRoot && eventId !== undefined) {
+      const taskId = typeof payload.taskId === "string" && payload.taskId ? payload.taskId : this.status.activeTaskId;
+      if (taskId) this.scheduleLiveSnapshot(taskId, kind === "task.start" || kind === "task.end");
+    }
   }
 
   /**
@@ -650,8 +678,10 @@ export class RemoteSession {
    */
   replayHistory(entries: HistoryEntry[]): void {
     if (!this.connected) return;
-    for (const { eventId, kind, payload, at } of entries) {
+    for (const { eventId, kind, payload: stored, at } of entries) {
       if (this.opts.redactLogs && REDACTED_EVENT_KINDS.has(kind)) continue;
+      const payload = forRemote(kind, stored as Record<string, unknown>);
+      if (payload === null) continue;
       this.outbox.push(
         seal(this.key, this.sessionId, this.seq++, {
           kind,
@@ -756,7 +786,51 @@ export class RemoteSession {
   /** Pushes an authoritative pre-reduced task snapshot for instant History hydration. */
   pushTaskSnapshot(snapshot: TaskSnapshotWire): void {
     if (!this.connected) return;
+    this.lastSnapshotRev.set(snapshot.taskId, Math.max(this.lastSnapshotRev.get(snapshot.taskId) ?? 0, snapshot.rev ?? 0));
+    this.lastSnapshotSentAt = Date.now();
     this.push("task.snapshot", { snapshot });
+  }
+
+  /** After a structural event: the task's snapshot goes out now (start/end) or within LIVE_SNAPSHOT_DELAY_MS, coalesced. */
+  private scheduleLiveSnapshot(taskId: string, immediate: boolean): void {
+    if (this.snapshotTimer && this.snapshotTimerTaskId !== taskId) {
+      // A different task's snapshot is waiting: it goes first, so neither is lost.
+      clearTimeout(this.snapshotTimer);
+      this.snapshotTimer = undefined;
+      this.sendLiveSnapshot(this.snapshotTimerTaskId!, false);
+    }
+    if (immediate) {
+      if (this.snapshotTimer) clearTimeout(this.snapshotTimer);
+      this.snapshotTimer = undefined;
+      this.sendLiveSnapshot(taskId, false);
+      return;
+    }
+    if (this.snapshotTimer) return;
+    this.snapshotTimerTaskId = taskId;
+    this.snapshotTimer = setTimeout(() => {
+      this.snapshotTimer = undefined;
+      this.sendLiveSnapshot(taskId, false);
+    }, LIVE_SNAPSHOT_DELAY_MS);
+    this.snapshotTimer.unref?.();
+  }
+
+  /** Reads the task's snapshot from SQLite and sends it when it is newer than the last one sent (or always, when forced). */
+  private sendLiveSnapshot(taskId: string, force: boolean): void {
+    if (!this.connected || !this.opts.repoRoot) return;
+    const snapshot = readTaskSnapshot(this.opts.repoRoot, taskId);
+    if (!snapshot) return;
+    if (!force && (snapshot.rev ?? 0) <= (this.lastSnapshotRev.get(taskId) ?? -1)) return;
+    this.pushTaskSnapshot(snapshot);
+  }
+
+  private beginSnapshotHeartbeat(): void {
+    if (this.snapshotHeartbeat) clearInterval(this.snapshotHeartbeat);
+    this.snapshotHeartbeat = setInterval(() => {
+      const taskId = this.status.activeTaskId;
+      if (!taskId || Date.now() - this.lastSnapshotSentAt < SNAPSHOT_HEARTBEAT_MS - 1_000) return;
+      this.sendLiveSnapshot(taskId, true);
+    }, SNAPSHOT_HEARTBEAT_MS);
+    this.snapshotHeartbeat.unref?.();
   }
 
   /** The full current model config — sent in response to `get_model_config`,
@@ -819,7 +893,8 @@ export class RemoteSession {
     }
   }
 
-  updateStatus(patch: Partial<RemoteStatus>): void {
+  /** `persist: false` for a heartbeat that only refreshes a moving number (the live token count): sent, never written to history. */
+  updateStatus(patch: Partial<RemoteStatus>, opts?: { persist?: boolean }): void {
     const nextState = patch.state ?? this.status.state;
     const derived = this.deriveTaskStatusFields(nextState);
     const nextRunning = patch.taskRunning ?? derived.taskRunning;
@@ -842,7 +917,7 @@ export class RemoteSession {
       lastCompletedTaskId: patch.lastCompletedTaskId !== undefined ? patch.lastCompletedTaskId : this.lastCompletedTaskId,
       updatedAt: new Date().toISOString(),
     };
-    this.push("status", { status: this.status });
+    this.push("status", { status: this.status }, opts);
   }
 
   /**
@@ -890,7 +965,7 @@ export class RemoteSession {
   }
 
   askQuestion(q: PendingQuestion): void {
-    this.status.pendingQuestions = [...this.status.pendingQuestions.filter((p) => p.id !== q.id), q];
+    this.status.pendingQuestions = [...this.status.pendingQuestions.filter((p) => p.id !== q.id), phoneQuestionView(q)];
     this.updateStatus({ state: "awaiting-input" });
   }
 
@@ -1318,6 +1393,8 @@ export class RemoteSession {
     this.stopped = true;
     if (this.pollTimer) clearTimeout(this.pollTimer);
     if (this.flushTimer) clearTimeout(this.flushTimer);
+    if (this.snapshotTimer) clearTimeout(this.snapshotTimer);
+    if (this.snapshotHeartbeat) clearInterval(this.snapshotHeartbeat);
     this.pollAbort?.abort();
 
     // Best-effort final flush respecting MAX_BATCH_BYTES and the 100-event cap, within a bounded deadline.

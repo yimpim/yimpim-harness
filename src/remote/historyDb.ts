@@ -140,13 +140,30 @@ function initSchema(db: DatabaseSync): void {
   `);
 
   // Safe additive column migrations for existing ~/.yimpim/yimpim.db databases.
-  for (const col of ["roadmap_id TEXT", "roadmap_title TEXT", "roadmap_unit_id TEXT"]) {
+  for (const col of ["roadmap_id TEXT", "roadmap_title TEXT", "roadmap_unit_id TEXT", "job_id TEXT"]) {
     try {
       db.exec(`ALTER TABLE tasks ADD COLUMN ${col}`);
     } catch {
       // Column already exists.
     }
   }
+
+  // One row per JOB (see jobScope.ts): the prompt that set it going, its state, and its totals once it ends.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS jobs (
+      repo_root   TEXT NOT NULL,
+      job_id      TEXT NOT NULL,
+      prompt      TEXT NOT NULL DEFAULT '',
+      state       TEXT NOT NULL DEFAULT 'running',
+      started_at  TEXT NOT NULL,
+      ended_at    TEXT,
+      updated_at  TEXT NOT NULL,
+      tokens_used INTEGER,
+      cost_usd    REAL,
+      PRIMARY KEY (repo_root, job_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tasks_repo_job ON tasks (repo_root, job_id);
+  `);
 
   db.exec(`
 
@@ -583,6 +600,7 @@ function applyEventToSnapshot(
     const prompt = typeof (payload as any).prompt === "string" ? firstLine((payload as any).prompt) : base.prompt;
     base.prompt = prompt;
     if (!base.goal) base.goal = prompt;
+    if (typeof (payload as any).jobId === "string" && (payload as any).jobId) base.jobId = (payload as any).jobId;
     base.state = "running";
     base.startedAt = at;
     base.endedAt = null;
@@ -800,7 +818,8 @@ function updateTaskSnapshotInTx(
   kind: string,
   payload: Record<string, unknown>,
   at: string,
-  repoName?: string
+  repoName?: string,
+  eventId?: number
 ): void {
   if (!SNAPSHOT_EVENT_KINDS.has(kind)) return;
   const row = db
@@ -817,12 +836,53 @@ function updateTaskSnapshotInTx(
     }
   }
   const updated = applyEventToSnapshot(existing, taskId, kind, payload, at, repoName ?? row.repo_name ?? undefined);
+  // The revision a client orders snapshots by: the newest event folded in. Event ids only grow, so a late, older copy loses.
+  if (typeof eventId === "number") updated.rev = Math.max(updated.rev ?? 0, eventId);
   db.prepare("UPDATE tasks SET snapshot_json = ?, updated_at = ? WHERE repo_root = ? AND task_id = ?").run(
     JSON.stringify(updated),
     at,
     norm,
     taskId
   );
+}
+
+/** Keeps the jobs table in step with job.start / job.state / job.end (see jobScope.ts). */
+function applyJobEventInTx(db: DatabaseSync, norm: string, kind: string, payload: Record<string, unknown>, at: string): void {
+  const jobId = typeof payload.jobId === "string" && payload.jobId ? payload.jobId : null;
+  if (!jobId) return;
+  const prompt = typeof payload.prompt === "string" ? firstLine(payload.prompt) : "";
+  // A job this repo never recorded (a resumed roadmap job from before jobs existed) gets its row on first sight.
+  db.prepare(
+    `INSERT INTO jobs (repo_root, job_id, prompt, state, started_at, updated_at) VALUES (?, ?, ?, 'running', ?, ?)
+     ON CONFLICT(repo_root, job_id) DO NOTHING`
+  ).run(norm, jobId, prompt, typeof payload.startedAt === "string" ? payload.startedAt : at, at);
+  if (kind === "job.start") {
+    db.prepare("UPDATE jobs SET state = 'running', ended_at = NULL, updated_at = ?, prompt = CASE WHEN ? <> '' THEN ? ELSE prompt END WHERE repo_root = ? AND job_id = ?")
+      .run(at, prompt, prompt, norm, jobId);
+  } else if (kind === "job.state") {
+    const state = payload.state === "waiting" ? "waiting" : "running";
+    db.prepare("UPDATE jobs SET state = ?, ended_at = NULL, updated_at = ? WHERE repo_root = ? AND job_id = ?").run(state, at, norm, jobId);
+  } else {
+    const state = payload.state === "failed" || payload.state === "aborted" ? payload.state : "done";
+    const tokens = typeof payload.tokensUsed === "number" ? payload.tokensUsed : null;
+    const cost = typeof payload.costUsd === "number" ? payload.costUsd : null;
+    db.prepare(
+      "UPDATE jobs SET state = ?, ended_at = ?, updated_at = ?, tokens_used = COALESCE(?, tokens_used), cost_usd = COALESCE(?, cost_usd) WHERE repo_root = ? AND job_id = ?"
+    ).run(state, at, at, tokens, cost, norm, jobId);
+  }
+}
+
+/** A job's totals across every task recorded under it (all sessions, so a roadmap job resumed after a restart counts whole). */
+export function readJobTotalsDb(repoRoot: string, jobId: string): { tokensUsed: number; costUsd?: number; taskCount: number } {
+  const norm = ensureRepoMigrated(repoRoot);
+  const row = getHistoryDb()
+    .prepare("SELECT COUNT(*) AS n, SUM(tokens_used) AS tokens, SUM(cost_usd) AS cost, COUNT(cost_usd) AS priced FROM tasks WHERE repo_root = ? AND job_id = ?")
+    .get(norm, jobId) as { n: number; tokens: number | null; cost: number | null; priced: number } | undefined;
+  return {
+    tokensUsed: row?.tokens ?? 0,
+    ...(row && row.priced > 0 && typeof row.cost === "number" ? { costUsd: row.cost } : {}),
+    taskCount: row?.n ?? 0,
+  };
 }
 
 function nextEventIdForRepo(db: DatabaseSync, normRepoRoot: string): number {
@@ -863,12 +923,13 @@ export function appendHistoryEntryDb(
       const roadmapId = typeof (payload as any).roadmapId === "string" && (payload as any).roadmapId ? (payload as any).roadmapId : null;
       const roadmapTitle = typeof (payload as any).roadmapTitle === "string" && (payload as any).roadmapTitle ? (payload as any).roadmapTitle : null;
       const roadmapUnitId = typeof (payload as any).roadmapUnitId === "string" && (payload as any).roadmapUnitId ? (payload as any).roadmapUnitId : null;
+      const jobId = typeof (payload as any).jobId === "string" && (payload as any).jobId ? (payload as any).jobId : null;
       db.prepare(`
         INSERT INTO tasks (
           repo_root, task_id, repo_name, title, prompt, state, attachments_json,
           first_event_id, last_event_id, started_at, ended_at, updated_at,
-          roadmap_id, roadmap_title, roadmap_unit_id
-        ) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, NULL, ?, NULL, ?, ?, ?, ?)
+          roadmap_id, roadmap_title, roadmap_unit_id, job_id
+        ) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, NULL, ?, NULL, ?, ?, ?, ?, ?)
         ON CONFLICT(repo_root, task_id) DO UPDATE SET
           repo_name = excluded.repo_name,
           title = excluded.title,
@@ -882,9 +943,10 @@ export function appendHistoryEntryDb(
           updated_at = excluded.updated_at,
           roadmap_id = COALESCE(excluded.roadmap_id, tasks.roadmap_id),
           roadmap_title = COALESCE(excluded.roadmap_title, tasks.roadmap_title),
-          roadmap_unit_id = COALESCE(excluded.roadmap_unit_id, tasks.roadmap_unit_id)
-      `).run(norm, taskId, repoName ?? null, prompt, prompt, JSON.stringify(attachments), assignedEventId, at, at, roadmapId, roadmapTitle, roadmapUnitId);
-      updateTaskSnapshotInTx(db, norm, taskId, kind, payload, at, repoName);
+          roadmap_unit_id = COALESCE(excluded.roadmap_unit_id, tasks.roadmap_unit_id),
+          job_id = COALESCE(excluded.job_id, tasks.job_id)
+      `).run(norm, taskId, repoName ?? null, prompt, prompt, JSON.stringify(attachments), assignedEventId, at, at, roadmapId, roadmapTitle, roadmapUnitId, jobId);
+      updateTaskSnapshotInTx(db, norm, taskId, kind, payload, at, repoName, assignedEventId);
     } else {
       const currentOpenTask = openTaskIdByRepo.get(norm) ?? null;
       const effectiveTaskId = currentOpenTask ?? (kind === "task.end" ? (payloadTaskId ?? null) : null);
@@ -894,6 +956,10 @@ export function appendHistoryEntryDb(
 
       db.prepare("INSERT INTO events (repo_root, event_id, task_id, kind, at, payload_json) VALUES (?, ?, ?, ?, ?, ?)")
         .run(norm, assignedEventId, effectiveTaskId, kind, at, JSON.stringify(payload));
+
+      if (kind === "job.start" || kind === "job.state" || kind === "job.end") {
+        applyJobEventInTx(db, norm, kind, payload, at);
+      }
 
       if (kind === "roadmap.state") {
         const rmObj = (payload as any).roadmap && typeof (payload as any).roadmap === "object" ? (payload as any).roadmap : payload;
@@ -955,7 +1021,7 @@ export function appendHistoryEntryDb(
 
       const snapshotTaskId = payloadTaskId ?? effectiveTaskId;
       if (snapshotTaskId && SNAPSHOT_EVENT_KINDS.has(kind)) {
-        updateTaskSnapshotInTx(db, norm, snapshotTaskId, kind, payload, at, repoName);
+        updateTaskSnapshotInTx(db, norm, snapshotTaskId, kind, payload, at, repoName, assignedEventId);
       }
     }
 
@@ -1133,12 +1199,14 @@ export function listTasksDb(
   const db = getHistoryDb();
   const rows = db
     .prepare(
-      `SELECT task_id, repo_name, title, prompt, state, phase_count, tokens_used, cost_usd,
-              attachments_json, first_event_id, last_event_id, started_at, ended_at,
-              roadmap_id, roadmap_title, roadmap_unit_id
-       FROM tasks
-       WHERE repo_root = ?
-       ORDER BY first_event_id DESC`
+      `SELECT t.task_id, t.repo_name, t.title, t.prompt, t.state, t.phase_count, t.tokens_used, t.cost_usd,
+              t.attachments_json, t.first_event_id, t.last_event_id, t.started_at, t.ended_at,
+              t.roadmap_id, t.roadmap_title, t.roadmap_unit_id, t.job_id,
+              j.prompt AS job_prompt, j.state AS job_state
+       FROM tasks t
+       LEFT JOIN jobs j ON j.repo_root = t.repo_root AND j.job_id = t.job_id
+       WHERE t.repo_root = ?
+       ORDER BY t.first_event_id DESC`
     )
     .all(norm) as Array<{
       task_id: string;
@@ -1157,6 +1225,9 @@ export function listTasksDb(
       roadmap_id: string | null;
       roadmap_title: string | null;
       roadmap_unit_id: string | null;
+      job_id: string | null;
+      job_prompt: string | null;
+      job_state: string | null;
     }>;
 
   const all: TaskIndexEntry[] = rows.map((r) => {
@@ -1181,6 +1252,9 @@ export function listTasksDb(
       ...(r.roadmap_id ? { roadmapId: r.roadmap_id } : {}),
       ...(r.roadmap_title ? { roadmapTitle: r.roadmap_title } : {}),
       ...(r.roadmap_unit_id ? { roadmapUnitId: r.roadmap_unit_id } : {}),
+      ...(r.job_id ? { jobId: r.job_id } : {}),
+      ...(r.job_id && r.job_prompt ? { jobPrompt: r.job_prompt } : {}),
+      ...(r.job_id && r.job_state ? { jobState: r.job_state as TaskIndexEntry["jobState"] } : {}),
     };
     if (typeof r.phase_count === "number") entry.phaseCount = r.phase_count;
     if (typeof r.tokens_used === "number") entry.tokensUsed = r.tokens_used;
@@ -1229,7 +1303,8 @@ export function readTaskSnapshotDb(repoRoot: string, taskId: string): TaskSnapsh
   const row = db
     .prepare(
       `SELECT task_id, repo_name, title, prompt, state, tokens_used, cost_usd,
-              snapshot_json, started_at, ended_at, updated_at
+              snapshot_json, started_at, ended_at, updated_at, job_id,
+              (SELECT MAX(event_id) FROM events e WHERE e.repo_root = tasks.repo_root AND e.task_id = tasks.task_id) AS max_event_id
        FROM tasks
        WHERE repo_root = ? AND task_id = ?`
     )
@@ -1246,10 +1321,18 @@ export function readTaskSnapshotDb(repoRoot: string, taskId: string): TaskSnapsh
         started_at: string;
         ended_at: string | null;
         updated_at: string;
+        job_id: string | null;
+        max_event_id: number | null;
       }
     | undefined;
 
   if (!row) return null;
+  // Every snapshot leaves here with its job and a revision, including ones written before either existed.
+  const finish = (s: TaskSnapshotWire): TaskSnapshotWire => ({
+    ...s,
+    ...(row.job_id && !s.jobId ? { jobId: row.job_id } : {}),
+    rev: Math.max(s.rev ?? 0, row.max_event_id ?? 0),
+  });
 
   if (typeof row.snapshot_json === "string" && row.snapshot_json.length > 0) {
     try {
@@ -1266,7 +1349,7 @@ export function readTaskSnapshotDb(repoRoot: string, taskId: string): TaskSnapsh
           // Best-effort self-heal persist.
         }
       }
-      return healed;
+      return finish(healed);
     } catch {
       // Fall through to rebuild from events.
     }
@@ -1317,7 +1400,25 @@ export function readTaskSnapshotDb(repoRoot: string, taskId: string): TaskSnapsh
     // Best-effort cache backfill.
   }
 
-  return snapshot;
+  return finish(snapshot);
+}
+
+/**
+ * At startup: a job left `running` by a process that ended (crash, kill, /exit mid-run) is settled. The job a roadmap with units
+ * left belongs to waits (its next unit resumes it); any other is aborted. Returns how many rows changed.
+ */
+export function reconcileInterruptedJobsDb(repoRoot: string, waitingJobId: string | null): number {
+  const norm = ensureRepoMigrated(repoRoot);
+  const at = new Date().toISOString();
+  const result = getHistoryDb()
+    .prepare(
+      `UPDATE jobs SET state = CASE WHEN job_id = ? THEN 'waiting' ELSE 'aborted' END,
+                       ended_at = CASE WHEN job_id = ? THEN NULL ELSE ? END,
+                       updated_at = ?
+       WHERE repo_root = ? AND state = 'running'`
+    )
+    .run(waitingJobId ?? "", waitingJobId ?? "", at, at, norm);
+  return Number(result.changes ?? 0);
 }
 
 export function reconcileInterruptedTaskDb(repoRoot: string, retentionCap: number): void {

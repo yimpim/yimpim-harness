@@ -11,6 +11,7 @@
  *    reported confidence. Only positive evidence of a defect fails a run.
  */
 
+import { logLocal } from "./localLog.js";
 import { execFile, execFileSync } from "child_process";
 import fsSync from "fs";
 import path from "path";
@@ -396,6 +397,18 @@ const DOC_ONLY_EXTENSIONS = new Set([".md", ".mdx", ".txt", ".rst", ".adoc"]);
  * this is a plain extension check against the actual git change set, which
  * is the only way to be certain rather than trusting an LLM's say-so.
  */
+/** "3 satisfied, 2 uncertain, 0 unmet". */
+function coverageCounts(findings: { status: string }[]): string {
+  const count = (status: string) => findings.filter((f) => f.status === status).length;
+  return `${count("satisfied")} satisfied, ${count("uncertain")} uncertain, ${count("missing")} unmet`;
+}
+
+/** One line, cut to a fixed length. */
+function oneLine(text: string, max: number): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+}
+
 /**
  * Harness-generated bookkeeping/metadata files that must never cause a code/UI
  * phase to be misclassified as "doc-only" (skipping build and Playwright QA).
@@ -2602,7 +2615,8 @@ Respond ONLY with JSON: {"status": "PASS"|"DEFECT"|"INCONCLUSIVE"${isBrowserSurf
     await this.securityGate(goal, change, review, ledger);
 
     console.log(`[QA] Static review: ${renderReviewBrief(review)}`);
-    console.log(`[QA] Static review (full):\n${renderReview(review)}`); // verbose only (consoleView.ts): the brief above carries what a person acts on
+    // The terminal only (shown with /verbose, consoleView.ts): too long to send to a remote client.
+    logLocal(`[QA] Static review (full):\n${renderReview(review)}`);
 
     if (review.reviewUnavailable) {
       ledger.add({
@@ -2623,7 +2637,7 @@ Respond ONLY with JSON: {"status": "PASS"|"DEFECT"|"INCONCLUSIVE"${isBrowserSurf
         method: "inspected",
         status: "fail",
         blocking: true,
-        detail: missing.map((m) => `UNMET: ${m.requirement} — ${m.evidence}`).join("\n"),
+        detail: [coverageCounts(review.findings), ...missing.map((m) => `UNMET: ${m.requirement} — ${oneLine(m.evidence, 300)}`)].join("\n"),
       });
       return;
     }
@@ -2637,7 +2651,8 @@ Respond ONLY with JSON: {"status": "PASS"|"DEFECT"|"INCONCLUSIVE"${isBrowserSurf
       method: "inspected",
       status: uncertain > 0 && satisfied === 0 ? "inconclusive" : "pass",
       blocking: false,
-      detail: `${satisfied} satisfied, ${uncertain} uncertain, 0 unmet — ${review.summary}`,
+      // Counts only: the reviewer's per-file prose stays in the terminal (/verbose), and only unmet items are ever listed.
+      detail: coverageCounts(review.findings),
     });
 
     for (const concern of review.concerns) {
@@ -2647,7 +2662,7 @@ Respond ONLY with JSON: {"status": "PASS"|"DEFECT"|"INCONCLUSIVE"${isBrowserSurf
         method: "inspected",
         status: "inconclusive",
         blocking: false,
-        detail: concern,
+        detail: oneLine(concern, 240),
       });
     }
   }

@@ -195,6 +195,20 @@ export interface PendingQuestion {
   idle?: boolean;
 }
 
+/**
+ * A JOB is everything one user prompt sets going: the intake personas (router, Existence, Designer, Advisor), a roadmap and
+ * every one of its units, a single task's phases, and the follow-up tasks it queued. It is the level above `taskId`:
+ *
+ *   job (jobId) ─┬─ task (taskId) ─ phase (phaseId) ─ worker (workerId)     a single task
+ *                └─ roadmap (roadmapId) ─ unit (roadmapUnitId, its own taskId) ─ phase ─ worker
+ *
+ * running   work for this job is under way
+ * waiting   a roadmap job between units (it resumes with `/roadmap run` or "continue"), never ended until the roadmap is
+ * done      the job finished; failed / aborted likewise
+ * A job that ended can be resumed: the prompt right after an Advisor answer joins that answer's job (`job.state` running).
+ */
+export type JobState = "running" | "waiting" | "done" | "failed" | "aborted";
+
 /** Snapshot pushed alongside events so a device that connects late has context. */
 export interface RemoteStatus {
   runId: string;
@@ -219,9 +233,18 @@ export interface RemoteStatus {
   activeTaskId?: string | null;
   /** Most recently completed task id in this session (`null` if none yet). */
   lastCompletedTaskId?: string | null;
+  /** The job the active (or last) task belongs to. See JobState. */
+  jobId?: string | null;
+  /** That job's state. */
+  jobState?: JobState | null;
+  /** True when tokensUsed includes an estimate for a model call still streaming; the exact count replaces it when the call ends. */
+  tokensEstimated?: boolean;
   goal?: string;
   phases: { id: string; name: string; status: string }[];
   currentPhase?: string;
+  /** The plan's own counter: the running phase (1-based; absent before the first phase starts) of how many are planned. */
+  phaseIndex?: number;
+  totalPhases?: number;
   pendingQuestions: PendingQuestion[];
   /** Cumulative across the WHOLE task — every phase, every agent. */
   tokensUsed: number;
@@ -276,6 +299,11 @@ export interface TaskIndexEntry {
   roadmapId?: string;
   roadmapTitle?: string;
   roadmapUnitId?: string;
+  /** The job this task belongs to. Absent on a task recorded before jobs existed: such a task is its own job. */
+  jobId?: string;
+  /** The job's prompt (first line) and state, so History can group tasks under their job without another request. */
+  jobPrompt?: string;
+  jobState?: JobState;
 }
 
 export interface TaskSnapshotWorker {
@@ -325,6 +353,13 @@ export interface TaskSnapshotWire {
   roadmapId?: string;
   roadmapTitle?: string;
   roadmapUnitId?: string;
+  /** The job this task belongs to (absent on tasks recorded before jobs existed). */
+  jobId?: string;
+  /**
+   * The eventId of the newest event folded into this snapshot. It only grows, so a client keeps the snapshot with the highest
+   * `rev` per task and ignores an older one that arrives late. Absent on a snapshot written before revisions existed (treat as 0).
+   */
+  rev?: number;
 }
 
 /**
@@ -382,7 +417,7 @@ export type RemoteEvent =
    *  to infer task boundaries from. `prompt` is the exact text that started
    *  it; `attachments` are the attachment labels (same text already shown in
    *  console `[ATTACH]` lines), empty when none. */
-  | { kind: "task.start"; taskId: string; runId: string; prompt: string; attachments: string[]; /** Only when this task is a roadmap unit. */ roadmapUnitId?: string; roadmapId?: string }
+  | { kind: "task.start"; taskId: string; runId: string; prompt: string; attachments: string[]; /** Only when this task is a roadmap unit. */ roadmapUnitId?: string; roadmapId?: string; /** The job this task belongs to. */ jobId?: string }
   /** Emitted exactly once per `task.start`, when the task concludes.
    *  `interrupted` is emitted retroactively on the NEXT startup for a task
    *  whose process ended (crash, kill, `/stop` racing process exit) before
@@ -392,12 +427,12 @@ export type RemoteEvent =
    *  tracker is gone. Statuses pushed after this (the idle wait) keep this
    *  task's id but a client should ignore them for task data — see
    *  RemoteStatus.taskId's own doc comment. */
-  | { kind: "task.end"; taskId: string; state: "done" | "failed" | "aborted" | "interrupted"; tokensUsed?: number; costUsd?: number }
+  | { kind: "task.end"; taskId: string; state: "done" | "failed" | "aborted" | "interrupted"; tokensUsed?: number; costUsd?: number; jobId?: string; roadmapUnitId?: string }
   /** A phase began — the explicit boundary a client groups everything else under, rather than inferring one from worker.start's phaseId changing.
    *  `taskId` scopes this (and every other task-scoped kind below) to one task within the current run — see RemoteStatus.taskId's own doc comment. */
-  | { kind: "phase.start"; taskId: string; phaseId: string; name: string; goal: string; index: number; total: number; executor?: string }
+  | { kind: "phase.start"; taskId: string; phaseId: string; name: string; goal: string; index: number; total: number; executor?: string; jobId?: string }
   /** A phase finished, pass or fail. */
-  | { kind: "phase.end"; taskId: string; phaseId: string; name: string; passed: boolean; confidence?: string; attempts: number }
+  | { kind: "phase.end"; taskId: string; phaseId: string; name: string; passed: boolean; confidence?: string; attempts: number; jobId?: string }
   /** A worker (EDITOR/REPAIR/QA/...) started its pass on the current phase.
    *  `workerId` is a fresh id minted for THIS run, carried on `worker.end` and
    *  everything the worker produces (`file.changed`/`gate.result`/`verdict`/
@@ -412,8 +447,10 @@ export type RemoteEvent =
        *  client nests it inside that phase's card. A background check with no visible result sends no worker.start/worker.end at all. */
       parentPhaseId?: string;
       /** "planning" for a pass that runs before the Planner (the threat triage): its parentPhaseId is then the Discover & Plan card. */
-      stage?: "planning";
-      acceptanceCriteria?: string[]; retryOf?: string; attempt?: number; reason?: string; exchangeId?: string }
+      stage?: string;
+      acceptanceCriteria?: string[]; retryOf?: string; attempt?: number; reason?: string; exchangeId?: string;
+      /** The job, roadmap and unit this worker runs under (see JobState). */
+      jobId?: string; roadmapId?: string | null; roadmapUnitId?: string | null }
   /** A worker finished its pass — `outcome` is a free-form label (e.g.
    *  "completed", "passed", "failed"). `tokensUsed`/`costUsd` are this
    *  worker's OWN usage (every model call between its worker.start and this,
@@ -423,7 +460,7 @@ export type RemoteEvent =
    *  which can diverge from the worker that actually ran (e.g. QA's own
    *  internal calls are labeled VERIFIER/verifier-nav/verifier-visual, not
    *  QA). Omitted (not zero) when genuinely unknown, same as task.end's. */
-  | { kind: "worker.end"; taskId: string; workerId: string; agent: string; outcome: string; exchangeId?: string; tokensUsed?: number; costUsd?: number; elapsedMs?: number }
+  | { kind: "worker.end"; taskId: string; workerId: string; agent: string; outcome: string; exchangeId?: string; tokensUsed?: number; costUsd?: number; elapsedMs?: number; models?: import("../modelSpend.js").ModelSpend[]; jobId?: string }
   /** One file write/patch, with the same line diff stat already shown in the console hint. `changeId` keys the full diff for `fetch_diff`. */
   | { kind: "file.changed"; taskId: string; workerId?: string; agent: string; path: string; action: "created" | "modified"; added: number; removed: number; changeId?: string; phaseId?: string }
   /** One QA evidence-ledger entry — YIMPIM's own per-requirement/per-check result, not a parsed test-runner report (YIMPIM has no JUnit-style named-test data). */
@@ -524,7 +561,20 @@ export type RemoteEvent =
   /** One role's candidate models, in response to `list_models` — cheapest-first, matching the desktop's own `/model` ordering. */
   | { kind: "model.catalog"; role: Persona; models: ModelCatalogEntry[] }
   /** `list_models` couldn't complete (no API key configured, or the catalog fetch itself failed) — sent instead of `model.catalog`. */
-  | { kind: "model.catalog_unavailable"; role: Persona; reason: string };
+  | { kind: "model.catalog_unavailable"; role: Persona; reason: string }
+  /** A new job began: a user prompt (or a model-work command such as /design) was accepted. Sent before any persona runs for it. */
+  | { kind: "job.start"; jobId: string; prompt: string; startedAt: string }
+  /**
+   * An existing job changed state without ending: `waiting` when a roadmap job pauses between units, `running` when it resumes
+   * (the next unit starts) or when a prompt right after an Advisor answer joins that answer's job (`resumed: true`).
+   */
+  | { kind: "job.state"; jobId: string; state: "running" | "waiting"; reason?: string; resumed?: boolean }
+  /** The job is complete: every task, roadmap unit and follow-up it set going has ended. Totals cover all of its tasks. */
+  | { kind: "job.end"; jobId: string; state: "done" | "failed" | "aborted"; tokensUsed?: number; costUsd?: number; taskCount?: number }
+  /** One roadmap unit finished (its task ended). `state` is the unit task's: done only when it passed. */
+  | { kind: "unit.end"; jobId?: string; roadmapId: string; roadmapUnitId: string; taskId: string; state: "done" | "failed" | "aborted"; tokensUsed?: number; costUsd?: number }
+  /** The roadmap is over: every unit is done, or it was thrown away (`discarded`). */
+  | { kind: "roadmap.end"; jobId?: string; roadmapId: string; state: "done" | "discarded"; unitsDone: number; unitsTotal: number };
 
 /** One candidate model as shown to a device picking a primary/backup for a role — the wire shape of what `/model`'s own picker already computes from the OpenRouter catalog (see models.ts's `CatalogModel`/`formatModel`). */
 export interface ModelCatalogEntry {

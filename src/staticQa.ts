@@ -541,6 +541,15 @@ export function isHarnessArtifactPath(rel: string): boolean {
   return p === "PROGRESS.md" || p === "QA_REVIEW.md" || p === ".agent" || p.startsWith(".agent/") || p.startsWith(".expo/") || isScratchPath(p);
 }
 
+/**
+ * Documents the harness generates (YIMPIM.md, QA_REVIEW.md, the design system's notes and tokens). They are committed like any
+ * file, but judging them one by one against a phase's code requirements only produces pages of "uncertain".
+ */
+export function isGeneratedDocPath(rel: string): boolean {
+  const p = normalizeRelPath(rel);
+  return p === "YIMPIM.md" || p === "QA_REVIEW.md" || p.startsWith("design-system/");
+}
+
 /** Cheap, deterministic red flags that need no model call. */
 export function deterministicSignals(change: ChangeSet): StaticSignal[] {
   const signals: StaticSignal[] = [];
@@ -778,6 +787,10 @@ export async function staticQaReview(
       .filter(isHarnessArtifactPath)
   );
   const isHarness = (file?: string) => Boolean(file && harnessPaths.has(normalizeRelPath(file)));
+  const generatedDocs = new Set(
+    [...change.modified, ...change.added, ...change.renamed.map((r) => r.to)].map(normalizeRelPath).filter((p) => isGeneratedDocPath(p) && !harnessPaths.has(p))
+  );
+  const isGeneratedDoc = (file?: string) => Boolean(file && generatedDocs.has(normalizeRelPath(file)));
 
   const fileSummary = [
     change.modified.length ? `modified: ${change.modified.join(", ")}` : "",
@@ -789,6 +802,9 @@ export async function staticQaReview(
       : "",
     harnessPaths.size
       ? `harness bookkeeping, not application code (not reviewed — do NOT flag as a missing/unimplemented requirement): ${[...harnessPaths].join(", ")}`
+      : "",
+    generatedDocs.size
+      ? `generated/design documents (changed, not reviewed here — do NOT flag as a missing/unimplemented requirement): ${[...generatedDocs].join(", ")}`
       : "",
     change.lockFiles && change.lockFiles.length
       ? `lock file(s) also changed, confirming a dependency install actually ran (diff omitted — auto-generated, not meaningful to review line by line; judge the requirement from this fact plus any package.json change above, not from lock file content): ${change.lockFiles.join(", ")}`
@@ -818,7 +834,7 @@ export async function staticQaReview(
   // harness bookkeeping (QA_REVIEW.md et al). When attribution is impossible
   // (an unstructured diff) there is no per-file segment to drop, so the
   // whole-diff fallback is kept as-is — nothing can be mis-attributed.
-  const reviewableUnits = attributable ? units.filter((u) => !isBypassed(u.file) && !isHarness(u.file)) : units;
+  const reviewableUnits = attributable ? units.filter((u) => !isBypassed(u.file) && !isHarness(u.file) && !isGeneratedDoc(u.file)) : units;
 
   type UnitResult =
     | { ok: true; unit: DiffFileSegment; parsed: ReturnType<typeof parseReviewResponse> }
@@ -934,7 +950,7 @@ ${diffShown}${truncationNote}`;
     defectFound: findings.some((f) => f.status === "missing"),
     findings,
     concerns: [...deterministicConcerns, ...Array.from(new Set(concerns))],
-    summary: summaries.length > 0 ? summaries.join("\n") : "Static review could not be completed.",
+    summary: summaries.length > 0 ? summaries.join("\n") : reviewableUnits.length === 0 && generatedDocs.size > 0 ? "Only generated or design documents changed: no code to review." : "Static review could not be completed.",
   };
 
   if (failures.length > 0) {

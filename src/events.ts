@@ -13,6 +13,7 @@
  *    will be added without a version bump.
  */
 
+import { mergeModelSpend, ownModelSpend, type ModelSpend } from "./modelSpend.js";
 import process from "node:process";
 
 export const EVENT_SCHEMA_VERSION = 1;
@@ -104,6 +105,8 @@ export type YimpimEvent =
       costUsd?: number;
       /** How long this worker ran, from its agent.start to this agent.end. Set by EventBus.emit(), like the usage above. */
       elapsedMs?: number;
+      /** The same usage split by the model that was called. Set by EventBus.emit(). */
+      models?: ModelSpend[];
     }
   | { type: "model.call"; agent: string; model: string; ok: boolean; elapsedMs: number; usage?: TokenUsage; error?: string }
   | { type: "tool.call"; agent: string; tool: string; target?: string }
@@ -183,6 +186,7 @@ interface WorkerFrame {
   childMs: number;
   childTokens: number;
   childCost: number;
+  childModels: ModelSpend[];
 }
 
 class EventBus {
@@ -253,7 +257,7 @@ class EventBus {
     // own doc comment on tokensUsed/costUsd for why that matters) — computed
     // here, once, rather than leaving every subscriber to reconstruct it.
     if (event.type === "agent.start") {
-      this.workerStack.push({ agent: event.agent, usageStart: this.usageReport(), startedAt: Date.now(), childMs: 0, childTokens: 0, childCost: 0 });
+      this.workerStack.push({ agent: event.agent, usageStart: this.usageReport(), startedAt: Date.now(), childMs: 0, childTokens: 0, childCost: 0, childModels: [] });
     } else if (event.type === "agent.end" && this.workerStack.length > 0) {
       // The innermost running worker of this name (workers of one name can overlap, e.g. three security judges); a start that never
       // ended above it is dropped with it.
@@ -263,7 +267,10 @@ class EventBus {
       const frame = this.workerStack[i];
       this.workerStack.length = i;
       const elapsed = Math.max(0, Date.now() - frame.startedAt);
-      const delta = this.usageDelta(frame.usageStart).totals;
+      const ran = this.usageDelta(frame.usageStart);
+      const delta = ran.totals;
+      const models = ownModelSpend(ran.byModel, frame.childModels);
+      if (models.length > 0) event.models = models;
       event.elapsedMs = Math.max(0, elapsed - frame.childMs);
       event.tokensUsed = Math.max(0, delta.total - frame.childTokens);
       if (delta.costKnown) event.costUsd = Math.max(0, delta.cost - frame.childCost);
@@ -272,6 +279,7 @@ class EventBus {
         parent.childMs += elapsed;
         parent.childTokens += delta.total;
         parent.childCost += delta.cost;
+        mergeModelSpend(parent.childModels, ownModelSpend(ran.byModel));
       }
     }
 

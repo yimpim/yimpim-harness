@@ -61,7 +61,25 @@ export interface TranslatedRemoteEvent {
 /** The phone's Discover & Plan card: planning (Discovery, the threat triage, the Planner) folds under it. */
 export const DISCOVER_AND_PLAN_PHASE_ID = "discover-and-plan";
 
+/** Kinds that carry the job they belong to, so a client can place them in the job → roadmap → unit → phase → worker tree. */
+const JOB_SCOPED_KINDS = new Set(["plan.ready", "phase.start", "phase.end", "worker.start", "worker.end"]);
+
 export function translateForRemote(
+  event: YimpimEvent,
+  currentPhase?: PhaseContext,
+  taskId?: string,
+  workerId?: string,
+  taskRunning?: boolean,
+  scope?: { roadmapId?: string | null; roadmapUnitId?: string | null; jobId?: string | null }
+): TranslatedRemoteEvent | undefined {
+  const out = translateCore(event, currentPhase, taskId, workerId, taskRunning, scope);
+  if (out && scope?.jobId && JOB_SCOPED_KINDS.has(out.kind)) {
+    return { kind: out.kind, payload: { ...out.payload, jobId: scope.jobId } };
+  }
+  return out;
+}
+
+function translateCore(
   event: YimpimEvent,
   currentPhase?: PhaseContext,
   taskId?: string,
@@ -178,6 +196,7 @@ export function translateForRemote(
           costUsd: event.costUsd,
           // How long the worker ran (additive: an older phone build ignores it).
           elapsedMs: event.elapsedMs,
+          ...(event.models !== undefined ? { models: event.models } : {}),
           ...(event.summary !== undefined ? { summary: event.summary } : {}),
           ...(event.command !== undefined ? { command: event.command } : event.action !== undefined ? { command: event.action } : {}),
           ...(event.action !== undefined ? { action: event.action } : {}),

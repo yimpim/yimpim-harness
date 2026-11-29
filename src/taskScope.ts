@@ -22,6 +22,7 @@ export type WorkerStage =
   | "background_helper";
 
 export interface TaskCoordinates {
+  jobId: string | null;
   taskId: string | null;
   roadmapId: string | null;
   roadmapUnitId: string | null;
@@ -32,6 +33,8 @@ export interface OpenTaskScopeOptions {
   taskId?: string;
   roadmapId?: string | null;
   roadmapUnitId?: string | null;
+  /** The job this task belongs to (see jobScope.ts). */
+  jobId?: string | null;
 }
 
 export class TaskScopeController {
@@ -41,6 +44,7 @@ export class TaskScopeController {
   private _roadmapId: string | null = null;
   private _roadmapUnitId: string | null = null;
   private _phaseId: string | null = null;
+  private _jobId: string | null = null;
 
   get running(): boolean {
     return this._running;
@@ -67,8 +71,14 @@ export class TaskScopeController {
     return this._phaseId;
   }
 
+  /** The job the open (or last) task belongs to. Kept after close, like currentTaskId, for the idle-time wire. */
+  get jobId(): string | null {
+    return this._jobId;
+  }
+
   coordinates(): TaskCoordinates {
     return {
+      jobId: this._jobId,
       taskId: this._running ? this._taskId : null,
       roadmapId: this._roadmapId,
       roadmapUnitId: this._roadmapUnitId,
@@ -84,6 +94,7 @@ export class TaskScopeController {
     this._roadmapId = opts.roadmapId ?? null;
     this._roadmapUnitId = opts.roadmapUnitId ?? null;
     this._phaseId = null;
+    this._jobId = opts.jobId ?? null;
     return id;
   }
 
@@ -106,6 +117,18 @@ export class TaskScopeController {
     this._roadmapUnitId = null;
     return closedId;
   }
+}
+
+/**
+ * How a task that holds a prompt's work ends. Work nested inside it (roadmap planning, /design, ...) reports success or failure
+ * to the task that holds it, and a Stop outranks both: a stopped or failed request must never be recorded as done.
+ */
+export function taskEndState(
+  requested: "done" | "failed" | "aborted",
+  outcome: { stopped: boolean; workFailed: boolean }
+): "done" | "failed" | "aborted" {
+  if (requested === "aborted" || outcome.stopped) return "aborted";
+  return requested === "failed" || outcome.workFailed ? "failed" : "done";
 }
 
 export function isPrePlanStage(stage: unknown): boolean {

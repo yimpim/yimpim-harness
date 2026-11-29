@@ -1,9 +1,8 @@
 /**
- * When the design system has just been made inside a roadmap, the work it leaves (the icon set, the empty, loading and error states, the app icon and logo) becomes units in the
- * roadmap's "Design" area, not free text in a summary nobody acts on. They depend on the "Design system" unit when the roadmap has one. Existing units are never duplicated.
+ * When the design system has just been made inside a roadmap, the work it leaves (the icon set, the empty, loading and error
+ * states, the app icon and logo) becomes a checklist inside the design unit, not units that inflate the roadmap.
  */
-import { addUnits, loadRoadmap, progress, saveRoadmap, type UnitDraft } from "./roadmap.js";
-import { DESIGN_UNIT_TITLE } from "./intake.js";
+import { addDeliverables, designUnitOf, loadRoadmap, progress, saveRoadmap, type UnitDraft } from "./roadmap.js";
 
 export const DESIGN_AREA = "Design";
 
@@ -39,15 +38,18 @@ export function designFollowUps(made: { summary: string; files: string[] }): Uni
   return drafts;
 }
 
-/** Adds them to the project's active, unfinished roadmap. Returns how many units were added: 0 with no roadmap, a finished one, or when they are already there. */
+/**
+ * Attaches them as deliverables of the design unit (the one being built), never as units of their own, so the roadmap counts
+ * only real work. Returns how many were added: 0 with no roadmap, a finished one, or when they are already listed.
+ */
 export function addDesignFollowUps(repoRoot: string, made: { summary: string; files: string[] }): number {
   const rm = loadRoadmap(repoRoot);
   if (!rm) return 0;
   const p = progress(rm);
   if (p.total > 0 && p.done === p.total) return 0;
-  const hasDesignUnit = rm.units.some((u) => u.title.trim().toLowerCase() === DESIGN_UNIT_TITLE.toLowerCase());
-  const drafts = designFollowUps(made).map((d) => ({ ...d, deps: hasDesignUnit ? [DESIGN_UNIT_TITLE] : [] }));
-  const res = addUnits(rm, drafts, "plan");
-  if (res.added.length > 0) saveRoadmap(repoRoot, rm);
-  return res.added.length;
+  const unit = designUnitOf(rm);
+  if (!unit) return 0;
+  const added = addDeliverables(unit, designFollowUps(made).map((d) => ({ title: d.title, summary: d.summary ?? "" })));
+  if (added > 0) saveRoadmap(repoRoot, rm);
+  return added;
 }

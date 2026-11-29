@@ -61,7 +61,7 @@ describe("routing: a one-line change is a task", () => {
     assert.equal(calls.length, 2, "handleProgram and the /roadmap new|port command");
     const handleProgram = idx.indexOf("const handleProgram = async");
     assert.ok(handleProgram > 0 && calls.some((c) => c > handleProgram && c < handleProgram + 4000), "one is inside handleProgram");
-    assert.match(idx.slice(calls[1] - 600, calls[1]), /cmd\.kind === "new" \|\| cmd\.kind === "port"/, "the other is the /roadmap command");
+    assert.match(idx.slice(calls[1] - 800, calls[1]), /cmd\.kind === "new" \|\| cmd\.kind === "port"/, "the other is the /roadmap command");
     assert.match(idx, /if \(outcome === "program"\) \{\n\s+const programResult = await handleProgram\(/, "a program route is the only way into handleProgram from the prompt");
   });
 

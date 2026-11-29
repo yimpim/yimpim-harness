@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { designSummary } from "./designSummary.js";
 import path from "path";
 import fs from "fs";
 import process from "process";
@@ -6,7 +7,7 @@ import readline from "readline/promises";
 import { emitKeypressEvents } from "node:readline";
 import { execFile } from "child_process";
 import { escapesProject, describeStagedDeletions, filterExistingStagedDeletions } from "./deletionEvidence.js";
-import { TaskScopeController } from "./taskScope.js";
+import { TaskScopeController, taskEndState } from "./taskScope.js";
 import { promisify } from "util";
 import { AgentConfig } from "./config.js";
 import { OpenRouterClient } from "./openrouter.js";
@@ -34,7 +35,7 @@ import {
 } from "./focusTests.js";
 import { winSafeCommand } from "./capabilities.js";
 import { neutralizeLegacyQuarantine } from "./quarantine.js";
-import { YES_NO, YES_NO_ENTER_NO, YES_NO_ENTER_YES, parseYesNo } from "./promptStyle.js";
+import { YES_NO, YES_NO_ENTER_NO, YES_NO_ENTER_YES, parseYesNo, phoneAnswerLabel, phoneAnswerValue, phoneQuestionView } from "./promptStyle.js";
 import { renderTestabilityRequest, triageUnreachableStates } from "./testability.js";
 import { attributeTestFailure, renderTestDebtSection } from "./failureAttribution.js";
 import { answerFromProject, verifyQuestionsFromCode } from "./questionVerify.js";
@@ -72,7 +73,7 @@ import { existingDirOnly, existingFilesOnly, projectLayout, renderLayout } from 
 import { compactRepoMapView, loadRepoMap, recordConfirmedFindings } from "./repoMap.js";
 import { describeSync, syncRepoMap } from "./repoMapSync.js";
 import { buildPhaseProgress, renderProgressNote, PhaseProgress } from "./progressNote.js";
-import { archiveFinishedRoadmap, attachTaskToUnit, builtByUnits, loadRoadmap, nextUnits, onRoadmapChanged, progress as roadmapProgress, renderRoadmap, roadmapWire, saveRoadmap } from "./roadmap.js";
+import { archiveFinishedRoadmap, attachTaskToUnit, builtByUnits, loadRoadmap, nextUnits, onRoadmapChanged, progress as roadmapProgress, renderRoadmap, roadmapWire, saveRoadmap, unitPlanningSection } from "./roadmap.js";
 import {
   FlowDeps,
   MAX_UNIT_ATTEMPTS,
@@ -157,7 +158,7 @@ import { DISCOVERY_FILE_BUDGET, DISCOVERY_ROUND_BUDGET } from "./agentLoop.js";
 import { mergeLiveRules, mergeArchitectureRules, mergeTechStack } from "./memoryRules.js";
 import { DISCOVERY_SYSTEM, INTENT_SYSTEM, SETUP_SYSTEM, buildConsolidationPrompt } from "./prompts.js";
 import { CommandApprovals, describeCommand } from "./commandPolicy.js";
-import { prepareSetupContext, loadProjectContext, CONTEXT_FILE } from "./projectContext.js";
+import { prepareSetupContext, loadProjectContext, readContextFile, CONTEXT_FILE } from "./projectContext.js";
 import { detectProject, describeProfile } from "./projectProfile.js";
 import { runSetupPhase, parseSetupDiagnosis, buildSetupDiagnosisPrompt, manifestEditsForbidden } from "./setupPhase.js";
 import {
@@ -181,14 +182,20 @@ import { buildSessionHello } from "./remote/hello.js";
 import { PendingQuestion, RemoteStatus } from "./remote/protocol.js";
 import { translateForRemote } from "./remoteEventTranslator.js";
 import { PlannerStage } from "./plannerStage.js";
+import { ensureGitRepo } from "./ensureGitRepo.js";
+import { InspectionCache } from "./inspectionCache.js";
+import { faviconNote, pinnedLibrariesSection } from "./webScaffold.js";
+import { JobTracker, jobTitle, type JobEvent } from "./jobScope.js";
 import { logLocal, isLocalOnly } from "./localLog.js";
 import {
   readHistoryBacklogSince,
   readHistoryBacklogSinceEventId,
   readTaskEvents,
   readTaskSnapshot,
+  readJobTotals,
   listTasks,
   reconcileInterruptedTask,
+  reconcileInterruptedJobs,
 } from "./remote/historyLog.js";
 import { buildRemovalCommand } from "./cleanupCommand.js";
 import { runControl, AbortedError, askAnywhere, askChoice, setQuestionExplainer, setAnswerDeadline, setAssumptionRoot, setTimeoutResolver } from "./remote/control.js";
@@ -197,7 +204,7 @@ import { plainWordsFor } from "./plainWords.js";
 import { commitOnly } from "./gitCommit.js";
 import { mergeRedTestPhases, describeRedTestMerge } from "./redTestMerge.js";
 import { terminalView, isVerbose, setVerbose, setStatusAvailable, wrapForTerminal } from "./consoleView.js";
-import { composeStatus, enterStep, liveCallCount, resetStep, stepActive } from "./liveCalls.js";
+import { composeStatus, enterStep, inFlightTokenEstimate, liveCallCount, resetStep, stepActive } from "./liveCalls.js";
 import { installPersistentInput, registerLiveCommands, printAbove, writeRawAbove, pauseInput, resumeInput, setStatusLine, setModelStrip, hasPinnedInput, openPanel, refreshPanel } from "./terminalInput.js";
 import { ModelQueue } from "./modelQueue.js";
 import { ModelPanel } from "./modelPanel.js";
@@ -1811,7 +1818,7 @@ let activeAnsweredListener: ((q: PendingQuestion, answer: string, by: import("./
 let activeShutdownUnregister: (() => void) | undefined;
 let activeRunLock: RunLock | undefined;
 /** Who is asking right now, for question.ask (set by the main loop: the running phase and the innermost shown worker). */
-let questionContext: () => { taskId?: string; phaseId?: string; worker?: string; workerId?: string } = () => ({});
+let questionContext: () => { jobId?: string; taskId?: string; phaseId?: string; worker?: string; workerId?: string } = () => ({});
 
 /**
  * Pair a phone to this session. Used by both `--remote` and `/remote-control`.
@@ -1945,7 +1952,8 @@ async function connectRemote(
       onAbort: (reason) => runControl.requestAbort(reason || "phone"),
       onAnswer: (questionId, answer) => {
         if (refuseUnlinkedPrompt("answer")) return;
-        const noted = withAttachmentNote(answer);
+        const value = phoneAnswerValue(runControl.pending().find((q) => q.id === questionId), answer);
+        const noted = withAttachmentNote(value);
         if (!runControl.answer(questionId, noted, "phone")) {
           logLocal(`[REMOTE] (answer for ${questionId} arrived too late — already resolved)`);
           // Structured, not just the log line above — lets the phone that
@@ -2067,9 +2075,9 @@ async function connectRemote(
         session.push("question.ask", {
           questionId: q.id,
           question: q.prompt.trim() || firstLine || (q.kind === "approval" ? "Approve this?" : "Your answer is needed."),
-          options: q.choices ?? [],
+          options: phoneQuestionView(q).choices ?? [],
           questionKind: q.kind,
-          ...(q.allowCustom ? { allowCustom: true } : {}),
+          ...(phoneQuestionView(q).allowCustom ? { allowCustom: true } : {}),
           ...who,
           askedAt: q.askedAt,
         });
@@ -2086,7 +2094,7 @@ async function connectRemote(
       if (q.idle) return;
       const who = askedBy.get(q.id) ?? questionContext();
       askedBy.delete(q.id);
-      session.push("question.answered", { questionId: q.id, question: q.prompt.trim(), answer, by, ...who });
+      session.push("question.answered", { questionId: q.id, question: q.prompt.trim(), answer: phoneAnswerLabel(q, answer), by, ...who });
     };
     runControl.onQuestionAnswered(activeAnsweredListener);
 
@@ -2752,7 +2760,7 @@ Live Project Rules & Pitfalls to Avoid:
 ${memory.liveRules.map((r) => `- ${r}`).join("\n") || "No custom rules recorded yet."}
 ${projectNotes ? `\n${projectNotes}\n` : ""}
 Instructions:
-${instructions}`;
+${instructions}${faviconNote(repoRoot, instructions)}`;
     // The planner already saw these images once and folded whatever it
     // noticed into the phase instructions above — but a one-shot paraphrase
     // loses pixel-level detail a real fix needs. Re-attaching the original
@@ -4174,34 +4182,17 @@ async function consolidateOverflowPlan(
  * are the same content. Returns "" when nothing was inspected, so the
  * prompt gains no section at all for the common case.
  */
+// Kept for the whole task, so every re-plan carries what all earlier passes inspected (see inspectionCache.ts).
+const inspectionCache = new InspectionCache();
 async function buildAlreadyInspectedSection(
   agentTools: AgentTools,
   inspectedFiles: string[],
-  inspectedRanges: Map<string, Array<{ start?: number; end?: number }>>
+  inspectedRanges: Map<string, Array<{ start?: number; end?: number }>>,
+  taskId: string,
+  repoRoot: string
 ): Promise<string> {
-  if (inspectedFiles.length === 0) return "";
-  const sections = await Promise.all(
-    inspectedFiles.map(async (f) => {
-      const ranges = inspectedRanges.get(f) ?? [];
-      if (ranges.length === 0) return `--- ${f} ---\n${await agentTools.readFile(f)}`;
-      // Dedupe exact-repeat calls (the model re-requesting the same range
-      // twice) — cheap to drop, no reason to pay for or show it twice.
-      const seen = new Set<string>();
-      const unique = ranges.filter((r) => {
-        const key = `${r.start ?? ""}-${r.end ?? ""}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-      const chunks = await Promise.all(unique.map((r) => agentTools.readFile(f, r.start, r.end)));
-      return `--- ${f} ---\n${chunks.join("\n")}`;
-    })
-  );
-  return (
-    `Files you already inspected on your previous attempt (current contents below, read the same way you ` +
-    `read them last time — nothing in the repo has changed since then, so do NOT call read_file on these ` +
-    `again; only open a file not shown here if you genuinely need one):\n\n${sections.join("\n\n")}\n\n`
-  );
+  inspectionCache.forTask(taskId).record(inspectedFiles, inspectedRanges);
+  return inspectionCache.section(repoRoot, (file, start, end) => agentTools.readFile(file, start, end));
 }
 
 async function main(): Promise<void> {
@@ -4287,55 +4278,18 @@ async function main(): Promise<void> {
   // than make the user do this by hand, do it for them: a project that was
   // never going to use yimpim's git-dependent features loses nothing, and one
   // that just never got around to `git init` is unblocked automatically.
-  if (!fs.existsSync(path.join(repoRoot, ".git"))) {
-    console.log(`\n[GIT] "${repoRoot}" is not a git repository yet — initializing one automatically`);
-    console.log(`[GIT] (verification, checkpoints and auto-commit all depend on it).`);
-    try {
-      const run = (gitArgs: string[]) => execFileAsync("git", gitArgs, { cwd: repoRoot });
-
-      // Vendor/build directories in a project's very first commit would
-      // permanently bloat every future diff yimpim takes against it — and a
-      // stray secret file would be baked into git history forever the
-      // moment `git add -A` runs. Same sensitive-file patterns as
-      // safety.blockedFilePatterns in config.ts (not yet loaded at this
-      // point in startup, so duplicated rather than restructuring config
-      // resolution to run earlier just for this).
-      const gitignorePath = path.join(repoRoot, ".gitignore");
-      if (!fs.existsSync(gitignorePath)) {
-        fs.writeFileSync(
-          gitignorePath,
-          [
-            "node_modules/", "dist/", "build/", ".venv/", "venv/", "__pycache__/", ".agent/", ".DS_Store",
-            ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.keystore", "*.jks",
-            "id_rsa", "id_ed25519",
-          ].join("\n") + "\n",
-          "utf-8"
-        );
-        console.log(`[GIT] Wrote a starter .gitignore (node_modules, build output, .agent/, secrets, etc.)`);
-      }
-
-      await run(["init"]);
-      await run(["add", "-A"]);
-      try {
-        await run(["commit", "-m", "Initial commit (auto-created by yimpim)"]);
-      } catch {
-        // A fresh machine may have no git identity configured at all yet —
-        // scope a throwaway one to just this commit rather than failing.
-        await run([
-          "-c", "user.name=yimpim",
-          "-c", "user.email=yimpim@localhost",
-          "commit", "-m", "Initial commit (auto-created by yimpim)",
-        ]);
-      }
-      console.log(`[GIT] ✓ Initialized and committed the current state as a baseline.\n`);
-    } catch (err: any) {
-      console.error(`\n[ERROR] Could not initialize a git repository in "${repoRoot}": ${err.message}\n`);
-      console.error(`Verification depends on git to tell whether anything changed. Install git, ensure`);
-      console.error(`it's on PATH, then either re-run yimpim or initialize it yourself:`);
-      console.error(`  cd "${repoRoot}"`);
-      console.error(`  git init && git add -A && git commit -m "initial"\n`);
-      process.exit(1);
-    }
+  try {
+    await ensureGitRepo(repoRoot);
+  } catch (err: any) {
+    console.error(`
+[ERROR] Could not initialize a git repository in "${repoRoot}": ${err.message}
+`);
+    console.error(`Verification depends on git to tell whether anything changed. Install git, ensure`);
+    console.error(`it's on PATH, then either re-run yimpim or initialize it yourself:`);
+    console.error(`  cd "${repoRoot}"`);
+    console.error(`  git init && git add -A && git commit -m "initial"
+`);
+    process.exit(1);
   }
 
   let config: AgentConfig;
@@ -4405,6 +4359,12 @@ async function main(): Promise<void> {
   // would otherwise look, to a client paging through fetch_history/replay,
   // like a task that's still running forever.
   reconcileInterruptedTask(repoRoot);
+  {
+    // A job a previous process left running: its roadmap's job waits for the next unit; any other was cut short.
+    const rm = loadRoadmap(repoRoot);
+    const pr = rm ? roadmapProgress(rm) : null;
+    reconcileInterruptedJobs(repoRoot, rm?.jobId && pr && pr.done < pr.total ? rm.jobId : null);
+  }
 
   events.emit({
     type: "run.start",
@@ -4437,6 +4397,31 @@ async function main(): Promise<void> {
   // and a client reconciling on runId alone merges all of them into one.
   // Freshly regenerated at the top of every taskLoop iteration below.
   const taskScope = new TaskScopeController();
+  // The job above every task: one per user prompt, spanning its intake, roadmap units and follow-ups (see jobScope.ts).
+  const jobs = new JobTracker(undefined, undefined, (jobId) => readJobTotals(repoRoot, jobId));
+  const pushJobEvents = (evts: JobEvent[]): void => {
+    for (const e of evts) remote?.push(e.kind, e.payload);
+    if (evts.length > 0) remote?.updateStatus({ jobId: jobs.jobId, jobState: jobs.state });
+  };
+  const jobTotals = (jobId: string | null) => (jobId ? readJobTotals(repoRoot, jobId) : undefined);
+  /** Back at the idle prompt: a roadmap job with units left waits; any other job still running ends (see jobScope.ts). */
+  const settleJob = (): void => {
+    const rm = loadRoadmap(repoRoot);
+    const pr = rm ? roadmapProgress(rm) : null;
+    const roadmapPending = !!rm && !!pr && pr.total > 0 && pr.done < pr.total && rm.jobId === jobs.jobId;
+    pushJobEvents(jobs.settle({ roadmapPending }, jobTotals(jobs.jobId)));
+  };
+  /** A roadmap belongs to the job that planned it: its units run under that job, which ends only when the roadmap does. */
+  const attachRoadmapToJob = (): void => {
+    const rm = loadRoadmap(repoRoot);
+    if (!rm) return;
+    if (jobs.jobId && rm.jobId !== jobs.jobId) {
+      rm.jobId = jobs.jobId;
+      saveRoadmap(repoRoot, rm);
+    }
+    jobs.attachRoadmap(rm.createdAt);
+    if (taskRunning) taskScope.setRoadmap(rm.createdAt, null);
+  };
   let currentTaskId = "";
   // Distinct from currentTaskId being non-empty: currentTaskId deliberately
   // keeps the JUST-FINISHED task's id after task.end (status pushes during
@@ -4462,9 +4447,12 @@ async function main(): Promise<void> {
   // The Planner, as a phone sees it: ONE worker for the whole planning stage — its first pass, the question check and every
   // re-plan share one card (see plannerStage.ts). Opened by the first PLANNER pass after beginPlanning(), closed once by closePlanning().
   const plannerStage = new PlannerStage(() => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
-  const beginPlanning = (): void => {
+  // Which persona the open stage folds: the task's Planner, or the roadmap planner (its questions sit between its passes).
+  let planningAgent = "PLANNER";
+  const beginPlanning = (agent = "PLANNER"): void => {
     // A stage left open by a path that never reached its close (an early exit) is closed first, so its card is not left hanging.
     closePlanning("interrupted");
+    planningAgent = agent;
     plannerStage.begin();
   };
   const closePlanning = (outcome: string): void => {
@@ -4475,11 +4463,12 @@ async function main(): Promise<void> {
     currentWorkerId = shownWorker()?.id;
     if (remote?.connected) {
       const translated = translateForRemote(
-        { type: "agent.end", agent: "PLANNER", rounds: end.passes, outcome, tokensUsed: end.tokensUsed, costUsd: end.costUsd, elapsedMs: end.elapsedMs },
+        { type: "agent.end", agent: planningAgent, rounds: end.passes, outcome, tokensUsed: end.tokensUsed, costUsd: end.costUsd, elapsedMs: end.elapsedMs, models: end.models },
         currentPhaseForEvents,
         currentTaskId,
         end.workerId,
-        taskRunning
+        taskRunning,
+        { roadmapId: taskScope.roadmapId, roadmapUnitId: taskScope.roadmapUnitId, jobId: taskRunning ? taskScope.jobId : null }
       );
       if (translated) remote.push(translated.kind, translated.payload);
       remote.updateStatus(buildUsageStatusPatch());
@@ -4489,6 +4478,7 @@ async function main(): Promise<void> {
   questionContext = () => {
     const w = shownWorker();
     return {
+      ...(taskRunning && taskScope.jobId ? { jobId: taskScope.jobId } : {}),
       ...(taskRunning && currentTaskId ? { taskId: currentTaskId } : {}),
       ...(currentPhaseForEvents?.id ? { phaseId: currentPhaseForEvents.id } : {}),
       ...(w ? { worker: w.agent, workerId: w.id } : {}),
@@ -4560,7 +4550,7 @@ async function main(): Promise<void> {
       if (remote?.connected && !isLocalOnly()) {
         const message = stripAnsi(
           consoleArgs
-            .map((a) => (typeof a === "string" ? a : (() => { try { return JSON.stringify(a); } catch { return String(a); } })()))
+            .map((a) => (typeof a === "string" ? a : a instanceof Error ? a.message : (() => { try { return JSON.stringify(a); } catch { return String(a); } })()))
             .join(" ")
         ).trim();
         if (message) {
@@ -4623,7 +4613,7 @@ async function main(): Promise<void> {
    */
   function buildUsageStatusPatch(): Pick<
     RemoteStatus,
-    "tokensUsed" | "costUsd" | "phaseTokensUsed" | "phaseCostUsd" | "agentUsage" | "phaseAgentUsage" | "phaseUsage"
+    "tokensUsed" | "costUsd" | "phaseTokensUsed" | "phaseCostUsd" | "agentUsage" | "phaseAgentUsage" | "phaseUsage" | "tokensEstimated"
   > {
     const taskDelta = events.usageDelta(currentTaskUsageStart);
     const phaseTotals = events.usageDelta(currentPhaseUsageStart).totals;
@@ -4642,6 +4632,8 @@ async function main(): Promise<void> {
       agentUsage,
       phaseAgentUsage: rollUpAgentUsage(events.usageDelta(currentPhaseUsageStart).byAgent),
       ...(Object.keys(phaseUsage).length ? { phaseUsage } : {}),
+      // Exact: the live heartbeat's estimate (see above) is replaced by this the moment a worker ends.
+      tokensEstimated: false,
     };
   }
 
@@ -4706,6 +4698,13 @@ async function main(): Promise<void> {
   setInterval(() => {
     if (liveCallCount() > 0 || stepActive()) refreshStatus();
   }, 500).unref();
+  // One long model call (a roadmap plan can take minutes) ends no worker, so the token count would sit still. While a call
+  // streams, the status carries the task's exact total plus that call's running estimate, every 2s, sent but never persisted.
+  setInterval(() => {
+    if (!remote?.connected || !taskRunning || liveCallCount() === 0) return;
+    const usage = buildUsageStatusPatch();
+    remote.updateStatus({ ...usage, tokensUsed: (usage.tokensUsed ?? 0) + inFlightTokenEstimate(), tokensEstimated: true }, { persist: false });
+  }, 2_000).unref();
     events.onEmit((event) => {
     if (event.type === "phase.end" && taskRunning && currentTaskId) {
       usageLedger().endPhase(
@@ -4723,7 +4722,7 @@ async function main(): Promise<void> {
     let endingFrame = -1;
     // A PLANNER pass during planning is part of the stage's one worker (see plannerStage.ts): it runs under that id and sends no
     // worker.start/worker.end of its own. Its usage still counts, and console output is unchanged.
-    const plannerPass = (event.type === "agent.start" || event.type === "agent.end") && event.agent === "PLANNER" && !event.background && plannerStage.active;
+    const plannerPass = (event.type === "agent.start" || event.type === "agent.end") && event.agent === planningAgent && !event.background && plannerStage.active;
     let foldedPlannerPass = false;
     if (event.type === "agent.start") {
       // Opaque and unique for this process's lifetime — no need to survive
@@ -4747,7 +4746,7 @@ async function main(): Promise<void> {
       refreshStatus();
     }
     if (plannerPass && event.type === "agent.end") {
-      plannerStage.endPass(event.tokensUsed, event.costUsd);
+      plannerStage.endPass(event.tokensUsed, event.costUsd, event.models);
       foldedPlannerPass = true;
       eventWorkerId = plannerStage.id;
     }
@@ -4787,7 +4786,7 @@ async function main(): Promise<void> {
             currentTaskId,
             eventWorkerId,
             taskRunning,
-            { roadmapId: taskScope.roadmapId, roadmapUnitId: taskScope.roadmapUnitId }
+            { roadmapId: taskScope.roadmapId, roadmapUnitId: taskScope.roadmapUnitId, jobId: taskRunning ? taskScope.jobId : null }
           );
       if (translated) remote.push(translated.kind, translated.payload);
       // Usage refreshed after every agent — not just at the handful of
@@ -5203,11 +5202,14 @@ async function main(): Promise<void> {
       const firstLinePrompt = text.split("\n").map((l) => l.trim()).find(Boolean) ?? text;
       let made: { ok: boolean; text: string } = { ok: false, text: "" };
       await asOwnTask(`Plan roadmap: ${firstLinePrompt.slice(0, 140)}`, async () => {
+        beginPlanning("ROADMAP_PLANNER");
         made = await createRoadmap(roadmapDeps(), { goal: text, referenceDir, docs });
+        closePlanning(made.ok ? "completed" : "failed");
         console.log(made.text);
         return made.ok;
       });
       if (!made.ok) return "handled";
+      attachRoadmapToJob();
       // Choosing "Plan a roadmap" in the question that carried the spending notice IS the confirmation: it is not asked again.
       if (spendAcknowledged) {
         const rm = loadRoadmap(repoRoot);
@@ -5302,8 +5304,16 @@ async function main(): Promise<void> {
       console.log(`[ROADMAP] Planning the whole job from ${cmd.kind === "port" ? "the reference folder" : "your request"}. This can take a minute...`);
       // A brief or notes the request names, or that the classifier judged it means, are given in full.
       const docs = renderUserDocuments(mergeUnique(userNamedFiles(cmd.goal, repoRoot), turnDocuments), repoRoot);
-      const made = await createRoadmap(roadmapDeps(), { goal: cmd.goal, referenceDir: cmd.kind === "port" ? cmd.dir : undefined, docs });
-      console.log(made.text);
+      let made = { ok: false, text: "" };
+      await asOwnTask(`Plan roadmap: ${jobTitle(cmd.goal)}`, async () => {
+        beginPlanning("ROADMAP_PLANNER");
+        made = await createRoadmap(roadmapDeps(), { goal: cmd.goal, referenceDir: cmd.kind === "port" ? cmd.dir : undefined, docs });
+        closePlanning(made.ok ? "completed" : "failed");
+        console.log(made.text);
+        if (made.ok) attachRoadmapToJob();
+        return made.ok;
+      });
+      // Above: its own task (and job, when none is running), so the roadmap planner's work belongs to one.
       if (made.ok) console.log(`\nStart with "/roadmap run", or just say to continue.`);
     } else if (cmd.kind === "run") {
       const { started, reason } = (await confirmRoadmapSpend()) ? startNext(repoRoot) : { started: undefined, reason: "Not started: you chose Cancel at the spending notice." };
@@ -5337,7 +5347,15 @@ async function main(): Promise<void> {
         fallback: "no",
         askedAt: new Date().toISOString(),
       });
-      console.log(sure.startsWith("yes") && resetRoadmap(repoRoot) ? "Roadmap reset." : "Left as it was.");
+      const before = loadRoadmap(repoRoot);
+      const wasReset = sure.startsWith("yes") && resetRoadmap(repoRoot);
+      if (wasReset && before) {
+        const pr = roadmapProgress(before);
+        remote?.push("roadmap.end", { ...(before.jobId ? { jobId: before.jobId } : {}), roadmapId: before.createdAt, state: "discarded", unitsDone: pr.done, unitsTotal: pr.total });
+        // The roadmap's job ends with it: it was waiting for the next unit, and there is none now.
+        if (before.jobId) pushJobEvents(jobs.end("aborted", jobTotals(before.jobId), before.jobId));
+      }
+      console.log(wasReset ? "Roadmap reset." : "Left as it was.");
     } else {
       console.log(manualUpdate(repoRoot, cmd));
     }
@@ -5353,7 +5371,17 @@ async function main(): Promise<void> {
    * gets for a build: task.start, a worker card per model call (runLabeledCompletion emits those), and task.end carrying the
    * exact tokens and cost. The lifetime ledger attributes the calls to this task too. Inside a running task it adds nothing.
    */
-  let closeOwnTask: ((state: "done" | "failed") => Promise<void>) | undefined;
+  let closeOwnTask: ((state: "done" | "failed" | "aborted") => Promise<void>) | undefined;
+  // True while the task a prompt opened at intake (see beginOwnTask's caller at the idle prompt) is still the prompt's own: it
+  // closes when the prompt's work is over, unless a build continues in it.
+  let intakeTaskOpen = false;
+  // Set when work nested inside the open task reported failure, so the task does not close as done.
+  let nestedWorkFailed = false;
+  const closeIntakeTask = async (state: "done" | "failed" | "aborted"): Promise<void> => {
+    if (!intakeTaskOpen) return;
+    intakeTaskOpen = false;
+    if (taskRunning) await closeOwnTask?.(taskEndState(state, { stopped: runControl.isAborted, workFailed: nestedWorkFailed }));
+  };
   // Where the usage counters stood when the request being handled was typed, BEFORE the router (and the existence check) spent anything.
   // A job's cost is measured from here, so those calls are part of what the request cost, not lost between tasks.
   let requestUsageStart: UsageReport | null = null;
@@ -5366,12 +5394,11 @@ async function main(): Promise<void> {
     }
     requestUsageStart = null;
   };
-  const asOwnTask = async (prompt: string, work: () => Promise<boolean>): Promise<void> => {
-    if (taskRunning) {
-      await work();
-      return;
-    }
-    currentTaskId = taskScope.open();
+  /** Opens a task of the current job (a job starts first when none is running), announced at once: task.start and a running status. */
+  const beginOwnTask = async (prompt: string): Promise<void> => {
+    pushJobEvents(jobs.ensure(prompt));
+    nestedWorkFailed = false;
+    currentTaskId = taskScope.open({ jobId: jobs.jobId });
     try {
       currentTaskBaseSha = (await repo.git(["rev-parse", "HEAD"])).trim() || undefined;
     } catch {
@@ -5384,7 +5411,7 @@ async function main(): Promise<void> {
     currentPhaseUsageStart = events.usageReport();
     currentPhaseUsageId = undefined;
     phaseUsageLog = {};
-    remote?.push("task.start", { taskId: currentTaskId, runId, prompt, attachments: [] });
+    remote?.push("task.start", { taskId: currentTaskId, runId, prompt, attachments: [], ...(jobs.jobId ? { jobId: jobs.jobId } : {}) });
     taskRunning = true;
     remote?.updateStatus({
       taskId: currentTaskId,
@@ -5394,8 +5421,19 @@ async function main(): Promise<void> {
       taskStatus: "running",
       goal: prompt.slice(0, 200),
       phases: [],
+      phaseIndex: undefined,
+      totalPhases: undefined,
+      jobId: jobs.jobId,
+      jobState: jobs.state,
     });
     usageLedger().beginTask(currentTaskId, { repo: path.basename(repoRoot), title: prompt });
+  };
+  const asOwnTask = async (prompt: string, work: () => Promise<boolean>): Promise<void> => {
+    if (taskRunning) {
+      if (!(await work())) nestedWorkFailed = true;
+      return;
+    }
+    await beginOwnTask(prompt);
     let state: "done" | "failed" = "failed";
     try {
       state = (await work()) ? "done" : "failed";
@@ -5405,7 +5443,7 @@ async function main(): Promise<void> {
       if (spent) console.log(spent);
       costShownForRequest = true;
       requestUsageStart = null;
-      await closeOwnTask?.(state);
+      await closeOwnTask?.(taskEndState(state, { stopped: runControl.isAborted, workFailed: false }));
     }
   };
 
@@ -5539,7 +5577,7 @@ async function main(): Promise<void> {
           models,
           visionModels,
           call: (ms, messages, label, json) =>
-            runLabeledCompletion({ client, models: ms, messages: messages as any, agentName: "DESIGNER", jsonMode: json, reason: `Design: ${label}` }),
+            runLabeledCompletion({ client, models: ms, messages: messages as any, agentName: "DESIGNER", jsonMode: json, reason: `Design: ${label}`, summarize: (reply) => designSummary(label, reply) }),
           renderer,
           ask:
             isInteractive() || remote?.connected
@@ -5792,7 +5830,22 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
       tokens: taskUsage.totals.total,
       tokensUsed: taskUsage.totals.total,
       ...(cost !== undefined ? { cost, costUsd: cost } : {}),
+      ...(taskScope.jobId ? { jobId: taskScope.jobId } : {}),
+      ...(taskScope.roadmapUnitId ? { roadmapUnitId: taskScope.roadmapUnitId } : {}),
     });
+    // A roadmap unit's task ending is that unit ending: said in so many words, under its job and roadmap.
+    if (taskScope.roadmapId && taskScope.roadmapUnitId) {
+      remote?.push("unit.end", {
+        ...(taskScope.jobId ? { jobId: taskScope.jobId } : {}),
+        roadmapId: taskScope.roadmapId,
+        roadmapUnitId: taskScope.roadmapUnitId,
+        taskId: currentTaskId,
+        state,
+        tokensUsed: taskUsage.totals.total,
+        ...(cost !== undefined ? { costUsd: cost } : {}),
+      });
+    }
+    jobs.noteTaskEnded(state);
     taskRunning = false;
     taskScope.close();
     // Closes the task's ledger record, then tells a paired phone the new
@@ -5816,6 +5869,9 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
     remote?.notify("done");
   };
   closeOwnTask = (state) => endTask(state, events.usageDelta(currentTaskUsageStart));
+  // A prompt's intake task handed this iteration its work (a roadmap unit, a test fix, a queued task): that work is its own task,
+  // so the intake task closes first. Its job stays open: the work about to run belongs to it.
+  await closeIntakeTask("done");
 
   try {
 
@@ -5904,6 +5960,9 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
 
     if (!instructions.trim()) {
       while (!instructions.trim()) {
+        // Whatever the last prompt set going is over: its task closes, and its job settles (it ends, or waits for its roadmap).
+        await closeIntakeTask("done");
+        settleJob();
         console.log(
           `\n💬 What should I do in ${path.basename(repoRoot)}?` +
             `  (or /remote-control, /link, /model, /status, /plan, /memory, /continue, /stop, /help, /exit)`
@@ -6152,7 +6211,13 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
           if (!question) {
             console.log(`Usage: /ask <question>`);
           } else {
+            // A question is a job too (or continues the Advisor's last one): its task is open while the Advisor answers.
+            pushJobEvents(jobs.begin(question));
+            await beginOwnTask(question);
+            intakeTaskOpen = true;
+            const advisorBefore = advisorMemory.last;
             await answerIfQuestion(question, client, config, repo, repoRoot, agentTools, memory, memoryFile, true, pendingAttachments, advisorMemory);
+            if (advisorMemory.last && advisorMemory.last !== advisorBefore) jobs.markAdvisorAnswered();
           }
         } else if (!trimmed) {
           // Enter with nothing typed (and no slash command) is not a task —
@@ -6171,6 +6236,13 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
           // for why that bias is the right default.
           requestUsageStart = events.usageReport();
           costShownForRequest = false;
+          // From this moment the prompt is a job (or continues the Advisor's, when it directly follows an answer), and its task is
+          // open before the first model call: the router, Existence, the Advisor and the roadmap planner all run inside it, so a
+          // each is reported as it happens. A request that becomes a build keeps building in this same task.
+          pushJobEvents(jobs.begin(trimmed));
+          await beginOwnTask(trimmed);
+          intakeTaskOpen = true;
+          const advisorBefore = advisorMemory.last;
           let outcome = await answerIfQuestion(trimmed, client, config, repo, repoRoot, agentTools, memory, memoryFile, false, pendingAttachments, advisorMemory);
           if (outcome === "design") {
             await runDesignJob(trimmed);
@@ -6208,6 +6280,8 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
             // Chosen "single task": what the spec asks for is still checked against the code first.
             outcome = programResult === "single" ? ((await checkWhatExists(trimmed, client, config, repoRoot)) === "handled" ? "handled" : "task") : "handled";
           }
+          // This turn ended on an Advisor answer: the next prompt continues this job.
+          if (advisorMemory.last && advisorMemory.last !== advisorBefore) jobs.markAdvisorAnswered();
           // A request that ended here without becoming a task (an answer, a note, a git action) still cost something: say what.
           if (outcome === "handled") printRequestCost("Cost of that request");
           if (outcome !== "handled") {
@@ -6237,6 +6311,8 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
           instructions = "";
           // What the failed request cost is not carried into whatever task comes next.
           printRequestCost("Cost of that request");
+          // The prompt's task ends the way the prompt did; its job settles at the idle prompt that follows.
+          await closeIntakeTask(err instanceof AbortedError ? "aborted" : "failed");
           console.error(`\n[ERROR] That didn't complete: ${err.message}`);
           console.error(`[ERROR] Nothing was changed by it — back to a fresh prompt.\n`);
         }
@@ -6253,6 +6329,8 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
     // only when someone remembers to ask isn't checking at all. A no-op
     // (single git status call) when the tree is already clean, which is the
     // common case.
+    // The repository can be gone since startup (a project folder cleared while this session stayed open).
+    await ensureGitRepo(repoRoot);
     await reviewAndResolvePendingChanges(repo, repoRoot, client, config);
 
     // 0. Reference material, if the user supplied any. Loaded before any model
@@ -6335,50 +6413,73 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
     // for it, and the previous task's own final "done" status risks the same
     // if anything executes between it and here before this line moves.
     const activeUnitRoadmapId = activeUnitId ? loadRoadmap(repoRoot)?.createdAt ?? null : null;
-    currentTaskId = taskScope.open({
-      roadmapId: activeUnitRoadmapId,
-      roadmapUnitId: activeUnitId ?? null,
-    });
-    try {
-      currentTaskBaseSha = (await repo.git(["rev-parse", "HEAD"])).trim() || undefined;
-    } catch {
-      currentTaskBaseSha = undefined;
+    // A prompt typed at the idle prompt already has its task: it opened at intake, before the router (see beginOwnTask), and the
+    // build continues in it. Anything else (a roadmap unit, a queued follow-up, a test fix, a --task run) opens its own task here.
+    const continuesIntakeTask = intakeTaskOpen && taskRunning;
+    intakeTaskOpen = false;
+    if (!continuesIntakeTask) {
+      // Its job: a roadmap unit runs under its roadmap's job (resumed when it was waiting, or taken up after a restart); anything
+      // else continues the running job (a queued follow-up) or, with no job running, starts one.
+      if (activeUnitId) {
+        const rm = loadRoadmap(repoRoot);
+        const unitJobId = rm?.jobId ?? (jobs.running ? jobs.jobId : null);
+        const title = rm?.goal ?? (userPrompt ?? instructions);
+        pushJobEvents(unitJobId ? jobs.resume(unitJobId, title, "next roadmap unit") : jobs.begin(title));
+        jobs.attachRoadmap(activeUnitRoadmapId);
+        if (rm && jobs.jobId && rm.jobId !== jobs.jobId) {
+          rm.jobId = jobs.jobId;
+          saveRoadmap(repoRoot, rm);
+        }
+      } else {
+        pushJobEvents(jobs.ensure(userPrompt ?? instructions));
+      }
+      currentTaskId = taskScope.open({
+        jobId: jobs.jobId,
+        roadmapId: activeUnitRoadmapId,
+        roadmapUnitId: activeUnitId ?? null,
+      });
+      try {
+        currentTaskBaseSha = (await repo.git(["rev-parse", "HEAD"])).trim() || undefined;
+      } catch {
+        currentTaskBaseSha = undefined;
+      }
+      // Discovery/Planner run before any phase exists — if a leftover phase
+      // object from the PREVIOUS task's own phase loop survives here, their
+      // worker.start events wrongly carry that old phase's id/name (translateForRemote
+      // reads this for every agent.start, live, whatever it currently holds).
+      currentPhaseForEvents = undefined;
+      // A loop-back session shares one cumulative usage tracker across every
+      // task it runs — without this snapshot, this task's "done" summary would
+      // silently fold in the previous task's spend too.
+      currentTaskUsageStart = requestUsageStart ?? events.usageReport();
+      workerLedger.resetTask();
+      currentTaskStartedAt = Date.now();
+      requestUsageStart = null;
+      // Also reset here, not just at each phase's own start below: Discovery
+      // and Planner both run BEFORE any phase begins, and their own agent.end
+      // pushes would otherwise report phaseTokensUsed/phaseCostUsd left over
+      // from the PREVIOUS task's last phase instead of something meaningful
+      // for a task that hasn't reached a phase yet.
+      currentPhaseUsageStart = events.usageReport();
+      currentPhaseUsageId = undefined;
+      phaseUsageLog = {};
+      // The explicit task-boundary event — emitted exactly once, right here,
+      // where currentTaskId is minted. `instructions` is the exact prompt that
+      // started this task (already trimmed/validated non-empty above).
+      remote?.push("task.start", {
+        taskId: currentTaskId,
+        runId,
+        prompt: (userPrompt ?? instructions).trim(),
+        attachments: attachments.map((a) => a.label),
+        ...(activeUnitId ? { roadmapUnitId: activeUnitId, roadmapId: loadRoadmap(repoRoot)?.createdAt } : {}),
+        ...(jobs.jobId ? { jobId: jobs.jobId } : {}),
+      });
+      if (activeUnitId) attachTaskToUnit(repoRoot, activeUnitId, currentTaskId);
+      taskRunning = true;
+      // Counted (and titled) at the start, so a task that ends without a single
+      // model call still shows up in the lifetime task count.
+      usageLedger().beginTask(currentTaskId, { repo: path.basename(repoRoot), title: userPrompt ?? instructions });
     }
-    // Discovery/Planner run before any phase exists — if a leftover phase
-    // object from the PREVIOUS task's own phase loop survives here, their
-    // worker.start events wrongly carry that old phase's id/name (translateForRemote
-    // reads this for every agent.start, live, whatever it currently holds).
-    currentPhaseForEvents = undefined;
-    // A loop-back session shares one cumulative usage tracker across every
-    // task it runs — without this snapshot, this task's "done" summary would
-    // silently fold in the previous task's spend too.
-    currentTaskUsageStart = requestUsageStart ?? events.usageReport();
-    workerLedger.resetTask();
-    currentTaskStartedAt = Date.now();
-    requestUsageStart = null;
-    // Also reset here, not just at each phase's own start below: Discovery
-    // and Planner both run BEFORE any phase begins, and their own agent.end
-    // pushes would otherwise report phaseTokensUsed/phaseCostUsd left over
-    // from the PREVIOUS task's last phase instead of something meaningful
-    // for a task that hasn't reached a phase yet.
-    currentPhaseUsageStart = events.usageReport();
-    currentPhaseUsageId = undefined;
-    phaseUsageLog = {};
-    // The explicit task-boundary event — emitted exactly once, right here,
-    // where currentTaskId is minted. `instructions` is the exact prompt that
-    // started this task (already trimmed/validated non-empty above).
-    remote?.push("task.start", {
-      taskId: currentTaskId,
-      runId,
-      prompt: (userPrompt ?? instructions).trim(),
-      attachments: attachments.map((a) => a.label),
-      ...(activeUnitId ? { roadmapUnitId: activeUnitId, roadmapId: loadRoadmap(repoRoot)?.createdAt } : {}),
-    });
-    if (activeUnitId) attachTaskToUnit(repoRoot, activeUnitId, currentTaskId);
-    taskRunning = true;
-    // Counted (and titled) at the start, so a task that ends without a single
-    // model call still shows up in the lifetime task count.
-    usageLedger().beginTask(currentTaskId, { repo: path.basename(repoRoot), title: userPrompt ?? instructions });
     // Pushed immediately, as ONE consolidated snapshot, so a paired phone's
     // very next status already carries the new taskId AND a genuinely clean
     // slate — not just a new id stapled onto the PREVIOUS task's leftover
@@ -6394,6 +6495,10 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
       goal: undefined,
       phases: [],
       currentPhase: undefined,
+      phaseIndex: undefined,
+      totalPhases: undefined,
+      jobId: jobs.jobId,
+      jobState: jobs.state,
       ...buildUsageStatusPatch(),
     });
 
@@ -6564,6 +6669,7 @@ You have a small budget: after about ${DISCOVERY_FILE_BUDGET} files read or ${DI
               agentName: "DESIGNER",
               jsonMode: json,
               reason: "Design: " + label,
+              stage: "pre_plan",
               // The yes/no "does this need a design system" call: no visible result, so no top-level "Run" card on a phone.
               ...(label === "design decision" ? { background: true } : {}),
             }),
@@ -6592,7 +6698,7 @@ You have a small budget: after about ${DISCOVERY_FILE_BUDGET} files read or ${DI
         // Inside a roadmap, what the design system leaves to do (icons, empty states, the app icon and logo) becomes units in the "Design" area.
         if (made?.created) {
           const added = addDesignFollowUps(repoRoot, made);
-          if (added > 0) console.log(`🎨 [DESIGN] ${added} follow-up unit(s) added to the roadmap (area "Design").`);
+          if (added > 0) console.log(`🎨 [DESIGN] ${added} design deliverable(s) added to this roadmap unit's checklist.`);
         }
       } catch (err: any) {
         console.log("[DESIGN] Skipped the design system: " + String(err?.message ?? err).slice(0, 120));
@@ -6660,8 +6766,9 @@ You have a small budget: after about ${DISCOVERY_FILE_BUDGET} files read or ${DI
     const taskFindingsFallback = parsedDiscovery?.taskFindings
       ? ""
       : `\n\nTask-Specific Discovery Evidence:\n${extractTaskFindings(discoveryOutput)}`;
+    const unitSection = activeUnitId ? unitPlanningSection(loadRoadmap(repoRoot), activeUnitId, config.roadmap.maxPhasesPerUnit) : "";
     const plannerPrompt = `User Request:
-${instructions.trim()}${userDocsSection}${lastFailureSection}${securitySection}${existenceSection}${plannerReadSection}
+${instructions.trim()}${userDocsSection}${lastFailureSection}${securitySection}${existenceSection}${plannerReadSection}${unitSection}${pinnedLibrariesSection(readContextFile(repoRoot))}${faviconNote(repoRoot, instructions)}
 
 Discovery Findings:
 ${discoveryOutput}${taskFindingsFallback}
@@ -6757,7 +6864,9 @@ ${discoveryOutput ?? ""}`,
       const inspected = await buildAlreadyInspectedSection(
         agentTools,
         agentTools.plannerInspectedThisPass(),
-        agentTools.plannerInspectedRangesThisPass()
+        agentTools.plannerInspectedRangesThisPass(),
+        currentTaskId,
+        repoRoot
       );
       const planTargets = mergeUnique(extractDiscoveryTargetFiles(discoveryOutput), userFiles);
       agentTools.beginPlannerInspection(planTargets, plannerReadBudget(planTargets.length));
@@ -6831,7 +6940,9 @@ ${discoveryOutput ?? ""}`,
       const alreadyInspected = await buildAlreadyInspectedSection(
         agentTools,
         agentTools.plannerInspectedThisPass(),
-        agentTools.plannerInspectedRangesThisPass()
+        agentTools.plannerInspectedRangesThisPass(),
+        currentTaskId,
+        repoRoot
       );
       // A fresh inspection window for this pass — the corrective rewrite may
       // legitimately want to check different files than the first attempt did,
@@ -7329,6 +7440,8 @@ The user wants you to decide, not ask: ${d.choice}`);
     degraded: plan.phases.length === 1 && plan.phases[0].id === "phase-1" && plan.phases[0].changes.length === 0,
     phases: plan.phases.map((p) => ({ id: p.id, name: p.name, goal: p.goal, executor: p.executor })),
   });
+  // The phase count is of the whole plan, known now.
+  remote?.updateStatus({ totalPhases: plan.phases.length, phaseIndex: undefined });
 
   const finish = (ok: boolean) => {
     setStatusLine(undefined);
@@ -7434,6 +7547,8 @@ The user wants you to decide, not ask: ${d.choice}`);
         state: "running",
         goal: plan.goal,
         currentPhase: planned.name,
+        phaseIndex: index + 1,
+        totalPhases: plan.phases.length,
         phases: plan.phases.map((p) => ({ id: p.id, name: p.name, status: statuses[p.id] ?? "pending" })),
         ...buildUsageStatusPatch(),
       });
@@ -7667,6 +7782,8 @@ The user wants you to decide, not ask: ${d.choice}`);
             // Phases only run the tests their change can reach. When the whole roadmap is done, the whole suite runs once, so
             // anything that selection could not see still comes to light.
             if (pr.total > 0 && pr.done === pr.total) {
+              // Every unit is done: the roadmap is over (its job ends at the idle prompt that follows, see settleJob).
+              remote?.push("roadmap.end", { ...(rm.jobId ? { jobId: rm.jobId } : {}), roadmapId: rm.createdAt, state: "done", unitsDone: pr.done, unitsTotal: pr.total });
               console.log("🧪 [TESTS] The roadmap is complete. Running the full test suite once…");
               const full = await runSuiteLogged(repoRoot, []);
               if (full.ok) console.log("🧪 [TESTS] Full suite: green.");

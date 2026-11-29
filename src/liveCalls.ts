@@ -117,6 +117,13 @@ export function liveCallCount(): number {
   return calls.size;
 }
 
+/** Tokens the calls still in flight have produced so far (an estimate from their streamed characters); 0 when none are running. */
+export function inFlightTokenEstimate(): number {
+  let total = 0;
+  for (const call of calls.values()) total += estimateTokens(call.chars);
+  return total;
+}
+
 /** True while a persona is running or a call is in flight, including the gaps between calls (a test file running, a decision being made). */
 export function stepActive(): boolean {
   if (calls.size > 0) return true;

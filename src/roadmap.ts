@@ -47,6 +47,60 @@ export interface RoadmapUnit {
   addedBy: "plan" | "user" | "overflow";
   /** The task that last ran this unit, so a phone can nest that task's phases under the unit. */
   taskId?: string;
+  /** Design work this unit also delivers (icon set, states, app icon): a checklist inside the unit, not units of its own. */
+  deliverables?: UnitDeliverable[];
+}
+
+export interface UnitDeliverable {
+  title: string;
+  summary: string;
+}
+
+/** The design follow-ups (see designFollowUps.ts). Older roadmaps saved these as units; they are folded back on load. */
+export const DESIGN_DELIVERABLE_TITLES = ["Icon set", "Empty, loading and error states", "App icon and logo"] as const;
+
+const isDesignFollowUp = (u: RoadmapUnit): boolean => u.area === "Design" && (DESIGN_DELIVERABLE_TITLES as readonly string[]).includes(u.title);
+
+/** The open unit design work belongs to: the one being built, else a design unit, else the next one. */
+export function designUnitOf(rm: Roadmap): RoadmapUnit | undefined {
+  const open = rm.units.filter((u) => u.status !== "done" && u.status !== "dropped" && !isDesignFollowUp(u)).sort((a, b) => a.order - b.order);
+  return open.find((u) => u.status === "in_progress") ?? open.find((u) => /design/i.test(u.title)) ?? open[0];
+}
+
+/** Adds the deliverables the unit does not list yet; returns how many were added. */
+export function addDeliverables(unit: RoadmapUnit, items: UnitDeliverable[]): number {
+  const have = new Set((unit.deliverables ?? []).map((d) => d.title.toLowerCase()));
+  const fresh = items.filter((d) => !have.has(d.title.toLowerCase()));
+  if (fresh.length > 0) unit.deliverables = [...(unit.deliverables ?? []), ...fresh];
+  return fresh.length;
+}
+
+/**
+ * Follow-up units a roadmap saved before deliverables existed become the design unit's checklist, so the total counts only real
+ * work. Only ones never started are moved, and only into a unit that is still open (otherwise the work would be lost).
+ */
+export function foldDesignFollowUps(rm: Roadmap): Roadmap {
+  const legacy = rm.units.filter((u) => isDesignFollowUp(u) && u.status === "todo" && u.attempts === 0 && u.addedBy === "plan");
+  const target = legacy.length > 0 ? designUnitOf(rm) : undefined;
+  if (!target) return rm;
+  addDeliverables(target, legacy.map((u) => ({ title: u.title, summary: u.summary })));
+  const gone = new Set(legacy.map((u) => u.id));
+  rm.units = rm.units.filter((u) => !gone.has(u.id));
+  for (const u of rm.units) u.deps = u.deps.filter((d) => !gone.has(d));
+  return rm;
+}
+
+/** What the Planner is told when its task is one unit of a roadmap: keep it compact, and build the unit's design deliverables. */
+export function unitPlanningSection(rm: Roadmap | undefined, unitId: string, maxPhases: number): string {
+  const unit = rm?.units.find((u) => u.id === unitId);
+  const lines = [
+    `This task is ONE unit of a roadmap, so keep it compact: plan at most ${maxPhases} phases.`,
+    "Group related files into one phase instead of one phase per file or step.",
+  ];
+  if (unit?.deliverables?.length) {
+    lines.push("This unit also delivers the following design work; include it in those phases:", ...unit.deliverables.map((d) => `- ${d.title}: ${d.summary}`));
+  }
+  return `\n\n${lines.join("\n")}`;
 }
 
 export interface Roadmap {
@@ -63,6 +117,8 @@ export interface Roadmap {
   costNoticeAckedAt?: string;
   /** Set when the last unit is done. */
   completedAt?: string;
+  /** The job that planned this roadmap: every unit runs under it, and it is not finished until the roadmap is (see jobScope.ts). */
+  jobId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -119,7 +175,7 @@ export function emptyRoadmap(goal: string, kind: Roadmap["kind"]): Roadmap {
 export function loadRoadmap(repoRoot: string): Roadmap | undefined {
   try {
     const raw = JSON.parse(fs.readFileSync(roadmapPath(repoRoot), "utf-8"));
-    if (raw?.version === 1 && Array.isArray(raw.units)) return raw as Roadmap;
+    if (raw?.version === 1 && Array.isArray(raw.units)) return foldDesignFollowUps(raw as Roadmap);
   } catch {
     // none, or unreadable
   }
@@ -166,6 +222,8 @@ export interface RoadmapWire {
     addedBy: RoadmapUnit["addedBy"];
     taskId?: string;
     blockedReason?: string;
+    /** Design work inside this unit (titles). Not units, so not part of done/total. */
+    deliverables?: string[];
     result?: { summary: string; fileCount: number; commit?: string; openItems?: string[] };
   }[];
 }
@@ -193,6 +251,7 @@ export function roadmapWire(rm: Roadmap | undefined): RoadmapWire | null {
       attempts: u.attempts,
       addedBy: u.addedBy,
       ...(u.taskId ? { taskId: u.taskId } : {}),
+      ...(u.deliverables?.length ? { deliverables: u.deliverables.map((d) => d.title) } : {}),
       ...(u.blockedReason ? { blockedReason: clip(u.blockedReason, 200) } : {}),
       ...(u.status === "done" && u.done ? { result: { summary: clip(u.done.summary ?? "", 200), fileCount: u.done.files.length, ...(u.done.commit ? { commit: u.done.commit } : {}), ...(u.done.openItems?.length ? { openItems: u.done.openItems.map((x) => clip(x, 200)) } : {}) } } : {}),
     })),
@@ -604,6 +663,7 @@ export function unitTaskPrompt(rm: Roadmap, unit: RoadmapUnit): string {
     unit.summary || unit.title,
   ];
   if (unit.acceptance.length > 0) lines.push(``, `It is done when:`, ...unit.acceptance.map((a) => `- ${a}`));
+  if (unit.deliverables?.length) lines.push(``, `Design deliverables of this unit:`, ...unit.deliverables.map((d) => `- ${d.title}: ${d.summary}`));
   if (unit.refs.length > 0) {
     lines.push(``, `Reference files this unit covers (read them: they define the behavior to reproduce):`, ...unit.refs.slice(0, 40).map((r) => `- ${r}`));
     if (unit.refs.length > 40) lines.push(`- ... and ${unit.refs.length - 40} more under the same folders`);

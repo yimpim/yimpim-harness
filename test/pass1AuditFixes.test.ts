@@ -199,7 +199,8 @@ describe("Pass 1 audit fixes", () => {
       const session = new RemoteSession({ brokerUrl: "http://127.0.0.1:9999", allowAnswer: false, redactLogs: false });
       (session as any).sessionId = "sess-1";
       (session as any).agentToken = "tok-1";
-      session.push("log", { level: "info", message: "must-not-drop" });
+      // An error line: ordinary console lines are not sent (see remoteView.ts).
+      session.push("log", { level: "error", message: "must-not-drop" });
       assert.equal((session as any).outbox.length, 1);
 
       // Simulate first flush hitting 503, then stop() flushing the re-queued event.

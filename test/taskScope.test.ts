@@ -11,18 +11,20 @@ describe("TaskScopeController", () => {
     assert.equal(scope.running, false);
     assert.equal(scope.activeTaskId, null);
     assert.deepEqual(scope.coordinates(), {
+      jobId: null,
       taskId: null,
       roadmapId: null,
       roadmapUnitId: null,
       phaseId: null,
     });
 
-    const id = scope.open({ taskId: "task-100", roadmapId: "rm-1", roadmapUnitId: "u-1" });
+    const id = scope.open({ taskId: "task-100", roadmapId: "rm-1", roadmapUnitId: "u-1", jobId: "job-7" });
     assert.equal(id, "task-100");
     assert.equal(scope.running, true);
     assert.equal(scope.activeTaskId, "task-100");
     assert.equal(scope.currentTaskId, "task-100");
     assert.deepEqual(scope.coordinates(), {
+      jobId: "job-7",
       taskId: "task-100",
       roadmapId: "rm-1",
       roadmapUnitId: "u-1",
@@ -42,7 +44,9 @@ describe("TaskScopeController", () => {
     assert.equal(scope.running, false);
     assert.equal(scope.activeTaskId, null);
     assert.equal(scope.currentTaskId, "task-100");
+    // The job is kept after close (like the last task id), for the idle-time wire.
     assert.deepEqual(scope.coordinates(), {
+      jobId: "job-7",
       taskId: null,
       roadmapId: null,
       roadmapUnitId: null,

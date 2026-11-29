@@ -303,6 +303,8 @@ export function buildContextualSystemPrompt(
 }
 
 export interface LabeledCompletionOptions {
+  /** A one-line result read from the reply, carried on the worker's end event. */
+  summarize?: (reply: string) => string | undefined;
   client: OpenRouterClient;
   models: string[];
   messages: ChatMessage[];
@@ -358,8 +360,10 @@ export async function runLabeledCompletion(options: LabeledCompletionOptions): P
       typeof response === "string"
         ? response
         : response?.content ?? response?.choices?.[0]?.message?.content ?? response?.message?.content ?? "";
-    events.emit({ type: "agent.end", agent: agentName, rounds: 1, outcome: "completed", ...background });
-    return typeof text === "string" ? text : "";
+    const reply = typeof text === "string" ? text : "";
+    const summary = options.summarize?.(reply);
+    events.emit({ type: "agent.end", agent: agentName, rounds: 1, outcome: "completed", ...(summary ? { summary } : {}), ...background });
+    return reply;
   } catch (err: any) {
     events.emit({ type: "agent.end", agent: agentName, rounds: 1, outcome: "error", ...background });
     throw err;

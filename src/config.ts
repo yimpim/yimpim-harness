@@ -102,6 +102,8 @@ export const ConfigSchema = z.object({
       // have nobody to ask, use a roadmap rather than cutting the work off. Off = always ask, and run one task when unattended.
       autoRoute: z.boolean().default(true),
       autoMinRequirements: z.number().int().min(2).max(30).default(6),
+      // The Planner is asked to keep one roadmap unit to this many phases (a single task may still use up to 12).
+      maxPhasesPerUnit: z.number().int().min(2).max(12).default(5),
     })
     .prefault({}),
   security: z

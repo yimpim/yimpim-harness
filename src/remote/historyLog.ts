@@ -20,7 +20,9 @@ import {
   listTasksDb,
   readTaskEventsDb,
   readTaskSnapshotDb,
+  readJobTotalsDb,
   reconcileInterruptedTaskDb,
+  reconcileInterruptedJobsDb,
   normalizeRepoRoot,
   closeHistoryDb,
   _resetHistoryDbForTesting,
@@ -173,6 +175,15 @@ export function readTaskEvents(
  * Authoritative pre-reduced snapshot for a single task (from SQLite
  * `tasks.snapshot_json`, lazily backfilled for legacy imported tasks).
  */
+/** A job's totals across all its recorded tasks (job.end carries them). Never throws: unknown totals are simply left out. */
+export function readJobTotals(repoRoot: string, jobId: string): { tokensUsed?: number; costUsd?: number; taskCount?: number } {
+  try {
+    return readJobTotalsDb(repoRoot, jobId);
+  } catch {
+    return {};
+  }
+}
+
 export function readTaskSnapshot(repoRoot: string, taskId: string): TaskSnapshotWire | null {
   try {
     return readTaskSnapshotDb(repoRoot, taskId);
@@ -188,6 +199,15 @@ export function readTaskSnapshot(repoRoot: string, taskId: string): TaskSnapshot
 export function reconcileInterruptedTask(repoRoot: string): void {
   try {
     reconcileInterruptedTaskDb(repoRoot, effectiveRetentionCap());
+  } catch {
+    // Best-effort.
+  }
+}
+
+/** Settles jobs a previous process left running (see reconcileInterruptedJobsDb). Best-effort. */
+export function reconcileInterruptedJobs(repoRoot: string, waitingJobId: string | null): void {
+  try {
+    reconcileInterruptedJobsDb(repoRoot, waitingJobId);
   } catch {
     // Best-effort.
   }

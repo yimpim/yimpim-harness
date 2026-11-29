@@ -1091,7 +1091,7 @@ export async function captureUrl(
 
     page.on("pageerror", (err: any) => defects.push(`Uncaught page error: ${err.message}`));
     page.on("console", (msg: any) => {
-      if (msg.type() === "error") defects.push(`Console error: ${msg.text()}`);
+      if (msg.type() === "error") defects.push(consoleDefect(msg.text(), msg.location?.()?.url, page.url()));
     });
 
     // Only http(s): on a file:// page a root-relative path would leave the app.
@@ -1433,4 +1433,22 @@ export async function probeDesktopApp(
   } finally {
     stopServer(handle);
   }
+}
+
+/**
+ * A browser console error as a defect line. Chromium's "Failed to load resource" names no URL in its text, which left a repair
+ * guessing which asset was missing; the message's location carries it. A same-origin address is shown as its path.
+ */
+export function consoleDefect(text: string, resourceUrl?: string, pageUrl?: string): string {
+  const failed = /^Failed to load resource: the server responded with a status of (\d{3})(?: \(([^)]*)\))?/.exec(text);
+  if (!failed || !resourceUrl) return `Console error: ${text}`;
+  let shown = resourceUrl;
+  try {
+    const url = new URL(resourceUrl);
+    if (pageUrl && new URL(pageUrl).origin === url.origin) shown = url.pathname + url.search;
+  } catch {
+    // not a URL: shown as given
+  }
+  const reason = failed[2] || (failed[1] === "404" ? "Not Found" : "");
+  return `Console error: ${failed[1]}${reason ? ` ${reason}` : ""} for ${shown}`;
 }

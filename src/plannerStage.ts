@@ -10,6 +10,8 @@
  * runs under that same id and sends no worker.start of its own, and close() returns the stage's cumulative totals for the one
  * worker.end. Console output and usage accounting are untouched — this only decides what goes to a paired phone.
  */
+import { mergeModelSpend, type ModelSpend } from "./modelSpend.js";
+
 export interface PlannerStageEnd {
   /** The one workerId every pass of this stage ran under. */
   workerId: string;
@@ -21,6 +23,8 @@ export interface PlannerStageEnd {
   costUsd?: number;
   /** From the stage's start to close. */
   elapsedMs: number;
+  /** Every pass's usage split by model. */
+  models?: ModelSpend[];
 }
 
 export class PlannerStage {
@@ -30,6 +34,7 @@ export class PlannerStage {
   private tokens = 0;
   private cost = 0;
   private costKnown = false;
+  private models: ModelSpend[] = [];
 
   constructor(
     private readonly mintId: () => string,
@@ -44,6 +49,7 @@ export class PlannerStage {
     this.tokens = 0;
     this.cost = 0;
     this.costKnown = false;
+    this.models = [];
   }
 
   /** True between begin() and close(). Only then do PLANNER passes fold. */
@@ -68,7 +74,8 @@ export class PlannerStage {
   }
 
   /** A PLANNER pass ended while planning is active: its own usage joins the stage's totals. Never a worker.end of its own. */
-  endPass(tokensUsed?: number, costUsd?: number): void {
+  endPass(tokensUsed?: number, costUsd?: number, models?: ModelSpend[]): void {
+    mergeModelSpend(this.models, models);
     this.tokens += tokensUsed ?? 0;
     if (typeof costUsd === "number") {
       this.cost += costUsd;
@@ -86,6 +93,7 @@ export class PlannerStage {
             tokensUsed: this.tokens,
             ...(this.costKnown ? { costUsd: this.cost } : {}),
             elapsedMs: this.now() - this.startedAt,
+            ...(this.models.length > 0 ? { models: this.models } : {}),
           }
         : undefined;
     this.startedAt = undefined;
