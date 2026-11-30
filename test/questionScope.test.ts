@@ -68,6 +68,21 @@ describe("what a new build is", () => {
   });
 });
 
+describe("a small project that has been worked on is not a new build", () => {
+  test("one commit is still new; two or more is an existing project, however few its files", () => {
+    const git = (...a: string[]) => execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git("init", "-q");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    w("index.html", "<h1>x</h1>");
+    git("add", "-A");
+    git("commit", "-qm", "first");
+    assert.equal(isNewProject(root), true);
+    git("commit", "-qm", "second", "--allow-empty");
+    assert.equal(isNewProject(root), false);
+  });
+});
+
 describe("a fresh starter template is a new build, not an existing app", () => {
   const git = (...a: string[]) => execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const initRepo = () => {

@@ -14,6 +14,8 @@ export const NEW_PROJECT_MAX_SOURCE_FILES = 10;
 /** A starter template has more files than that (a scaffold is 14 or more), but is still untouched while it has few commits. */
 const STARTER_MAX_SOURCE_FILES = 80;
 const STARTER_MAX_COMMITS = 3;
+/** A small project with this many commits or more has been worked on: it is not a new build, however few its files. */
+const WORKED_ON_COMMITS = 2;
 
 const SOURCE = /\.(tsx?|jsx?|mjs|cjs|py|kt|java|swift|go|rs|rb|php|cs|vue|svelte|dart|c|cc|cpp|h)$/i;
 const NOT_THE_PROJECT = new RegExp(String.raw`(^|\/)(node_modules|dist|build|\.agent|\.git|reference|references|${TEST_OR_SPEC_DIR}|docs?)\/`, "i");
@@ -84,10 +86,11 @@ export function looksLikeStarter(repoRoot: string): boolean {
   return marker && commitCount(repoRoot) <= STARTER_MAX_COMMITS;
 }
 
-/** A new build: almost no source, or a fresh starter template that nobody has built on yet (so a scaffold's 14 template files are not mistaken for an existing app). */
+/** A new build: almost no source and no history to speak of, or a fresh starter template that nobody has built on yet (so a scaffold's 14 template files are not mistaken for an existing app). */
 export function isNewProject(repoRoot: string): boolean {
   const n = sourceFileCount(repoRoot);
-  return n <= NEW_PROJECT_MAX_SOURCE_FILES || (n <= STARTER_MAX_SOURCE_FILES && looksLikeStarter(repoRoot));
+  if (n <= NEW_PROJECT_MAX_SOURCE_FILES && commitCount(repoRoot) < WORKED_ON_COMMITS) return true;
+  return n <= STARTER_MAX_SOURCE_FILES && looksLikeStarter(repoRoot);
 }
 
 /**

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { planSummary } from "./questionVerify.js";
 import { describeStyleMerge } from "./styleMerge.js";
 import { plainRead } from "./readOnlyCommand.js";
 import { dirtyPathsOf } from "./porcelain.js";
@@ -7081,6 +7082,8 @@ ${discoveryOutput ?? ""}`,
     const MAX_CLARIFY_ROUNDS = questionMode === "all" ? 2 : 1;
     const alreadyConfirmed = new Set<string>();
     const autoDecisions: QuestionDecision[] = [];
+    // Questions the code answered the way the plan already went: written into the plan, with no re-plan.
+    const agreed: string[] = [];
     for (let round = 0; round < MAX_CLARIFY_ROUNDS && !parsed.degraded; round++) {
       // A step that rests on a file that is not there is a guess about the repo; ask about it.
       for (const a of missingTargetAssumptions(activePlan, targetExists)) {
@@ -7108,6 +7111,7 @@ ${discoveryOutput ?? ""}`,
         planFiles: activePlan.phases.flatMap((ph: any) => (Array.isArray(ph.files) ? ph.files : [])),
         discoveryFiles: mergeUnique(extractDiscoveryTargetFiles(discoveryOutput), userFiles),
         repoRoot,
+        plan: planSummary(activePlan),
         complete: (messages) =>
           runLabeledCompletion({
             client,
@@ -7123,9 +7127,10 @@ ${discoveryOutput ?? ""}`,
       for (const v of verified) {
         settled.add(v.index);
         const q = askListAll[v.index];
-        if (v.confirms && q.question.startsWith("The plan assumes:")) {
-          // The code shows the assumption is true: no re-plan needed, and not asked again.
+        if (v.confirms) {
+          // The answer is what the plan already does: no re-plan needed, and not asked again.
           alreadyConfirmed.add(q.question);
+          if (!q.question.startsWith("The plan assumes:")) agreed.push(`Checked in the code: ${q.question.split("\n")[0]} → ${v.answer}`);
         } else {
           answers.push(`${q.question}\n${v.answer} (checked in the code: ${v.file}: "${v.quote}")`);
         }
@@ -7196,7 +7201,10 @@ The user wants you to decide, not ask: ${d.choice}`);
         if (answer === ASSUMPTION_CONFIRM_OPTION) alreadyConfirmed.add(cq.question);
         else if (answer) answers.push(`${cq.question}\n${answer}`);
       }
-      if (answers.length === 0) break;
+      if (answers.length === 0) {
+        if (verified.length > 0) console.log(`[PLANNER] The answers agree with the plan, so it is not planned again.`);
+        break;
+      }
 
       console.log(`[PLANNER] Re-planning with your answers…`);
       const answersBlock =
@@ -7267,6 +7275,11 @@ The user wants you to decide, not ask: ${d.choice}`);
 
     // Planning is over: the one Planner card closes with the stage's cumulative tokens and cost.
     closePlanning("completed");
+
+    if (agreed.length > 0 && !parsed.degraded) {
+      if (questionMode !== "all") activePlan.clarifyingQuestions = [];
+      for (const line of agreed) if (!activePlan.assumptions.includes(line)) activePlan.assumptions.push(line);
+    }
 
     // Whatever was decided without asking goes into the plan, so it is listed with the other assumptions and can be
     // corrected in one go. The Planner's questions are settled either way and are not shown as unanswered.
