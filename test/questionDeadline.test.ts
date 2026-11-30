@@ -165,9 +165,9 @@ describe("the other ways of being asked", () => {
 });
 
 describe("the setting", () => {
-  test("30 minutes by default, 0 means wait forever, documented in plain words", () => {
+  test("5 minutes by default, 0 means wait forever, documented in plain words", () => {
     const i = (ConfigSchema.shape as any).interaction;
-    assert.equal(i.parse({}).answerTimeoutMinutes, 30);
+    assert.equal(i.parse({}).answerTimeoutMinutes, 5);
     assert.equal(i.parse({ answerTimeoutMinutes: 0 }).answerTimeoutMinutes, 0);
     assert.throws(() => i.parse({ answerTimeoutMinutes: -1 }));
     const s = (SETTINGS as any[]).find((x) => x.key === "interaction.answerTimeoutMinutes");
@@ -256,8 +256,8 @@ describe("a model answers when nobody does", () => {
     assert.equal(usableModelAnswer(q(), "x".repeat(601)), undefined);
   });
 
-  test("the wiring: on by default, off with the setting, and the model is the planner's", () => {
-    assert.equal((ConfigSchema.shape as any).interaction.parse({}).modelAnswersOnTimeout, true);
+  test("the wiring: off by default, on with the setting, and the model is the planner's", () => {
+    assert.equal((ConfigSchema.shape as any).interaction.parse({}).modelAnswersOnTimeout, false);
     const idx = fs.readFileSync("src/index.ts", "utf8").replace(/\r\n/g, "\n");
     assert.ok(idx.includes("if (config.interaction.modelAnswersOnTimeout !== false) setTimeoutResolver(makeTimeoutResolver({ client, config, repoRoot }));"));
     const r = fs.readFileSync("src/questionResolver.ts", "utf8");

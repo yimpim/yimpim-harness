@@ -248,6 +248,32 @@ class RunControl {
     return true;
   }
 
+  // The questions with a running deadline: how to start each wait again, and who to tell that it moved.
+  private restarts = new Map<string, () => void>();
+  private deadlineListeners: ((q: PendingQuestion) => void)[] = [];
+
+  /** The person is on this question: its wait starts again. */
+  touch(id: string): void {
+    this.restarts.get(id)?.();
+  }
+  holdable(id: string, restart: (() => void) | undefined): void {
+    if (restart) this.restarts.set(id, restart);
+    else this.restarts.delete(id);
+  }
+  onDeadlineMoved(fn: (q: PendingQuestion) => void): void {
+    this.deadlineListeners.push(fn);
+  }
+  offDeadlineMoved(fn: (q: PendingQuestion) => void): void {
+    this.deadlineListeners = this.deadlineListeners.filter((l) => l !== fn);
+  }
+  deadlineMoved(q: PendingQuestion): void {
+    for (const fn of this.deadlineListeners) {
+      try {
+        fn(q);
+      } catch {}
+    }
+  }
+
   /** Resolve every outstanding question with its fallback. */
   settleAllWithFallback(): void {
     for (const [id, w] of this.waiters) {
@@ -315,6 +341,37 @@ export function usableModelAnswer(q: PendingQuestion, answer: string): string | 
 export function setAnswerDeadline(ms: number): void {
   answerDeadlineMs = Number.isFinite(ms) && ms > 0 ? Math.floor(ms) : 0;
 }
+/** Where the countdown is drawn at the terminal: one row, rewritten in place. `typed` is what has been typed so far. */
+export interface CountdownView {
+  live(): boolean;
+  set(text: string | undefined): void;
+  typed(): string;
+}
+let countdownView: CountdownView | null = null;
+export function setCountdownView(view: CountdownView | null): void {
+  countdownView = view;
+}
+
+export function countdownText(msLeft: number, unanswered: string): string {
+  const s = Math.max(0, Math.ceil(msLeft / 1000));
+  return `⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left, then ${unanswered} (typing restarts it)`;
+}
+
+/** What an unanswered question ends in, in a few words. */
+function unansweredWords(q: PendingQuestion): string {
+  if (q.kind === "approval") return "it is refused";
+  const answer = timeoutAnswer(q).answer.replace(/\s+/g, " ").trim();
+  return answer ? `"${answer.length > 40 ? answer.slice(0, 39) + "…" : answer}"` : "the default";
+}
+
+// What was answered for the person since this was last read, to be listed when the task ends.
+let answeredForYou: { question: string; answer: string }[] = [];
+export function takeAutoAnswers(): { question: string; answer: string }[] {
+  const taken = answeredForYou;
+  answeredForYou = [];
+  return taken;
+}
+
 /** The project whose .agent/assumptions.md records the answers taken by default. */
 export function setAssumptionRoot(root: string | undefined): void {
   assumptionRoot = root;
@@ -412,6 +469,7 @@ export async function askAnywhere(
     console.log(
       `   ↳ ⏱ No answer in ${mins} min: ${byModel !== undefined ? "a model decided" : "took"} ${answered === "" ? "the default" : `"${answered.replace(/\s+/g, " ").slice(0, 80)}"`}${assumptionRoot ? " (written to .agent/assumptions.md)" : ""}: ${(question.prompt.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] ?? "").slice(0, 110)}`
     );
+    answeredForYou.push({ question: (question.prompt.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "").slice(0, 110), answer: answered });
     events.emit({ type: "question.timedOut", id: question.id, answer: answered, kind: question.kind, ...(byModel !== undefined ? { byModel: true } : {}) });
     runControl.reportTimedOutAnswer(question, answered, byModel !== undefined);
     return answered;
@@ -436,11 +494,57 @@ export function answeredLine(prompt: string, answer: string, by: "terminal" | "p
 const TIMED_OUT = Symbol("timed out");
 
 async function askRaw(question: PendingQuestion, promptText: string, interactive: boolean, deadlineMs = 0): Promise<{ answer: string; by: "terminal" | "phone" | "timeout" }> {
-  const remote = runControl.ask(question);
-  // The deadline, when there is one: a timer that is always cleared, so a real answer leaves nothing pending.
+  // The deadline, when there is one. Anything the person does on the question starts it again; its timers are always cleared.
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline: Promise<typeof TIMED_OUT> =
-    deadlineMs > 0 ? new Promise((resolve) => void (timer = setTimeout(() => resolve(TIMED_OUT), deadlineMs))) : new Promise<typeof TIMED_OUT>(() => {});
+  let tick: ReturnType<typeof setInterval> | undefined;
+  let endsAt = 0;
+  let expire: (v: typeof TIMED_OUT) => void = () => {};
+  const deadline = new Promise<typeof TIMED_OUT>((resolve) => (expire = resolve));
+  const arm = () => {
+    if (timer) clearTimeout(timer);
+    endsAt = Date.now() + deadlineMs;
+    timer = setTimeout(() => expire(TIMED_OUT), deadlineMs);
+    question.answerBy = new Date(endsAt).toISOString();
+  };
+  if (deadlineMs > 0) {
+    question.unanswered = unansweredWords(question);
+    arm();
+  }
+  const remote = runControl.ask(question);
+  const restart = () => {
+    // Often enough to be fair, not so often that every keystroke is sent to a client.
+    const worthTelling = endsAt - Date.now() < deadlineMs - 5000;
+    arm();
+    if (worthTelling) runControl.deadlineMoved(question);
+  };
+  if (deadlineMs > 0) {
+    runControl.holdable(question.id, restart);
+    const view = interactive ? countdownView : null;
+    if (view?.live()) {
+      let typed = view.typed();
+      const draw = () => view.set(countdownText(endsAt - Date.now(), question.unanswered!));
+      draw();
+      tick = setInterval(() => {
+        const now = view.typed();
+        if (now !== typed) {
+          typed = now;
+          restart();
+        }
+        draw();
+      }, 1000);
+    } else if (interactive) {
+      // Nowhere to redraw a line in place, so it is said once rather than every second.
+      logLocal(`   ⏱ Answers itself in ${Math.round(deadlineMs / 60_000)} min if left: ${question.unanswered}`);
+    }
+  }
+  const done = () => {
+    if (timer) clearTimeout(timer);
+    if (tick) {
+      clearInterval(tick);
+      countdownView?.set(undefined);
+    }
+    runControl.holdable(question.id, undefined);
+  };
   const timedOut = (): { answer: string; by: "timeout" } => {
     const answer = timeoutAnswer(question).answer;
     runControl.answer(question.id, answer, "timeout"); // the phone's card goes away; the final answer is reported by askAnywhere
@@ -454,7 +558,7 @@ async function askRaw(question: PendingQuestion, promptText: string, interactive
       runControl.answer(question.id, got, "phone");
       return { answer: got, by: "phone" };
     } finally {
-      if (timer) clearTimeout(timer);
+      done();
     }
   }
 
@@ -478,7 +582,7 @@ async function askRaw(question: PendingQuestion, promptText: string, interactive
     if (got === TIMED_OUT) return timedOut();
     return { answer: got, by: by ?? "terminal" };
   } finally {
-    if (timer) clearTimeout(timer);
+    done();
     prompt.cancel();
   }
 }

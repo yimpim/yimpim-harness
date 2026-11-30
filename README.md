@@ -113,7 +113,7 @@ A failed phase is repaired and checked again, up to 10 times by default. Each ph
 
 ## Questions while you are away
 
-YIMPIM asks only what it cannot work out. If nobody answers within 30 minutes, a model picks a sensible answer and notes it in `.agent/assumptions.md`. Requests to run a command, install or delete are refused instead. `planning.questions` sets how much it asks (`essential` is the default, `autonomous` never waits, `all` asks everything), `interaction.answerTimeoutMinutes` changes the 30 minutes, and `interaction.confirmContinue` brings back a "Continue?" question between roadmap units. For example: `yimpim config set planning.questions autonomous`.
+YIMPIM asks only what it cannot work out. If nobody answers within 30 minutes, a model picks a sensible answer and notes it in `.agent/assumptions.md`. Requests to run a command, install or delete are refused instead. `planning.questions` sets how much it asks (`essential` is the default, `autonomous` never waits, `all` asks everything), `interaction.answerTimeoutMinutes` changes the 5 minutes (typing on a question starts them again), and `interaction.confirmContinue` brings back a "Continue?" question between roadmap units. For example: `yimpim config set planning.questions autonomous`.
 
 ## Settings
 

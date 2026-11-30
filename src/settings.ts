@@ -256,7 +256,7 @@ export const SETTINGS: SettingDef[] = [
     group: "Interaction",
     common: true,
     description:
-      "How long YIMPIM waits for your answer before it takes the safe default and carries on (the choice is written down for you to review). Approvals of commands, installs and deletions are refused, never allowed, when nobody answers. 0 = wait forever.",
+      "How long YIMPIM waits for your answer before it takes the recommended default and carries on (the choice is listed when the task ends). Typing restarts the wait. Approvals of commands, installs and deletions are refused, never allowed, when nobody answers. 0 = wait forever.",
   },
   {
     key: "interaction.modelAnswersOnTimeout",

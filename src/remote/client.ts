@@ -118,6 +118,7 @@ export interface RemoteHandlers {
    *  are gone after a restart) and wants the desktop to re-serve that exact
    *  file from disk. */
   onFetchScreenshot(path: string): void;
+  onHoldQuestion?(questionId: string): void;
   /** The phone opened the model-settings wizard, or just wants a refresh. */
   onGetModelConfig(): void;
   /** The phone wants the current roadmap. */
@@ -205,6 +206,8 @@ function describePhoneCommand(p: RemoteVerb): string {
       return `rejected${p.reason ? `: "${p.reason}"` : ""}`;
     case "message":
       return `message: "${p.text}"`;
+    case "hold_question":
+      return `is still on ${p.questionId}`;
     case "abort":
       return `STOP${p.reason ? ` — "${p.reason}"` : ""}`;
     case "attach":
@@ -1297,7 +1300,8 @@ export class RemoteSession {
     // image instead of one.
     // The echo is for the terminal only: the phone knows what it just did (and gets command.accepted). Mirrored, it put the phone's
     // own prompt back into whatever worker was running, and filled worker consoles with passive views (browsing History, a diff).
-    if (p.verb !== "attach") {
+    // A hold repeats while someone is typing: not worth a line or an echo each time.
+    if (p.verb !== "attach" && p.verb !== "hold_question") {
       logLocal(`[REMOTE] 📱 ${describePhoneCommand(p)}`);
       this.push("command.accepted", phoneCommandEcho(p, this.opts.redactLogs, this.status.taskId));
     }
@@ -1316,6 +1320,9 @@ export class RemoteSession {
         break;
       case "reject":
         this.handlers?.onAnswer(p.questionId, p.reason ?? "rejected");
+        break;
+      case "hold_question":
+        this.handlers?.onHoldQuestion?.(p.questionId);
         break;
       case "message":
         this.handlers?.onMessage(p.text);

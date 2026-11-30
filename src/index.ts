@@ -207,14 +207,14 @@ import {
   reconcileInterruptedJobs,
 } from "./remote/historyLog.js";
 import { buildRemovalCommand } from "./cleanupCommand.js";
-import { runControl, AbortedError, askAnywhere, askChoice, setQuestionExplainer, setAnswerDeadline, setAssumptionRoot, setTimeoutResolver } from "./remote/control.js";
+import { runControl, AbortedError, askAnywhere, askChoice, setQuestionExplainer, setAnswerDeadline, setAssumptionRoot, setTimeoutResolver, setCountdownView, takeAutoAnswers } from "./remote/control.js";
 import { makeTimeoutResolver } from "./questionResolver.js";
 import { plainWordsFor } from "./plainWords.js";
 import { commitOnly } from "./gitCommit.js";
 import { mergeRedTestPhases, describeRedTestMerge } from "./redTestMerge.js";
 import { terminalView, isVerbose, setVerbose, setStatusAvailable, wrapForTerminal } from "./consoleView.js";
 import { composeStatus, enterStep, inFlightTokenEstimate, liveCallCount, resetStep, stepActive } from "./liveCalls.js";
-import { installPersistentInput, registerLiveCommands, printAbove, writeRawAbove, pauseInput, resumeInput, setStatusLine, setModelStrip, hasPinnedInput, openPanel, refreshPanel } from "./terminalInput.js";
+import { installPersistentInput, registerLiveCommands, printAbove, writeRawAbove, pauseInput, resumeInput, setStatusLine, setModelStrip, hasPinnedInput, openPanel, refreshPanel, setCountdown, typedSoFar } from "./terminalInput.js";
 import { ModelQueue } from "./modelQueue.js";
 import { ModelPanel } from "./modelPanel.js";
 import { provisionRelay, RelayUnavailable, ProvisionedRelay } from "./remote/autoRelay.js";
@@ -1418,6 +1418,7 @@ async function askDependencyInstallApproval(message: string, questionId: string)
     {
       id: questionId,
       kind: "blocking",
+      onNoAnswer: "default",
       prompt: message,
       fallback: "n",
       askedAt: new Date().toISOString(),
@@ -1432,6 +1433,7 @@ async function askPostPhaseDependencyChoice(message: string, questionId: string)
     {
       id: questionId,
       kind: "blocking",
+      onNoAnswer: "default",
       prompt: message,
       choices: ["install", "skip", "abort"],
       fallback: "skip",
@@ -1467,6 +1469,7 @@ async function reportPushFailure(err: any, repo: RepoTools, offerFix: boolean, r
   const answer = await askAnywhere(
     {
       id: `pushfix_${runId ?? "auto"}_${Date.now()}`,
+      onNoAnswer: "default",
       kind: "blocking",
       prompt: `Clear the cached "${denial.deniedAccount}" account now so the next push prompts a fresh login?`,
       fallback: "n",
@@ -1507,6 +1510,7 @@ async function enablePushToRepo(
     const answer = await askAnywhere(
       {
         id: `pushrepo_${runId}_${Date.now()}`,
+        onNoAnswer: "default",
         kind: "blocking",
         prompt: "No GitHub remote is configured for this project yet. Paste a repo URL to push to:",
         fallback: "",
@@ -1847,6 +1851,7 @@ let activeRelay: ProvisionedRelay | undefined;
 // calling askQuestion/resolveQuestion on a session that (by then) silently
 // no-ops because it's already stopped, but still very much still running.
 let activeQuestionListener: ((q: PendingQuestion) => void) | undefined;
+let activeDeadlineListener: ((q: PendingQuestion) => void) | undefined;
 let activeResolvedListener: ((id: string) => void) | undefined;
 let activeAnsweredListener: ((q: PendingQuestion, answer: string, by: import("./remote/control.js").AnswerSource) => void) | undefined;
 let activeShutdownUnregister: (() => void) | undefined;
@@ -1913,6 +1918,7 @@ async function connectRemote(
         const answer = await askAnywhere(
           {
             id: `link_${runId}_${Date.now()}`,
+            onNoAnswer: "default",
             kind: "blocking",
             prompt:
               "Remote control runs through YIMPIM Pro, and this machine is not linked yet.\n" +
@@ -1984,6 +1990,7 @@ async function connectRemote(
 
     const pairingUrl = await session.start(runId, path.basename(repoRoot), {
       onAbort: (reason) => runControl.requestAbort(reason || "phone"),
+      onHoldQuestion: (questionId) => runControl.touch(questionId),
       onAnswer: (questionId, answer) => {
         if (refuseUnlinkedPrompt("answer")) return;
         const value = phoneAnswerValue(runControl.pending().find((q) => q.id === questionId), answer);
@@ -2125,6 +2132,10 @@ async function connectRemote(
     };
     activeResolvedListener = (id: string) => session.resolveQuestion(id);
     runControl.onQuestion(activeQuestionListener);
+    // A wait that started again: only the status carries it, with no new question and no notification.
+    if (activeDeadlineListener) runControl.offDeadlineMoved(activeDeadlineListener);
+    activeDeadlineListener = (q: PendingQuestion) => session.askQuestion(q);
+    runControl.onDeadlineMoved(activeDeadlineListener);
     runControl.onQuestionResolved(activeResolvedListener);
     activeAnsweredListener = (q, answer, by) => {
       if (q.idle) return;
@@ -4899,6 +4910,7 @@ async function main(): Promise<void> {
           const answer = await askAnywhere(
             {
               id: `gitpush_${runId}`,
+              onNoAnswer: "default",
               kind: "blocking",
               prompt:
                 `Found a GitHub remote for this project: ${remoteUrl}\n` +
@@ -4930,6 +4942,7 @@ async function main(): Promise<void> {
           const answer = await askAnywhere(
             {
               id: `gitpush_${runId}`,
+              onNoAnswer: "default",
               kind: "blocking",
               prompt:
                 "No GitHub remote is configured for this project yet.\n" +
@@ -5147,6 +5160,7 @@ async function main(): Promise<void> {
     const answer = await askAnywhere(
       {
         id: `roadmap_cost_${runId}_${Date.now()}`,
+        onNoAnswer: "default",
         kind: "blocking",
         prompt: notice,
         choices: [YES, "Cancel"],
@@ -5187,6 +5201,7 @@ async function main(): Promise<void> {
         await askAnywhere(
           {
             id: `roadmap_${runId}_${Date.now()}`,
+            onNoAnswer: "default",
             kind: "blocking",
             prompt: `Roadmap: ${pr.done}/${pr.total} done. Next is ${nxt.id} "${nxt.title}". Continue?${noticeHere ? `\n\n${ROADMAP_SPEND_NOTICE}` : ""}`,
             choices: ["yes next", "yes to all", "no"],
@@ -5287,6 +5302,7 @@ async function main(): Promise<void> {
     const ask = (prompt: string, choices: string[]) =>
       askChoice({
         id: `program_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        onNoAnswer: "default",
         kind: "blocking",
         prompt,
         choices,
@@ -5376,6 +5392,7 @@ async function main(): Promise<void> {
       roadmapAutoContinue = false;
       const sure = await askChoice({
         id: `roadmap_reset_${Date.now()}`,
+        onNoAnswer: "default",
         kind: "blocking",
         prompt: "Throw the whole roadmap away? What is done and what is left will be forgotten.",
         choices: ["yes, reset it", "no"],
@@ -5724,6 +5741,7 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
   // has never programmed can still answer. Asked as written if the model is slow or fails.
   setAnswerDeadline(Math.round((config.interaction.answerTimeoutMinutes ?? 0) * 60_000));
   setAssumptionRoot(repoRoot);
+  setCountdownView({ live: hasPinnedInput, set: setCountdown, typed: typedSoFar });
   setFilesPerPhase(config.planning.filesPerPhase);
   // When nobody answers in time, a model reads the question and answers it (the question's own default stays the safety net). Never for an approval.
   if (config.interaction.modelAnswersOnTimeout !== false) setTimeoutResolver(makeTimeoutResolver({ client, config, repoRoot }));
@@ -5913,6 +5931,11 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
     if (currentTaskId) lastEndedTaskId = currentTaskId;
     // A task that failed or was stopped mid-planning still closes its Planner card, so no worker is left open on the phone.
     closePlanning(state === "done" ? "completed" : state);
+    const auto = takeAutoAnswers();
+    if (auto.length > 0) {
+      console.log(`\n[ANSWERED FOR YOU] ${auto.length} question(s) had no answer in time (details in .agent/assumptions.md):`);
+      for (const a of auto) console.log(`  - ${a.question} → ${a.answer ? a.answer.replace(/\s+/g, " ").slice(0, 80) : "(no answer)"}`);
+    }
     const totalPhases = activePlan?.phases.length ?? 0;
     const phasesCompleted = completedPhaseIds.length;
     const cost = taskUsage.totals.costKnown ? taskUsage.totals.cost : undefined;
@@ -7940,6 +7963,7 @@ The user wants you to decide, not ask: ${d.choice}`);
           const answer = await askAnywhere(
             {
               id: `queue_${runId}_${Date.now()}`,
+              onNoAnswer: "default",
               kind: "blocking",
               prompt: `1 more queued task remains: "${next}". Continue?`,
               choices: ["yes", "no"],
@@ -7966,6 +7990,7 @@ The user wants you to decide, not ask: ${d.choice}`);
           const answer = await askAnywhere(
             {
               id: `queue_${runId}_${Date.now()}`,
+              onNoAnswer: "default",
               kind: "blocking",
               prompt: `${queued.length} more queued tasks remain (next: "${next}"). Continue?`,
               choices: ["yes next", "yes to all", "no"],

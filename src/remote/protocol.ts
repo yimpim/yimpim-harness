@@ -44,6 +44,8 @@ export type RemoteVerb =
    * mid-tool-call or otherwise interrupt work already in flight.
    */
   | { verb: "message"; text: string }
+  /** The person is looking at or working on this question: its wait starts again from the full time. */
+  | { verb: "hold_question"; questionId: string }
   /**
    * Tier 2 — handing over reference material. Inert data: it is written to a
    * staging folder and only ever read as model input, never executed and never
@@ -152,7 +154,7 @@ export type RemoteVerb =
 export type VerbName = RemoteVerb["verb"];
 
 /** Verbs that can never be disabled: stopping (and viewing something already produced) is always safe. */
-export const ALWAYS_ALLOWED: VerbName[] = ["abort", "ping", "fetch_diff", "fetch_history", "history_replay", "fetch_screenshot", "get_model_config", "get_roadmap", "get_usage", "list_models", "history.list"];
+export const ALWAYS_ALLOWED: VerbName[] = ["abort", "ping", "hold_question", "fetch_diff", "fetch_history", "history_replay", "fetch_screenshot", "get_model_config", "get_roadmap", "get_usage", "list_models", "history.list"];
 
 export interface RemoteCommand {
   id: string;
@@ -184,6 +186,10 @@ export interface PendingQuestion {
   fallback: string;
   /** "wait": never answered for the person. "default": the fallback is taken after the deadline, with no model deciding. Unset: the usual rules. */
   onNoAnswer?: "wait" | "default";
+  /** When it answers itself, while a deadline is running (this desktop's clock). Moves later when the person is active. */
+  answerBy?: string;
+  /** What is taken then, in words. */
+  unanswered?: string;
   /** Asked exactly as written: no plain-words rewrite. */
   asWritten?: boolean;
   /** A picture the question is about: sent beforehand as screenshot chunks under `id`, and fetchable again by `path`. */

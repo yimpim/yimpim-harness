@@ -251,6 +251,32 @@ function paintStatusInPlace(text: string): boolean {
   return true;
 }
 
+/** The row under the prompt shows the countdown while a question is waiting, and the models in use otherwise. */
+let countdownRow: string | undefined;
+
+/**
+ * The bytes that write the row `down` + 1 rows under the cursor and put the cursor back. Only rows below the cursor are
+ * touched, so it is safe however tall the question above is: nothing already on screen is printed again.
+ */
+export function rowBelowSequence(text: string, down: number, cursorCol: number): string {
+  return `${down > 0 ? `\x1b[${down}B` : ""}\n\r\x1b[2K${text}\x1b[${down + 1}A\x1b[${cursorCol + 1}G`;
+}
+
+export function setCountdown(text: string | undefined): void {
+  if (text === countdownRow) return;
+  countdownRow = text;
+  if (!rl || !process.stdout.isTTY || paste.pasting) return;
+  const pos = (rl as any).getCursorPos?.() as { rows: number; cols: number } | undefined;
+  if (!pos) return;
+  const shown = countdownRow ?? modelStrip;
+  process.stdout.write(rowBelowSequence(shown ? renderStatusLine(shown) : "", Math.max(0, lastPromptRows - 1 - pos.rows), pos.cols));
+}
+
+/** What has been typed on the pinned line so far. */
+export function typedSoFar(): string {
+  return (rl as any)?.line ?? "";
+}
+
 /** The models-in-use row, pinned under the status line. */
 export function setModelStrip(text: string | undefined): void {
   if (text === modelStrip) return;
@@ -366,12 +392,13 @@ function redrawInputArea(): void {
  * "everything below the cursor".
  */
 function drawModelStripBelow(): void {
-  if (!rl || !modelStrip) return;
+  const shown = countdownRow ?? modelStrip;
+  if (!rl || !shown) return;
   const pos = (rl as any).getCursorPos?.() as { rows: number; cols: number } | undefined;
   if (!pos) return;
   const down = Math.max(0, lastPromptRows - 1 - pos.rows);
   if (down > 0) readline.moveCursor(process.stdout, 0, down);
-  process.stdout.write("\n" + renderStatusLine(modelStrip));
+  process.stdout.write("\n" + renderStatusLine(shown));
   readline.moveCursor(process.stdout, 0, -(down + 1));
   readline.cursorTo(process.stdout, pos.cols);
 }
