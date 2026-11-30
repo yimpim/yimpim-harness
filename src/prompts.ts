@@ -160,6 +160,9 @@ limit, not a target to approach:
    PREFER get_symbol_definition OVER read_file whenever you already know the exact symbol name you need to
    confirm — it returns just that declaration instead of the whole file, for the same one-file budget cost.
    Reach for read_file only when you need more than one symbol's shape, or don't yet know the exact name.
+3b. READ IN AS FEW TURNS AS YOU CAN: every turn re-sends everything you have already read. Ask for all the
+   files and ranges you can already name in ONE turn, as several calls together. A small file comes back
+   whole and a short range of a long one comes back wider, so never read a file in neighbouring slices.
 4. PLAN ON EVIDENCE, NOT ASSUMPTION: never invent a file path, symbol, or signature. If something you need
    could not be confirmed inside your inspection budget, record it in "assumptions" rather than guessing an
    API that does not exist.
@@ -375,6 +378,7 @@ STRICT ARCHITECTURAL & ATOMIC RULES:
           user reviews them after the plan is made (nobody waits on them), so write each one as one
           short, specific, checkable statement of what you will do, and choose the safest, smallest option.
           A "clarifyingQuestions" entry's FIRST option is your recommendation: it is taken when nobody answers.
+          Write the plan on that first option, so that taking it changes nothing.
         "high" — a wrong guess plausibly builds something the user did not want at all: which of several
           materially different places a new UI element belongs, a destructive-vs-additive interpretation,
           which of two unrelated existing systems a vague noun refers to, a brand-new feature area with no

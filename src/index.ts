@@ -7106,7 +7106,10 @@ ${discoveryOutput ?? ""}`,
       // cannot know it. Settle those from the files first (an answer counts only
       // if it quotes a line that is really there), and ask only what is left,
       // which is about what they want.
+      const planFollows = new Set<number>();
       const verified = await verifyQuestionsFromCode({
+        planFollows,
+        defaults: askListAll.map((q) => (q.question.startsWith("The plan assumes:") ? undefined : q.options[0])),
         questions: askListAll.map((q) => q.question),
         planFiles: activePlan.phases.flatMap((ph: any) => (Array.isArray(ph.files) ? ph.files : [])),
         discoveryFiles: mergeUnique(extractDiscoveryTargetFiles(discoveryOutput), userFiles),
@@ -7157,6 +7160,8 @@ ${discoveryOutput ?? ""}`,
           }
           // Reaching here means the code check found nothing in the files that settles it.
           const d = { ...decideWithoutAsking(cq, essential), grounded: false };
+          // The plan was written on this default: taking it changes nothing.
+          if (planFollows.has(askListAll.indexOf(cq))) d.needsReplan = false;
           autoDecisions.push(d);
           if (d.needsReplan) answers.push(`${cq.question}
 The user wants you to decide, not ask: ${d.choice}`);
@@ -7202,7 +7207,7 @@ The user wants you to decide, not ask: ${d.choice}`);
         else if (answer) answers.push(`${cq.question}\n${answer}`);
       }
       if (answers.length === 0) {
-        if (verified.length > 0) console.log(`[PLANNER] The answers agree with the plan, so it is not planned again.`);
+        if (verified.length > 0 || planFollows.size > 0) console.log(`[PLANNER] The answers agree with the plan, so it is not planned again.`);
         break;
       }
 

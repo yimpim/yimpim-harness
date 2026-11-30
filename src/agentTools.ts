@@ -702,6 +702,10 @@ export const DISCOVERY_TOOLS_SCHEMA = TOOLS_SCHEMA.filter((t) => DISCOVERY_NAMES
  * discovery sweep.
  */
 export const PLANNER_MAX_INSPECTED_FILES = 5;
+/** A file this long or shorter is returned whole to the Planner, whatever range it asked for. */
+export const PLANNER_WHOLE_FILE_LINES = 400;
+/** The fewest lines a ranged Planner read of a longer file returns. */
+export const PLANNER_MIN_RANGE_LINES = 300;
 
 /** Hard ceiling however many targets Discovery lists (matches Discovery's own file budget). */
 export const PLANNER_MAX_INSPECTED_FILES_CEILING = 30;
@@ -1454,6 +1458,29 @@ export class AgentTools {
 
     this.plannerInspectedFiles.add(key);
     return key;
+  }
+
+  /**
+   * What the Planner's read_file call returns. Every turn re-sends all that was read, so paging a file in small slices costs far
+   * more than reading it once: a small file comes back whole, and a short range of a large one comes back wider. What was ASKED
+   * for is still what is recorded as inspected.
+   */
+  public async readForPlanner(filePath: string, startLine?: number, endLine?: number): Promise<string> {
+    const asked = await this.readFileBounded(filePath, startLine, endLine);
+    if (startLine === undefined && endLine === undefined) return asked;
+    const key = this.normalizeKey(filePath);
+    let text = "";
+    try {
+      text = fsSync.readFileSync(this.resolveSafeReadPath(key), "utf-8");
+    } catch {
+      return asked;
+    }
+    const total = text.split("\n").length;
+    // Whole only while it fits the read cap: a cut-off "whole file" could lose the very lines asked for.
+    if (total <= PLANNER_WHOLE_FILE_LINES && text.length <= (this.config.limits?.maxFileBytes ?? 0)) return this.readFile(key);
+    const start = startLine ?? 1;
+    const end = Math.min(total, Math.max(endLine ?? total, start + PLANNER_MIN_RANGE_LINES - 1));
+    return end > (endLine ?? total) ? this.readFile(key, start, end) : asked;
   }
 
   /**

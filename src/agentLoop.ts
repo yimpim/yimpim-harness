@@ -913,7 +913,7 @@ async function runToolAgentConversation(options: AgentRunOptions): Promise<strin
           const endLine = typeof args.endLine === "number" ? args.endLine : undefined;
           const rangeNote = startLine !== undefined || endLine !== undefined ? ` (lines ${startLine ?? 1}-${endLine ?? "end"})` : "";
           console.log(`[${displayName}] 🔎 Reading discovery target: ${relPath || "(no path)"}${rangeNote}...`);
-          toolOutput = await agentTools.readFileBounded(relPath, startLine, endLine);
+          toolOutput = await agentTools.readForPlanner(relPath, startLine, endLine);
         } else if (isPlanner && name === "get_symbol_definition") {
           const relPath = typeof args.path === "string" ? args.path : "";
           const symbol = typeof args.symbol === "string" ? args.symbol : "";
