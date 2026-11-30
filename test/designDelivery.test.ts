@@ -95,6 +95,9 @@ describe("staging a picture for the phone", () => {
   });
   test("the design job sends the staged copy to the phone", () => {
     const idx = fs.readFileSync(new URL("../src/index.ts", import.meta.url), "utf-8");
-    assert.match(idx, /remote\.pushScreenshot\(`design_[^`]*`, label, stageDesignImage\(repoRoot, file\)\)/);
+    assert.match(idx, /remote\.pushScreenshot\(`design_[^`]*`, label, stagePicture\(file\)\)/);
+    // The helper stages the copy and remembers it, so the design work's report can list it.
+    assert.match(idx, /const staged = stageDesignImage\(repoRoot, file\);\s+designPictures\.push\(staged\);/);
+    assert.match(idx, /reportDesign\(result\.ok, result\.text, filesIn\(result\.dir\), "Design result"\);/);
   });
 });

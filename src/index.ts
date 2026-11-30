@@ -5617,6 +5617,18 @@ async function main(): Promise<void> {
       }
     });
   };
+  // Pictures put in front of the person during design work, so the work's report can list them: a client then knows whose they are.
+  const designPictures: string[] = [];
+  const stagePicture = (file: string): string => {
+    const staged = stageDesignImage(repoRoot, file);
+    designPictures.push(staged);
+    return staged;
+  };
+  // Pictures are listed even when the work stopped half way; the newest are kept if there are many.
+  const reportDesign = (ok: boolean, summary: string, files: string[], reason: string): void => {
+    const pictures = designPictures.splice(0).slice(-12);
+    if (ok || pictures.length > 0) reportWork(repoRoot, "DESIGNER", summary, [...pictures, ...(ok ? files : [])], reason);
+  };
   // A new logo in stages (logoStages.ts), when an image model is configured. null: not for this route.
   const runStagedLogoJob = async (request: string, docs: string): Promise<{ ok: boolean; text: string; dir?: string } | null> => {
     const imageModel = config.designer.imageModel!;
@@ -5661,7 +5673,7 @@ async function main(): Promise<void> {
             console.log(`   🖼️  ${label}: ${file}`);
             if (!remote?.connected) return;
             const id = `design_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-            const staged = stageDesignImage(repoRoot, file);
+            const staged = stagePicture(file);
             if (remote.pushScreenshot(id, path.basename(staged), staged)) pictures.set(file, { id, label, path: path.relative(repoRoot, staged).replace(/\\/g, "/") });
           },
           spent: () => events.usageDelta(currentTaskUsageStart).totals.cost,
@@ -5711,19 +5723,20 @@ async function main(): Promise<void> {
           show: (label, file) => {
             console.log(`   🖼️  ${label}: ${file}`);
             // A copy goes into .agent/screenshots/ first: that is the folder the phone can re-request pictures from.
-            if (remote?.connected) remote.pushScreenshot(`design_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, label, stageDesignImage(repoRoot, file));
+            if (remote?.connected) remote.pushScreenshot(`design_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, label, stagePicture(file));
           },
           limits: config.designer,
           docs: docs || undefined,
         },
         request
       );
-      if (result.ok) reportWork(repoRoot, "DESIGNER", result.text, filesIn(result.dir), "Design result");
+      reportDesign(result.ok, result.text, filesIn(result.dir), "Design result");
       console.log(`
 ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
       return result.ok;
     } catch (err: any) {
       console.error(`[DESIGN] That did not complete: ${err.message}`);
+      reportDesign(false, `Stopped before finishing: ${err.message}`, [], "Design result");
       return false;
     } finally {
       await renderer?.close();
@@ -6809,7 +6822,7 @@ You have a small budget: after about ${DISCOVERY_FILE_BUDGET} files read or ${DI
                 : undefined,
             show: (label, file) => {
               console.log(`   🖼️  ${label}: ${file}`);
-              if (remote?.connected) remote.pushScreenshot(`design_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, label, stageDesignImage(repoRoot, file));
+              if (remote?.connected) remote.pushScreenshot(`design_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, label, stagePicture(file));
             },
             visionModels: config.models.designerVision ?? config.models.verifierVision ?? config.models.editorVision ?? config.models.verifier,
             autonomous: config.planning.questions === "autonomous",
@@ -6817,7 +6830,7 @@ You have a small budget: after about ${DISCOVERY_FILE_BUDGET} files read or ${DI
             openRenderer,
           },
         });
-        if (made?.created) reportWork(repoRoot, "DESIGNER", made.summary, made.files, "Design system");
+        reportDesign(Boolean(made?.created), made?.summary ?? "Design pictures", made?.files ?? [], "Design system");
         if (made) console.log("🎨 [DESIGN] " + made.summary);
         // Inside a roadmap, what the design system leaves to do (icons, empty states, the app icon and logo) becomes units in the "Design" area.
         if (made?.created) {
