@@ -182,6 +182,14 @@ export interface PendingQuestion {
   context?: string;
   /** Applied if nobody answers. */
   fallback: string;
+  /** "wait": never answered for the person. "default": the fallback is taken after the deadline, with no model deciding. Unset: the usual rules. */
+  onNoAnswer?: "wait" | "default";
+  /** Asked exactly as written: no plain-words rewrite. */
+  asWritten?: boolean;
+  /** A picture the question is about: sent beforehand as screenshot chunks under `id`, and fetchable again by `path`. */
+  picture?: { id: string; label: string; path: string };
+  /** The picture holds items numbered 1 to this, which a client may offer as buttons ("7", or "more like 3 4 8"). */
+  pickNumbers?: number;
   askedAt: string;
   /**
    * True only for the loop's own idle "what should I do" prompt — never for a
@@ -526,7 +534,7 @@ export type RemoteEvent =
    * `question` is never empty; `options` are the suggested answers (empty when free text is the only way to answer).
    * `phaseId`/`worker`/`workerId` say who asked, when a phase or worker was running.
    */
-  | { kind: "question.ask"; questionId: string; question: string; options: string[]; questionKind: "blocking" | "deferred" | "approval"; allowCustom?: boolean; taskId?: string; phaseId?: string; worker?: string; workerId?: string; askedAt: string }
+  | { kind: "question.ask"; questionId: string; question: string; options: string[]; questionKind: "blocking" | "deferred" | "approval"; allowCustom?: boolean; picture?: { id: string; label: string; path: string }; pickNumbers?: number; taskId?: string; phaseId?: string; worker?: string; workerId?: string; askedAt: string }
   /**
    * A question was answered: sent the moment it is answered, with the answer that was taken, so a client fills the A of the pair.
    * `by` is where it came from: "terminal", "phone", "timeout" (nobody answered, the default was taken) or "model" (nobody answered,

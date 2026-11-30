@@ -51,7 +51,7 @@ describe("the Designer is connected", () => {
 describe("the Designer's config", () => {
   test("defaults are bounded and the model lists are optional", () => {
     const c = ConfigSchema.parse({});
-    assert.deepEqual(c.designer, { candidates: 6, rounds: 2, maxCalls: 60, outputDir: "brand", typography: true, competitors: true, guidelines: true });
+    assert.deepEqual(c.designer, { candidates: 6, rounds: 2, maxCalls: 60, outputDir: "brand", typography: true, competitors: true, guidelines: true, logoSpendLimit: 2 });
     assert.equal(c.models.designer, undefined);
     assert.equal(c.models.designerVision, undefined);
   });

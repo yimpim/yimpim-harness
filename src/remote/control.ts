@@ -295,7 +295,7 @@ export function setTimeoutResolver(fn: TimeoutResolver | null): void {
 }
 
 function modelMayDecide(q: PendingQuestion): boolean {
-  if (q.kind === "approval" || q.kind === "deferred" || q.idle) return false;
+  if (q.kind === "approval" || q.kind === "deferred" || q.idle || q.onNoAnswer) return false;
   return Boolean(q.choices?.length) || (q.fallback ?? "").trim() !== "";
 }
 
@@ -361,7 +361,7 @@ export async function askAnywhere(
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   // Someone has to be there to read it: a terminal, or a phone that is connected.
   const back = new Map<string, string>();
-  if (explainQuestion && (interactive || runControl.hasListeners())) {
+  if (explainQuestion && !question.asWritten && (interactive || runControl.hasListeners())) {
     try {
       const found = await explainQuestion(question);
       if (found) {
@@ -385,7 +385,7 @@ export async function askAnywhere(
       // asked as written
     }
   }
-  const deadlineMs = opts.deadlineMs ?? answerDeadlineMs;
+  const deadlineMs = question.onNoAnswer === "wait" ? 0 : opts.deadlineMs ?? answerDeadlineMs;
   const raw = await askRaw(question, promptText, interactive, question.idle ? 0 : deadlineMs);
   if (raw.by === "timeout") {
     const t = timeoutAnswer(question);

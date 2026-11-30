@@ -514,6 +514,53 @@ export class OpenRouterClient {
     return { message, usage, finish: { reason: finishReason, native: nativeFinish } };
   }
 
+  /** One picture from the images endpoint, from a prompt and optionally pictures to work from. Not retried: a finished generation is billed. */
+  async generateImage(o: { model: string; prompt: string; references?: string[]; agent: string }): Promise<{ bytes: Buffer; mediaType: string }> {
+    if (runControl.isAborted) throw new AbortedError(runControl.reason);
+    const started = Date.now();
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    const timer = setTimeout(stop, 600_000);
+    runControl.signal.addEventListener("abort", stop, { once: true });
+    const failed = (error: string): never => {
+      events.emit({ type: "model.call", agent: o.agent, model: o.model, ok: false, elapsedMs: Date.now() - started, error });
+      throw new Error(error);
+    };
+    try {
+      const response = await fetch("https://openrouter.ai/api/v1/images", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...OPENROUTER_APP_HEADERS },
+        body: JSON.stringify({
+          model: o.model,
+          prompt: o.prompt,
+          aspect_ratio: "1:1",
+          quality: "high",
+          ...(o.references?.length ? { input_references: o.references.map((url) => ({ type: "image_url", image_url: { url } })) } : {}),
+        }),
+        signal: controller.signal,
+      });
+      const body: any = await response.json().catch(() => ({}));
+      if (!response.ok || body.error) failed(`The image model ${o.model} answered ${response.status}: ${String(body.error?.message ?? "no reason given").slice(0, 300)}`);
+      const item = body.data?.[0];
+      const usage: TokenUsage = {
+        prompt: Number(body.usage?.prompt_tokens ?? 0),
+        completion: Number(body.usage?.completion_tokens ?? 0),
+        total: Number(body.usage?.total_tokens ?? 0),
+        ...(typeof body.usage?.cost === "number" ? { cost: body.usage.cost } : {}),
+      };
+      events.recordUsage(o.agent, o.model, usage);
+      events.emit({ type: "model.call", agent: o.agent, model: o.model, ok: true, elapsedMs: Date.now() - started, usage });
+      if (!item?.b64_json) failed(`The image model ${o.model} returned no picture.`);
+      return { bytes: Buffer.from(item.b64_json, "base64"), mediaType: String(item.media_type ?? "image/png") };
+    } catch (err: any) {
+      if (runControl.isAborted) throw new AbortedError(runControl.reason);
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      runControl.signal.removeEventListener("abort", stop);
+    }
+  }
+
   async complete(
     models: string | string[],
     messages: ChatMessage[],

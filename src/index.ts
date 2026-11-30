@@ -47,7 +47,9 @@ import { renderTestabilityRequest, triageUnreachableStates } from "./testability
 import { attributeTestFailure, renderTestDebtSection } from "./failureAttribution.js";
 import { answerFromProject, verifyQuestionsFromCode } from "./questionVerify.js";
 import { mergeUnique, renderUserDocuments, resolveReferenceDir, userNamedFiles } from "./userFiles.js";
-import { runDesign } from "./designer.js";
+import { projectFacts, runDesign } from "./designer.js";
+import { runLogoStages, type LogoQuestion } from "./logoStages.js";
+import { openLogoMeasure } from "./logoMeasure.js";
 import { openRenderer } from "./svgRender.js";
 import { ensureDesignSystem } from "./uiDesign.js";
 import { stageDesignImage } from "./designDelivery.js";
@@ -2110,6 +2112,8 @@ async function connectRemote(
           options: phoneQuestionView(q).choices ?? [],
           questionKind: q.kind,
           ...(phoneQuestionView(q).allowCustom ? { allowCustom: true } : {}),
+          ...(q.picture ? { picture: q.picture } : {}),
+          ...(q.pickNumbers ? { pickNumbers: q.pickNumbers } : {}),
           ...who,
           askedAt: q.askedAt,
         });
@@ -5596,6 +5600,65 @@ async function main(): Promise<void> {
       }
     });
   };
+  // A new logo in stages (logoStages.ts), when an image model is configured. null: not for this route.
+  const runStagedLogoJob = async (request: string, docs: string): Promise<{ ok: boolean; text: string; dir?: string } | null> => {
+    const imageModel = config.designer.imageModel!;
+    const textModels = config.models.designer ?? config.models.planner;
+    const visionModels = config.models.designerVision ?? config.models.verifierVision ?? config.models.editorVision ?? config.models.verifier;
+    const pictures = new Map<string, { id: string; label: string; path: string }>();
+    const measure = await openLogoMeasure();
+    const ask = async (q: LogoQuestion): Promise<string> => {
+      const picture = q.picture ? pictures.get(q.picture.file) : undefined;
+      const question: PendingQuestion = {
+        id: `design_${Date.now()}`,
+        kind: "blocking",
+        prompt: q.prompt,
+        ...(q.choices.length ? { choices: q.choices, allowCustom: true } : {}),
+        fallback: q.fallback,
+        onNoAnswer: q.onNoAnswer,
+        asWritten: true,
+        ...(picture ? { picture } : {}),
+        ...(q.pickNumbers ? { pickNumbers: q.pickNumbers } : {}),
+        askedAt: new Date().toISOString(),
+      };
+      return askAnywhere(question, [`\n${q.prompt}`, ...(q.picture ? [`  Picture: ${q.picture.file}`] : []), `  ${q.hint}`, "  > "].join("\n"));
+    };
+    try {
+      return await runLogoStages(
+        {
+          repoRoot,
+          outputDir: config.designer.outputDir,
+          textModels,
+          svgModels: config.designer.svgModels ?? visionModels,
+          visionModels,
+          call: (ms, messages, label, json) =>
+            runLabeledCompletion({ client, models: ms, messages: messages as any, agentName: "DESIGNER", jsonMode: json, reason: `Design: ${label}` }),
+          image: (prompt, references, label) => {
+            console.log(`🎨 [LOGO] Drawing (${label}) with ${imageModel}…`);
+            return client.generateImage({ model: imageModel, prompt, references, agent: "DESIGNER" });
+          },
+          measure,
+          ask: isInteractive() || remote?.connected ? ask : undefined,
+          stopped: () => runControl.isAborted,
+          show: (label, file) => {
+            console.log(`   🖼️  ${label}: ${file}`);
+            if (!remote?.connected) return;
+            const id = `design_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+            const staged = stageDesignImage(repoRoot, file);
+            if (remote.pushScreenshot(id, path.basename(staged), staged)) pictures.set(file, { id, label, path: path.relative(repoRoot, staged).replace(/\\/g, "/") });
+          },
+          spent: () => events.usageDelta(currentTaskUsageStart).totals.cost,
+          spendLimit: config.designer.logoSpendLimit,
+          log: (line) => console.log(line),
+          docs: docs || undefined,
+        },
+        request,
+        projectFacts(repoRoot)
+      );
+    } finally {
+      await measure?.close();
+    }
+  };
   const runDesignJobNow = (request: string): Promise<void> => asOwnTask(("/design " + request).trim(), async () => {
     const models = config.models.designer ?? config.models.planner;
     const visionModels = config.models.designerVision ?? config.models.verifierVision ?? config.models.editorVision ?? config.models.verifier;
@@ -5603,7 +5666,8 @@ async function main(): Promise<void> {
     const renderer = await openRenderer();
     try {
       const docs = renderUserDocuments(mergeUnique(userNamedFiles(request, repoRoot), turnDocuments), repoRoot);
-      const result = await runDesign(
+      const staged = config.designer.imageModel ? await runStagedLogoJob(request, docs) : null;
+      const result = staged ?? await runDesign(
         {
           repoRoot,
           models,

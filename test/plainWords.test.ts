@@ -72,7 +72,7 @@ describe("where it is added", () => {
     const idx = fs.readFileSync(new URL("../src/index.ts", import.meta.url), "utf-8");
     assert.match(idx, /setQuestionExplainer\(\(q\) =>\s*plainWordsFor\(q, \(messages\) =>/);
     const ctl = fs.readFileSync(new URL("../src/remote/control.ts", import.meta.url), "utf-8");
-    assert.match(ctl, /if \(explainQuestion && \(interactive \|\| runControl\.hasListeners\(\)\)\)/);
+    assert.match(ctl, /if \(explainQuestion && !question\.asWritten && \(interactive \|\| runControl\.hasListeners\(\)\)\)/);
   });
 });
 

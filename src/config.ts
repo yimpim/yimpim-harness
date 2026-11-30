@@ -82,6 +82,13 @@ export const ConfigSchema = z.object({
       competitors: z.boolean().default(true),
       // Write the brand guidelines document (PDF) with the kit.
       guidelines: z.boolean().default(true),
+      // An image model (an OpenRouter id that outputs pictures). Set: a new logo is made in stages, from a board of ideas
+      // drawn by it to an SVG. Unset: the designer's models draw the marks themselves.
+      imageModel: z.string().min(1).optional(),
+      // The vision models that rebuild the chosen picture as SVG; unset uses the designer's judges.
+      svgModels: z.array(z.string()).min(1).optional(),
+      // Dollars one staged logo may spend before it stops.
+      logoSpendLimit: z.number().positive().default(2),
     })
     .prefault({}),
   existence: z
