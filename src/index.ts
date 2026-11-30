@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { asksForNewLook, isOwnDocument } from "./requestScope.js";
 import { planSummary } from "./questionVerify.js";
 import { describeStyleMerge } from "./styleMerge.js";
 import { plainRead } from "./readOnlyCommand.js";
@@ -696,6 +697,11 @@ async function checkWhatExists(text: string, client: OpenRouterClient, config: A
   existenceChecked = { text, remaining: null };
   try {
     const docs = renderUserDocuments(mergeUnique(userNamedFiles(text, repoRoot), turnDocuments), repoRoot);
+    // A new look is not in the code to be found. With a document to build from, it is still checked.
+    if (!reportOnly && !docs && asksForNewLook(text)) {
+      console.log("[EXISTS] A new look is asked for: there is nothing to find in the code, so it is not checked.");
+      return "task";
+    }
     let shortlist: string[] = [];
     try {
       shortlist = shortlistFromMap(text, loadRepoMap(repoRoot), 8, repoRoot).map((s) => s.path);
@@ -844,7 +850,8 @@ async function answerIfQuestion(
       intentFollowsAudit = parsed.followsLastAudit && lastAudit !== null;
       // The model picked these from what it was shown; only what is really on
       // disk is kept, so a made-up path is dropped and never used.
-      turnDocuments = existingFilesOnly(repoRoot, parsed?.documents, 4);
+      // Never this program's own documents: guessed as "the design", they were checked and built as if the person had written them. A named file is still read.
+      turnDocuments = existingFilesOnly(repoRoot, parsed?.documents, 4).filter((d) => !isOwnDocument(d));
       roadmapIntent = intent === "roadmap" ? { action: parsed?.roadmapAction, request: parsed?.roadmapRequest } : null;
       programReferenceHint =
         intent === "program"
