@@ -662,6 +662,14 @@ export async function ensureDesignSystem(ctx: EnsureContext): Promise<EnsureResu
   const platform: "web" | "native" | "both" = decision.platform === "unknown" ? (playbook.kind === "native" ? "native" : "web") : decision.platform;
   const product = findProduct(decision.product);
   const brand = findBrandKit(ctx.repoRoot);
+  // The person's references, read: the direction is built from them, and MASTER.md says what each contributed.
+  let inspiration = "";
+  let referencesMd = "";
+  if (look.reads.length > 0) {
+    const { inspirationForDirection, referencesSection } = await import("./uiDirections.js");
+    inspiration = inspirationForDirection(look.reads);
+    referencesMd = referencesSection(look.reads);
+  }
   let direction: Direction | null = null;
   // Asked to choose: three clearly different directions, each drawn in its own tokens, and the person picks one.
   let chosenNote = "";
@@ -683,7 +691,7 @@ export async function ensureDesignSystem(ctx: EnsureContext): Promise<EnsureResu
         ctx.models,
         [
           { role: "system", content: directionSystem(playbook, stack, platform, product, brand) },
-          { role: "user", content: `The request:\n${request.slice(0, 3200)}\n\nThe folder name is "${path.basename(ctx.repoRoot)}". Choose the design direction.` },
+          { role: "user", content: `The request:\n${request.slice(0, 3200)}${inspiration ? `\n\n${inspiration.slice(0, 6000)}` : ""}\n\nThe folder name is "${path.basename(ctx.repoRoot)}". Choose the design direction.` },
         ],
         "design direction",
         true
@@ -732,7 +740,7 @@ export async function ensureDesignSystem(ctx: EnsureContext): Promise<EnsureResu
     files.push(rel(name));
   };
   const refs = [...referenceDocs(system, stack), ...(await iconDocs(system, stack, ctx.fetchIcon ?? readIcon))];
-  put("MASTER.md", masterDoc(system, stack, ctx.request, refs, brand) + (chosenNote ? `\n## How this direction was chosen\n${chosenNote}\n` : ""));
+  put("MASTER.md", masterDoc(system, stack, ctx.request, refs, brand) + (chosenNote ? `\n## How this direction was chosen\n${chosenNote}\n` : "") + (referencesMd ? `\n${referencesMd}` : ""));
   // The machine-readable identity: the logo designer reads this so a logo made later matches the UI.
   writeUiTheme(outDir, {
     name: direction.name,
