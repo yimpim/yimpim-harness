@@ -21,6 +21,7 @@ import { lazyIgnore, NATIVE_TREES } from "./projectPaths.js";
 import { loadQaSetup, qaEnvFor, isSafeLaunchPath } from "./qaSetup.js";
 import { loadAttachment } from "./attachments.js";
 import { detectProject } from "./projectProfile.js";
+import { probeExposedFiles } from "./envExposure.js";
 import { startServer, stopServer } from "./visualProbes.js";
 
 export const MAX_SCREENS = 6;
@@ -391,6 +392,8 @@ export interface CaptureReport {
    * scaffolding (fixture buttons, simulated connections) and not the product.
    */
   setupNotes?: string;
+  /** Secrets or repository files the running app serves to anyone who asks (/.env, /.git). */
+  exposed?: string[];
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "home";
@@ -521,6 +524,7 @@ export function describeCapture(r: CaptureReport): string[] {
   );
   for (const s of r.skipped) lines.push(`   skipped ${s.name} (${s.route}): ${s.reason}`);
   if (r.nameOnly.length > 0) lines.push(`   known only by name, with no URL to open: ${r.nameOnly.join(", ")}. Send screenshots of the ones that matter.`);
+  for (const e of r.exposed ?? []) lines.push(`[SECURITY] ${e}`);
   return lines;
 }
 
@@ -561,6 +565,8 @@ export async function captureAppScreens(o: {
     if ("unavailable" in started) report.unavailable = started.unavailable;
     else {
       report.baseUrl = started.baseUrl;
+      const exposed = await probeExposedFiles(started.baseUrl);
+      if (exposed.length > 0) report.exposed = exposed.map((e) => `${e.file}: ${e.message}`);
       try {
         const got = await captureScreens({ repoRoot: o.repoRoot, baseUrl: started.baseUrl, screens: [...chosen, ...spares], cap, viewports: started.viewports, outDir, open: o.open });
         report.screens.push(...got.screens);

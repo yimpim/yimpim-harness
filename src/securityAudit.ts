@@ -20,6 +20,7 @@ import readline from "node:readline";
 import { promisify } from "node:util";
 import { THREAT_SYSTEM, parseThreatModel, type TaskSecurity } from "./securityPlan.js";
 import { detectSecurityStack, packById, type SecurityStack } from "./securityStack.js";
+import { shippedSecretFiles } from "./envExposure.js";
 import { auditText, isSkippedPath, lineHits, type AuditHit } from "./securityLint.js";
 import { blastRadius, classifyFile, renderFinding, securityReview, type Finding, type Risk } from "./securityReview.js";
 import type { ChangeSet } from "./staticQa.js";
@@ -494,6 +495,9 @@ export async function runSecurityAudit(deps: AuditDeps): Promise<AuditResult> {
     const tracked = new Set(history.trackedSensitive);
     hits = hits.filter((h) => !(/(^|\/)\.env(\.[a-z0-9_-]+)?$/i.test(h.file) && !tracked.has(h.file)));
   }
+  // A real .env or .git in a folder that is served or released, or a Dockerfile that bakes .env into the image.
+  for (const s of shippedSecretFiles(root)) hits.push({ file: s.file, line: 1, id: s.id, severity: s.severity, message: s.message, sample: "" });
+  hits.sort((a, b) => sevOrder(a) - sevOrder(b));
   log(`[PENTEST] Git history: ${history.hits.length} secret(s) over ${history.commitsScanned} commit(s); ${history.trackedSensitive.length} sensitive file(s) tracked.`);
 
   let depResult = { vulns: [] as Vuln[], checked: 0, note: "The vulnerability lookup is turned off (security.dependencyLookup)." };
