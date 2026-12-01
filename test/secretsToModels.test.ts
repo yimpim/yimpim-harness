@@ -20,15 +20,15 @@ test("command output loses every held secret, known key format and secret-named 
   const out = redactForModel(
     [
       "using or-held-value-12345 and ghx-held-value-98765",
-      "sk-or-v1-abcdefghijklmnop1234567890",
+      "sk-or-" + "v1-" + "abcdefghijklmnop1234567890",
       "DB_PASSWORD=hunter2hunter2",
       'export API_TOKEN="abcdefgh12345678"',
-      "-----BEGIN PRIVATE KEY-----\nMIIEvQ\n-----END PRIVATE KEY-----",
+      "-----BEGIN " + "PRIVATE KEY-----\nMIIEvQ\n-----END " + "PRIVATE KEY-----",
       "build ok: 12 files",
     ].join("\n"),
     ENV
   );
-  for (const leaked of ["or-held-value-12345", "ghx-held-value-98765", "sk-or-v1-abcdefghijklmnop", "hunter2hunter2", "abcdefgh12345678", "MIIEvQ"]) {
+  for (const leaked of ["or-held-value-12345", "ghx-held-value-98765", "abcdefghijklmnop1234567890", "hunter2hunter2", "abcdefgh12345678", "MIIEvQ"]) {
     assert.ok(!out.includes(leaked), `${leaked} is still there`);
   }
   assert.ok(out.includes("build ok: 12 files"), "ordinary output is untouched");
