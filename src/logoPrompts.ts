@@ -26,21 +26,31 @@ Design requirements:
 
 Technical requirements: suitable for recreation as a clean SVG. Solid, intentional colours. No unnecessary gradients, shadows, textures or 3D effects. Clean vector shapes and controlled curves, without excessive detail. Works at small sizes and in one colour.`;
 
-export function boardPrompt(f: LogoFields, direction: string): string {
+/** `numbered`: the model writes the numbers itself, only when they cannot be added here. */
+export function boardPrompt(f: LogoFields, direction: string, numbered: boolean): string {
   return (
     `${EXPLORE}\n\nExplore 20 genuinely different logo concepts, each a different visual idea rather than variations of one symbol or font. Include symbol-based identities, ` +
     "custom lettermarks, typography-led identities, illustrative concepts, and emblems or integrated symbol and wordmark designs. Show the company name where appropriate.\n\n" +
     `${fieldLines(f)}\n${direction ? `\n${direction}\n` : ""}\n` +
-    "Produce ONLY the exploration board: one square image, 20 concepts in a grid of 5 columns and 4 rows on a white background, each in its own cell, clearly numbered 1 to 20, left to right, top to bottom."
+    "Produce ONLY the exploration board: one square image, 20 concepts in a grid of 5 columns and 4 rows on a white background, each in its own cell" +
+    (numbered
+      ? ", clearly numbered 1 to 20, left to right, top to bottom. Nothing outside the 20 cells."
+      : ", with wide blank space between cells. Draw NO numbers, captions, borders or dividing lines, and nothing outside the 20 cells.")
   );
 }
 
-export function enlargePrompt(f: LogoFields, concept: number, changes: string[]): string {
+/** `closeUp`: the first picture is the chosen idea cut out of the board. `previous`: the last picture is an earlier enlargement worth keeping. */
+export function enlargePrompt(f: LogoFields, concept: number, changes: string[], o: { closeUp: boolean; previous: boolean }): string {
+  const source = o.closeUp
+    ? "The first attached picture is a small, soft close-up of one chosen logo idea. Redraw it"
+    : `The first attached picture is a board of numbered logo concepts. Redraw concept number ${concept}, and only that one,`;
   return (
-    `The first attached picture is a board of numbered logo concepts. Redraw concept number ${concept}, and only that one, as one large, crisp logo centred on a plain white square. ` +
-    "This is a faithful enlargement, not a redesign: keep its shapes, proportions, lettering, spelling, colours and layout. Clean flat colour, sharp edges, no number, no other concepts, no mock-up." +
+    `${source} as one large, crisp logo centred on a plain white square. ` +
+    "This is a faithful enlargement, not a redesign: keep its shapes, strokes, outlines, gaps, overlaps, proportions, lettering, spelling, colours and layout. Never simplify it into a plainer letter or shape. " +
+    "If it shows a symbol with no lettering, keep the symbol exactly and set the company name under it. Clean flat colour, sharp edges, no number, no other concepts, no mock-up." +
     `\n\n${fieldLines(f)}` +
-    (changes.length ? `\n\nThe last attached picture is your previous enlargement. Apply these changes the person asked for, and keep everything else:\n- ${changes.join("\n- ")}` : "")
+    (o.previous ? "\n\nThe last attached picture is your previous enlargement. Keep what the corrections below do not touch; where it differs from the first picture, follow the first picture." : "") +
+    (changes.length ? `\n\nApply these corrections:\n- ${changes.join("\n- ")}` : "")
   );
 }
 

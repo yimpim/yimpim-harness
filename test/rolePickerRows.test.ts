@@ -64,6 +64,14 @@ for (const columns of [80, 100]) {
   });
 }
 
+test("a set of more than two models is a list, one to a line, however wide the terminal is", () => {
+  for (const columns of [80, 105, 200]) {
+    const lines = roleRow("Designer", designer, "(unset)", { columns, labelWidth }).split(String.fromCharCode(10));
+    assert.equal(lines.length, designer.length, `${columns} columns`);
+    assert.deepEqual(lines.slice(1).map((l) => l.trim()), designer.slice(1).map((id) => `→  ${id}`));
+  }
+});
+
 describe("edges", () => {
   test("a short chain stays on one line", () => {
     assert.equal(roleRow("Planner", ["a/b", "c/d"], "(unset)", { columns: 80, labelWidth }), "Planner".padEnd(labelWidth) + "a/b  →  c/d");

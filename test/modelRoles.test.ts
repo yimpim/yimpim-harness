@@ -52,12 +52,14 @@ describe("what the desktop tells a phone about each role", () => {
   });
   test("model.config carries roleInfo on the wire, and an older phone ignoring it still has roles and scope", () => {
     const client = src("remote/client.ts");
-    assert.match(client, /pushModelConfig\(roles: \{ role: Persona; chain: string\[\] \}\[\], scope: "project" \| "global", roleInfo\?: RoleInfoWire\[\]\)/);
-    assert.match(client, /roleInfo \? \{ roles, scope, roleInfo \} : \{ roles, scope \}/);
+    assert.match(client, /pushModelConfig\(roles: \{ role: Persona; chain: string\[\] \}\[\], scope: "project" \| "global", roleInfo\?: RoleInfoWire\[\], modelFacts\?: /);
+    // Both extras are added only when there is something to add: roles and scope are always there.
+    assert.match(client, /\{ roles, scope, \.\.\.\(roleInfo \? \{ roleInfo \} : \{\}\), \.\.\.\(modelFacts \? \{ modelFacts \} : \{\}\) \}/);
     const proto = src("remote/protocol.ts");
     assert.match(proto, /kind: "model\.config"; roles: \{ role: Persona; chain: string\[\] \}\[\]; scope: "project" \| "global";[\s\S]*?roleInfo\?: RoleInfoWire\[\]/);
     const idx = src("index.ts");
-    assert.equal((idx.match(/pushModelConfig\(currentModelConfig\(config\), locateConfigFile\(repoRoot\) \? "project" : "global", roleInfoWire\(\)\)/g) ?? []).length, 2, "both the initial push and the one after set_model carry it");
+    assert.equal((idx.match(/void pushModels\(session, config, repoRoot\);/g) ?? []).length, 2, "both the initial push and the one after set_model carry it");
+    assert.match(idx, /pushModelConfig\(currentModelConfig\(config\), locateConfigFile\(repoRoot\) \? "project" : "global", roleInfoWire\(\), known\)/);
   });
 });
 

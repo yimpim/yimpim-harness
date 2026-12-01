@@ -8,7 +8,8 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { CatalogModel, PERSONAS, Persona, candidatesFor, fetchCatalog } from "./models.js";
+import { CatalogModel, PERSONAS, Persona, candidatesFor, fetchCatalog, fetchImageCatalog } from "./models.js";
+import { DEFAULT_TEAM } from "./team.js";
 import { describeBackend, loadStoredKey, storeApiKey, type SecretBackend } from "./secrets.js";
 import { hasGlobalConfig, readGlobalConfig, writeGlobalConfig } from "./globalConfig.js";
 import { which } from "./capabilities.js";
@@ -25,6 +26,7 @@ export function emptyChains(): ModelChains {
     discovery: [], planner: [], editor: [], repair: [], verifier: [],
     discoveryVision: [], editorVision: [], repairVision: [], verifierVision: [], existence: [], repairPlanner: [],
     designer: [], designerVision: [], security: [],
+    intake: [], advisor: [], setup: [], judges: [], logoImage: [], logoTrace: [],
   };
 }
 
@@ -38,6 +40,13 @@ export function chainsForOneModel(primary: CatalogModel, backup?: CatalogModel):
   const chain = backup ? [primary.id, backup.id] : [primary.id];
   for (const role of ["discovery", "planner", "editor", "verifier"] as const) out[role] = [...chain];
   if (primary.supportsVision) out.verifierVision = backup?.supportsVision ? [...chain] : [primary.id];
+  return out;
+}
+
+/** The default team, keeping only the models this key can reach. */
+export function teamChains(available: ReadonlySet<string>): ModelChains {
+  const out = emptyChains();
+  for (const [role, chain] of Object.entries(DEFAULT_TEAM) as [Persona, string[]][]) out[role] = chain.filter((id) => available.has(id));
   return out;
 }
 
@@ -199,13 +208,24 @@ async function runSetupSteps(force: boolean): Promise<number> {
       await p.select({
         message: `How do you want to choose models?  ${ESC_HINT}`,
         options: [
+          { value: "team", label: "Use the default team", hint: "a model for every role; change any of them later with /model" },
           { value: "one", label: "Use one model for every role", hint: "quickest; change any role later with /model" },
           { value: "each", label: "Choose a model for each role", hint: "Planner, Editor, Verifier, Repair and more" },
         ],
       })
     );
 
-    if (mode === "one") {
+    if (mode === "team") {
+      // Image models are listed apart; without that list the logo artist is simply left unset.
+      const drawing = await fetchImageCatalog(key).catch(() => []);
+      models = teamChains(new Set([...catalog, ...drawing].map((m) => m.id)));
+      const missing = Object.values(DEFAULT_TEAM).flat().filter((id) => ![...catalog, ...drawing].some((m) => m.id === id));
+      if (missing.length) p.log.warn(`Not available to your key, so left out: ${[...new Set(missing)].join(", ")}`);
+      for (const role of ["discovery", "planner", "editor", "verifier"] as const) {
+        if (models[role].length === 0) throw new Error(`No default model for ${role} is available. Run setup again and choose your own.`);
+      }
+      if (models.logoImage.length) p.log.info("The team includes a logo artist: a logo then costs roughly $0.40, with a $2 limit (designer.logoSpendLimit).");
+    } else if (mode === "one") {
       // Discovery and Editor drive the project through YIMPIM's tools, so the one model must be able to; candidatesFor says which.
       const editor = PERSONAS.find((r) => r.key === "editor")!;
       const options = candidatesFor(catalog, editor);
@@ -232,22 +252,24 @@ async function runSetupSteps(force: boolean): Promise<number> {
     }
 
     // ---- Specialist roles (optional) ---------------------------------------
-    const wantsSpecialists = answered(
-      await p.confirm({
-        message: "Set up the specialist models now? (Security for /pentest, Designer and Designer Judge (Vision) for /design)",
-        initialValue: false,
-      })
-    );
+    const wantsSpecialists =
+      mode !== "team" &&
+      answered(
+        await p.confirm({
+          message: "Set up the specialist models now? (Security for /pentest, Designer and Designer Judge (Vision) for /design)",
+          initialValue: false,
+        })
+      );
     if (wantsSpecialists) {
       for (const persona of PERSONAS) {
         if (!persona.advanced) continue;
-        const options = candidatesFor(catalog, persona);
+        const options = candidatesFor(persona.paints ? await fetchImageCatalog(key).catch(() => []) : catalog, persona);
         if (options.length === 0) continue;
         p.log.message(persona.blurb);
         const chain = await pickChain(persona, options, existing(persona.key), { allowSkip: true });
         if (chain) models[persona.key] = chain;
       }
-    } else {
+    } else if (mode !== "team") {
       p.log.info("Skipped. Each falls back to a role you just set, and you'll be asked the first time you run /pentest or /design.");
       // Re-running setup replaces the model choices, but a specialist role set earlier is not something this run touched.
       for (const persona of PERSONAS) if (persona.advanced && existing(persona.key).length) models[persona.key] = existing(persona.key);

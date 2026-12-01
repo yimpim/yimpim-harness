@@ -1122,7 +1122,10 @@ export class AutonomousVerifier {
     }
 
     const verdict = ledger.verdict();
-    const unchecked = verdict.passed ? uncheckedPoints(ledger.all(), this.unreachableStates) : [];
+    const criteria = verdict.passed ? parseGoalAssertions(phaseGoal) : [];
+    const unchecked = verdict.passed
+      ? uncheckedPoints(ledger.all(), this.unreachableStates).map((u) => ({ ...u, ask: criteria.find((a) => a.id.toUpperCase() === u.id)?.text }))
+      : [];
     console.log(`\n[QA] ${labelUnchecked(verdict.summary, unchecked)}\n`);
 
     events.emit({

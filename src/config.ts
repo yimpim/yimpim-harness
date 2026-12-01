@@ -68,6 +68,15 @@ export const ConfigSchema = z.object({
       // It runs rarely, so a frontier model is worth its cost here: unset it falls back to the verifier's models, then
       // the planner's. A [primary, backup] chain like the other roles.
       security: z.array(z.string()).min(1).optional(),
+      // Sorting requests and plain-words explanations; answering questions; install troubleshooting. Unset: as before.
+      intake: z.array(z.string()).min(1).optional(),
+      advisor: z.array(z.string()).min(1).optional(),
+      setup: z.array(z.string()).min(1).optional(),
+      // The command-safety panel. Unset: picked from the security, planner and repair models.
+      judges: z.array(z.string()).min(2).max(5).optional(),
+      // Staged logos: the image model that draws, and the vision model that rebuilds the choice as SVG.
+      logoImage: z.array(z.string()).min(1).optional(),
+      logoTrace: z.array(z.string()).min(1).optional(),
     })
     .prefault({}),
   designer: z

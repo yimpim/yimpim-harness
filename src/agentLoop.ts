@@ -327,6 +327,22 @@ export interface LabeledCompletionOptions {
 }
 
 /**
+ * Any other wait on a model (a picture being drawn) reported as the same worker, so a paired client never sees nobody
+ * working while one is, and the cost is counted to that worker.
+ */
+export async function asWorker<T>(agent: string, models: string[], reason: string, work: () => Promise<T>): Promise<T> {
+  events.emit({ type: "agent.start", agent, models, reason });
+  let outcome = "error";
+  try {
+    const result = await work();
+    outcome = "completed";
+    return result;
+  } finally {
+    events.emit({ type: "agent.end", agent, rounds: 1, outcome });
+  }
+}
+
+/**
  * A bare, non-tool-calling model call (REPLAN, the Planner's overflow-
  * consolidation pass) wrapped with the same agent.start/agent.end lifecycle
  * runToolAgent gives every tool-calling persona below. Without this, these

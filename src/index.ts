@@ -19,7 +19,7 @@ import { promisify } from "util";
 import { AgentConfig } from "./config.js";
 import { OpenRouterClient } from "./openrouter.js";
 import { createRepoTools, RepoTools } from "./repoTools.js";
-import { runToolAgent, runLabeledCompletion, resolveDeferredQuestions, appendQaReviewLog, extractHowToVerify } from "./agentLoop.js";
+import { runToolAgent, runLabeledCompletion, asWorker, resolveDeferredQuestions, appendQaReviewLog, extractHowToVerify } from "./agentLoop.js";
 import { promptOnce as sharedPromptOnce } from "./terminalPrompt.js";
 import {
   AssertionDelta,
@@ -48,6 +48,8 @@ import { attributeTestFailure, renderTestDebtSection } from "./failureAttributio
 import { answerFromProject, verifyQuestionsFromCode } from "./questionVerify.js";
 import { mergeUnique, renderUserDocuments, resolveReferenceDir, userNamedFiles } from "./userFiles.js";
 import { projectFacts, runDesign } from "./designer.js";
+import { markStep } from "./manualSteps.js";
+import { plainUnchecked } from "./unchecked.js";
 import { runLogoStages, type LogoQuestion } from "./logoStages.js";
 import { openLogoMeasure } from "./logoMeasure.js";
 import { openRenderer } from "./svgRender.js";
@@ -120,6 +122,8 @@ let lastPhaseConfidence: string | undefined;
 let currentTaskBaseSha: string | undefined;
 // The folder a "program" request named as the app or code to rebuild from, if any.
 let programReferenceHint: string | null = null;
+/** Marks a to-do done or open again, once the project's memory is loaded. */
+let markManualStep: ((step: string, done: boolean) => void) | undefined;
 // What the classifier decided about the roadmap, when the message was about it.
 let roadmapIntent: { action: unknown; request: unknown } | null = null;
 // Documents the classifier judged the request refers to ("the brief", "my spec"),
@@ -177,7 +181,8 @@ import {
 import { resolveConfig, locateConfigFile, writeSetting, clearSetting } from "./settings.js";
 import { globalConfigPath } from "./globalConfig.js";
 import { type SpecialistCommand, type SpecialistChoice, unsetRoles, shouldAsk, hasBeenAsked, markAsked, promptLines, specialistChoices, fallbackHint } from "./specialistPrompt.js";
-import { PERSONAS, Persona, unsetLabel, candidatesFor, chainProblem, fetchCatalog, formatModel, roleInfoWire, type CatalogModel } from "./models.js";
+import { PERSONAS, Persona, unsetLabel, candidatesFor, catalogFor, chainProblem, fetchCatalog, fetchImageCatalog, formatModel, roleInfoWire, type CatalogModel } from "./models.js";
+import { DEFAULT_TEAM, applyPicturePairs, costMark, isFilled, keepRole } from "./team.js";
 import { p as wizard, answered, canRunWizard, withExclusiveStdin, WizardCancelled, ESC_HINT } from "./wizard/prompts.js";
 import { checkKey, describeKey, looksLikeOpenRouterKey, maskKey, sanitize, spendLimitWarning } from "./wizard/keyCheck.js";
 import { pickChain, roleRow, roleColumnWidth } from "./wizard/modelPicker.js";
@@ -539,8 +544,35 @@ function printMemory(memory: CodebaseMemory, memoryFile: string): void {
 /** The current [primary, backup?] chain for every configured role, in the shape
  *  `model.config` sends over the wire — shared by the initial push and the
  *  confirmation push after a `set_model` that was actually accepted. */
+// What the catalogue says about each model, fetched once per run; undefined entries are models it does not list.
+let modelFactsPromise: Promise<Map<string, { sees: boolean; cost: string }>> | undefined;
+function modelFacts(): Promise<Map<string, { sees: boolean; cost: string }>> {
+  return (modelFactsPromise ??= (async () => {
+    const { key } = loadApiKey();
+    if (!key) return new Map();
+    const [text, drawing] = await Promise.all([fetchCatalog(key), fetchImageCatalog(key).catch(() => [])]);
+    return new Map([...text, ...drawing].map((m) => [m.id, { sees: m.supportsVision, cost: costMark(m.completionCost) }]));
+  })().catch(() => {
+    modelFactsPromise = undefined;
+    return new Map<string, { sees: boolean; cost: string }>();
+  }));
+}
+
+/** Roles without a picture setting of their own use their everyday models for pictures (see team.ts). */
+async function fillPictureModels(config: AgentConfig): Promise<void> {
+  const facts = await modelFacts();
+  if (facts.size > 0) applyPicturePairs(config.models, (id) => facts.get(id)?.sees);
+}
+
+async function pushModels(session: RemoteSession, config: AgentConfig, repoRoot: string): Promise<void> {
+  const facts = await modelFacts();
+  const listed = new Set([...PERSONAS.flatMap((p) => config.models[p.key] ?? []), ...Object.values(DEFAULT_TEAM).flat()]);
+  const known = Object.fromEntries([...listed].flatMap((id) => (facts.has(id) ? [[id, facts.get(id)!]] : [])));
+  session.pushModelConfig(currentModelConfig(config), locateConfigFile(repoRoot) ? "project" : "global", roleInfoWire(), known);
+}
+
 function currentModelConfig(config: AgentConfig): { role: Persona; chain: string[] }[] {
-  return PERSONAS.map((p) => ({ role: p.key, chain: config.models[p.key] ?? [] }));
+  return PERSONAS.map((p) => ({ role: p.key, chain: isFilled(p.key) ? [] : config.models[p.key] ?? [] }));
 }
 
 /**
@@ -565,7 +597,7 @@ async function listModelsForRemote(
     return;
   }
   try {
-    const catalog = await fetchCatalog(apiKey);
+    const catalog = await catalogFor(apiKey, persona);
     let options = candidatesFor(catalog, persona);
     if (exclude && exclude.length > 0) {
       const excluded = new Set(exclude);
@@ -631,6 +663,7 @@ function setModelFromRemote(
 
   const target = locateConfigFile(repoRoot) ?? globalConfigPath();
   try {
+    keepRole(role);
     if (chain.length === 0) {
       clearSetting(target, `models.${role}`);
       (config.models as Record<Persona, string[] | undefined>)[role] = undefined;
@@ -642,9 +675,10 @@ function setModelFromRemote(
     refuse(err.message);
     return;
   }
+  void fillPictureModels(config);
 
   console.log(`[REMOTE] 📱 ✓ ${persona.label}: ${chain.join("  →  ") || "unset"} (written to ${target})`);
-  session.pushModelConfig(currentModelConfig(config), locateConfigFile(repoRoot) ? "project" : "global", roleInfoWire());
+  void pushModels(session, config, repoRoot);
 }
 
 /**
@@ -726,7 +760,7 @@ async function checkWhatExists(text: string, client: OpenRouterClient, config: A
     const cached = readCache(repoRoot, cKey);
     const tally = newTally();
     // The first look at each requirement is made by a cheaper model; the planner's model settles what that does not, and checks a sample.
-    const cheapModels = config.existence.tiered === false ? [] : (config.models.existence ?? config.models.discovery);
+    const cheapModels = config.existence.tiered === false ? [] : (config.models.intake ?? config.models.existence ?? config.models.discovery);
     const useCheap = cheapModels.length > 0 && cheapModels.join("|") !== config.models.planner.join("|");
     const counted = (tier: "cheap" | "strong", models: string[]) => async (messages: any[]): Promise<string> => {
       const out = await runLabeledCompletion({ client, models, messages: messages as any, agentName: "EXISTENCE", jsonMode: true, stage: "intake", reason: reportOnly ? "Checking the work against the document" : "Checking what already exists" });
@@ -823,7 +857,7 @@ async function answerIfQuestion(
           : "";
 
       const response = await client.complete(
-        config.models.discovery,
+        config.models.intake ?? config.models.discovery,
         [
           { role: "system", content: INTENT_SYSTEM },
           {
@@ -961,7 +995,7 @@ async function answerIfQuestion(
     try {
       const loaded = await loadAttachments(pendingAttachments, repoRoot);
       const images = loaded.filter((a) => a.kind === "image");
-      if (images.length > 0 && (await modelSupportsVision(config.models.discovery[0]))) {
+      if (images.length > 0 && (await modelSupportsVision((config.models.intake ?? config.models.discovery)[0]))) {
         prompt = buildUserContent(text, images);
       }
     } catch (err: any) {
@@ -985,7 +1019,7 @@ async function answerIfQuestion(
     client,
     config,
     agentTools,
-    models: config.models.discovery,
+    models: config.models.advisor ?? config.models.discovery,
     agentName: "ADVISOR",
     tools: READ_ONLY_TOOLS_SCHEMA,
     exchangeId,
@@ -1085,7 +1119,7 @@ async function changeModel(config: AgentConfig, repoRoot: string, preselect?: Pe
         answered(
           await wizard.select<Persona>({
             message: `Which role?  ${ESC_HINT}`,
-            maxItems: 14,
+            maxItems: 20,
             options: PERSONAS.map((p) => ({
               value: p.key,
               // One column width for every role, and long chains wrap at a "→" under their own first model, not at the left margin.
@@ -1109,7 +1143,7 @@ async function changeModel(config: AgentConfig, repoRoot: string, preselect?: Pe
       s.start("Loading the models your key can reach");
       let catalog: CatalogModel[];
       try {
-        catalog = await fetchCatalog(apiKey);
+        catalog = await catalogFor(apiKey, persona);
       } catch (err: any) {
         s.error(`Could not load the model list: ${sanitize(err?.message ?? String(err), apiKey)}`);
         return;
@@ -1140,7 +1174,9 @@ async function changeModel(config: AgentConfig, repoRoot: string, preselect?: Pe
       // Same file precedence as `yimpim config set`: a project's own config wins over the global one.
       const target = locateConfigFile(repoRoot) ?? globalConfigPath();
       writeSetting(target, `models.${persona.key}`, chain);
+      keepRole(persona.key);
       config.models[persona.key] = chain;
+      await fillPictureModels(config);
       wizard.log.success(`${persona.label}: ${chain.join("  →  ")}\nWritten to ${target}. The next task in this session uses it.`);
     });
   } catch (err: any) {
@@ -1991,6 +2027,7 @@ async function connectRemote(
     const pairingUrl = await session.start(runId, path.basename(repoRoot), {
       onAbort: (reason) => runControl.requestAbort(reason || "phone"),
       onHoldQuestion: (questionId) => runControl.touch(questionId),
+      onStepDone: (step, done) => markManualStep?.(step, done),
       onAnswer: (questionId, answer) => {
         if (refuseUnlinkedPrompt("answer")) return;
         const value = phoneAnswerValue(runControl.pending().find((q) => q.id === questionId), answer);
@@ -2087,7 +2124,7 @@ async function connectRemote(
         }
       },
       onGetModelConfig: () => {
-        session.pushModelConfig(currentModelConfig(config), locateConfigFile(repoRoot) ? "project" : "global", roleInfoWire());
+        void pushModels(session, config, repoRoot);
       },
       onGetRoadmap: () => {
         session.pushRoadmapState(roadmapWire(loadRoadmap(repoRoot)));
@@ -2572,7 +2609,7 @@ async function runSetupPhaseInPipeline(
 
   const phaseText = `${planned.goal}\n${(planned.changes ?? []).join("\n")}`;
   const editsAllowed = !manifestEditsForbidden(phaseText);
-  const models = config.models.repair ?? config.models.editor;
+  const models = config.models.setup ?? config.models.repair ?? config.models.editor;
   const maxRuns = (config.limits?.maxRepairAttemptsPerPhase ?? 10) + 1;
 
   const canAsk = isInteractive() || Boolean(remote?.connected);
@@ -3562,7 +3599,10 @@ Test hook just added: ${hookHowTo}` : hookHowTo;
       // The phase passed. Whatever it changed (a function moved, a file renamed
       // or split, a new file), the repo map is re-derived from the real code now,
       // so nothing downstream reads where things used to be.
-      agentTools.noteUnchecked(result.unchecked ?? [], phaseName);
+      const plainPoints = await plainUnchecked((result.unchecked ?? []).slice(0, 5), (messages) =>
+        runLabeledCompletion({ client, models: config.models.intake ?? config.models.planner, messages: messages as any, agentName: "QA", jsonMode: true, background: true, reason: "Wording what to check by hand" })
+      );
+      agentTools.noteUnchecked(plainPoints, phaseName);
       try {
         const changedByPhase = await agentTouchedPaths(repo, preExistingDirty);
         changedByPhase.forEach((f) => taskTouchedFiles.add(f.replace(/\\/g, "/")));
@@ -4862,6 +4902,8 @@ async function main(): Promise<void> {
 
   const memoryFile = path.join(repoRoot, config.recovery.stateDirectory, "codebase-memory.json");
   const memory = loadCodebaseMemory(memoryFile);
+  // Taken off the list, kept so it can be put back while this session lasts.
+  const doneSteps = new Map<string, ManualStep>();
   {
     const health = reconcileMemoryWithDisk(memory, repoRoot, config.safety?.blockedDirectories);
     if (health.staleMarked + health.rewrittenMissing + health.droppedContradicted > 0) {
@@ -5631,7 +5673,7 @@ async function main(): Promise<void> {
   };
   // A new logo in stages (logoStages.ts), when an image model is configured. null: not for this route.
   const runStagedLogoJob = async (request: string, docs: string): Promise<{ ok: boolean; text: string; dir?: string } | null> => {
-    const imageModel = config.designer.imageModel!;
+    const artists = config.models.logoImage ?? [config.designer.imageModel!];
     const textModels = config.models.designer ?? config.models.planner;
     const visionModels = config.models.designerVision ?? config.models.verifierVision ?? config.models.editorVision ?? config.models.verifier;
     const pictures = new Map<string, { id: string; label: string; path: string }>();
@@ -5658,13 +5700,22 @@ async function main(): Promise<void> {
           repoRoot,
           outputDir: config.designer.outputDir,
           textModels,
-          svgModels: config.designer.svgModels ?? visionModels,
+          svgModels: config.models.logoTrace ?? config.designer.svgModels ?? visionModels,
           visionModels,
           call: (ms, messages, label, json) =>
             runLabeledCompletion({ client, models: ms, messages: messages as any, agentName: "DESIGNER", jsonMode: json, reason: `Design: ${label}` }),
-          image: (prompt, references, label) => {
-            console.log(`🎨 [LOGO] Drawing (${label}) with ${imageModel}…`);
-            return client.generateImage({ model: imageModel, prompt, references, agent: "DESIGNER" });
+          image: async (prompt, references, label) => {
+            let last: unknown;
+            for (const model of artists) {
+              console.log(`🎨 [LOGO] Drawing (${label}) with ${model}…`);
+              try {
+                return await asWorker("DESIGNER", [model], `Design: drawing ${label}`, () => client.generateImage({ model, prompt, references, agent: "DESIGNER" }));
+              } catch (err) {
+                if (runControl.isAborted) throw err;
+                last = err;
+              }
+            }
+            throw last;
           },
           measure,
           ask: isInteractive() || remote?.connected ? ask : undefined,
@@ -5695,7 +5746,11 @@ async function main(): Promise<void> {
     const renderer = await openRenderer();
     try {
       const docs = renderUserDocuments(mergeUnique(userNamedFiles(request, repoRoot), turnDocuments), repoRoot);
-      const staged = config.designer.imageModel ? await runStagedLogoJob(request, docs) : null;
+      // Said every time, so which way a logo is made is never a mystery.
+      const canStage = Boolean(config.models.logoImage?.length || config.designer.imageModel);
+      if (!canStage) console.log("🎨 [LOGO] No Logo Artist model is set (/model), so the Designer draws the marks itself.");
+      const staged = canStage ? await runStagedLogoJob(request, docs) : null;
+      if (canStage && !staged) console.log("🎨 [LOGO] This is about a logo you already have, so it takes the critique and redesign route.");
       const result = staged ?? await runDesign(
         {
           repoRoot,
@@ -5760,9 +5815,15 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
   if (config.interaction.modelAnswersOnTimeout !== false) setTimeoutResolver(makeTimeoutResolver({ client, config, repoRoot }));
   setQuestionExplainer((q) =>
     plainWordsFor(q, (messages) =>
-      runLabeledCompletion({ client, models: config.models.planner, messages: messages as any, agentName: "PLANNER", jsonMode: true, background: true, reason: "Explaining a question in plain words" })
+      runLabeledCompletion({ client, models: config.models.intake ?? config.models.planner, messages: messages as any, agentName: "PLANNER", jsonMode: true, background: true, reason: "Explaining a question in plain words" })
     )
   );
+  markManualStep = (step, done) => {
+    if (!markStep(memory, doneSteps, step, done)) return;
+    if (done) agentTools.dropManualStep(step);
+    saveCodebaseMemory(memoryFile, memory);
+    console.log(`[MEMORY] ${done ? "✓ Done" : "Open again"}: ${step}`);
+  };
   agentTools.setQuestionResolver(async (question) => {
     const named = mergeUnique(userNamedFiles(instructions, repoRoot), turnDocuments);
     let shortlist: string[] = [];
@@ -5850,6 +5911,7 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
   });
   // Models can be changed while a task runs: the change waits until that role next starts (see modelQueue.ts), the models in
   // use stay on a pinned row, and /model opens a small picker in the pinned area while the stream keeps scrolling above it.
+  await fillPictureModels(config);
   const modelQueue = new ModelQueue(config.models as Record<string, any>, PERSONAS.map((p) => p.key));
   // The models row under the prompt is gone: every call already says which persona and model it used, and /model lists them all.
   // Switching while a task runs still works; only the permanent row is cleared.
@@ -6584,6 +6646,9 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
       // worker.start events wrongly carry that old phase's id/name (translateForRemote
       // reads this for every agent.start, live, whatever it currently holds).
       currentPhaseForEvents = undefined;
+      // The run's own collection starts empty; whatever an earlier run left is already in, or goes into, the project's list.
+      mergeManualSteps(memory, agentTools);
+      agentTools.clearManualSteps();
       // A loop-back session shares one cumulative usage tracker across every
       // task it runs — without this snapshot, this task's "done" summary would
       // silently fold in the previous task's spend too.
@@ -7631,7 +7696,9 @@ The user wants you to decide, not ask: ${d.choice}`);
 
     // Printed regardless of ok/failure — a phase that completed before a
     // later failure may still have flagged something the user needs to do.
-    const manualSteps = agentTools.getManualSteps();
+    mergeManualSteps(memory, agentTools);
+    saveCodebaseMemory(memoryFile, memory);
+    const manualSteps = memory.pendingManualSteps;
     if (manualSteps.length > 0) {
       console.log(`\n📋 Before this is actually live, you need to:`);
       manualSteps.forEach((m, i) => {
@@ -8145,7 +8212,9 @@ The user wants you to decide, not ask: ${d.choice}`);
       // still have flagged something the user needs to do by hand — the same
       // summary a clean run prints via finish(), which isn't reachable here
       // (it's a closure declared inside the try this catch sits beside).
-      const manualSteps = agentTools.getManualSteps();
+      mergeManualSteps(memory, agentTools);
+      saveCodebaseMemory(memoryFile, memory);
+      const manualSteps = memory.pendingManualSteps;
       if (manualSteps.length > 0) {
         console.log(`\n📋 Before this is actually live, you need to:`);
         manualSteps.forEach((m, i) => {

@@ -119,6 +119,7 @@ export interface RemoteHandlers {
    *  file from disk. */
   onFetchScreenshot(path: string): void;
   onHoldQuestion?(questionId: string): void;
+  onStepDone?(step: string, done: boolean): void;
   /** The phone opened the model-settings wizard, or just wants a refresh. */
   onGetModelConfig(): void;
   /** The phone wants the current roadmap. */
@@ -208,6 +209,8 @@ function describePhoneCommand(p: RemoteVerb): string {
       return `message: "${p.text}"`;
     case "hold_question":
       return `is still on ${p.questionId}`;
+    case "step_done":
+      return `marked a to-do ${p.done ? "done" : "not done"}`;
     case "abort":
       return `STOP${p.reason ? ` — "${p.reason}"` : ""}`;
     case "attach":
@@ -839,9 +842,9 @@ export class RemoteSession {
   /** The full current model config — sent in response to `get_model_config`,
    *  and again after any `set_model` that was actually accepted, so the
    *  phone never has to trust its own optimistic guess about what changed. */
-  pushModelConfig(roles: { role: Persona; chain: string[] }[], scope: "project" | "global", roleInfo?: RoleInfoWire[]): void {
+  pushModelConfig(roles: { role: Persona; chain: string[] }[], scope: "project" | "global", roleInfo?: RoleInfoWire[], modelFacts?: Record<string, { sees: boolean; cost: string }>): void {
     if (!this.connected) return;
-    this.push("model.config", roleInfo ? { roles, scope, roleInfo } : { roles, scope });
+    this.push("model.config", { roles, scope, ...(roleInfo ? { roleInfo } : {}), ...(modelFacts ? { modelFacts } : {}) });
   }
 
   /** The whole current roadmap, or null when there is none. */
@@ -1301,7 +1304,7 @@ export class RemoteSession {
     // The echo is for the terminal only: the phone knows what it just did (and gets command.accepted). Mirrored, it put the phone's
     // own prompt back into whatever worker was running, and filled worker consoles with passive views (browsing History, a diff).
     // A hold repeats while someone is typing: not worth a line or an echo each time.
-    if (p.verb !== "attach" && p.verb !== "hold_question") {
+    if (p.verb !== "attach" && p.verb !== "hold_question" && p.verb !== "step_done") {
       logLocal(`[REMOTE] 📱 ${describePhoneCommand(p)}`);
       this.push("command.accepted", phoneCommandEcho(p, this.opts.redactLogs, this.status.taskId));
     }
@@ -1323,6 +1326,9 @@ export class RemoteSession {
         break;
       case "hold_question":
         this.handlers?.onHoldQuestion?.(p.questionId);
+        break;
+      case "step_done":
+        this.handlers?.onStepDone?.(p.step, p.done !== false);
         break;
       case "message":
         this.handlers?.onMessage(p.text);
@@ -1380,6 +1386,8 @@ export class RemoteSession {
     // answering a question — get_model_config/list_models (pure reads) are
     // in ALWAYS_ALLOWED above and never reach this check.
     if (verb === "set_model") return this.opts.allowAnswer;
+    // Writes to the project's own to-do list: the same consent as answering.
+    if (verb === "step_done") return this.opts.allowAnswer;
     return false;
   }
 

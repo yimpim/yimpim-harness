@@ -63,8 +63,10 @@ export function pickJudges(roles: RoleModels, opts: { size?: number; models?: st
   const add = (m: string | undefined) => {
     if (m && !out.includes(m) && out.length < size) out.push(m);
   };
-  if (opts.models && opts.models.length > 0) {
-    for (const m of opts.models) add(m);
+  // The panel the person chose: security.panel.models, else the Security Panel role.
+  const chosen = opts.models?.length ? opts.models : (roles as { judges?: string[] }).judges;
+  if (chosen && chosen.length > 0) {
+    for (const m of chosen) add(m);
     return out.length >= 2 ? out : [];
   }
   const chains = [roles.security, roles.planner, roles.repair, roles.verifier, roles.editor].filter((c): c is string[] => Array.isArray(c) && c.length > 0);

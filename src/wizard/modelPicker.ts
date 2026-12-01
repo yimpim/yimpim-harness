@@ -124,7 +124,8 @@ export function roleColumnWidth(labels: string[]): number {
 /**
  * One row of /model's role list: the label padded to `labelWidth`, then the chain. A chain too long for the terminal breaks at a separator,
  * and each continuation line starts with "→" exactly under the chain's first model (a hanging indent), never at the left margin as a
- * terminal's own soft wrap would. `reserve` keeps room at the end for what clack adds after a label (the " (optional)" hint).
+ * terminal's own soft wrap would. A set of more than two models takes one line each, so it reads as a list and does not depend
+ * on the width staying what it was when the row was built. `reserve` keeps room at the end for what clack adds after a label (the " (optional)" hint).
  */
 export function roleRow(label: string, chain: string[] | undefined, unsetText: string, opts: { columns: number; labelWidth: number; reserve?: number }): string {
   const head = label + " ".repeat(Math.max(1, opts.labelWidth - visibleWidth(label)));
@@ -138,7 +139,7 @@ export function roleRow(label: string, chain: string[] | undefined, unsetText: s
   for (const id of chain) {
     if (!line) {
       line = id;
-    } else if (visibleWidth(line) + visibleWidth(CHAIN_SEPARATOR) + visibleWidth(id) <= width) {
+    } else if (chain.length <= 2 && visibleWidth(line) + visibleWidth(CHAIN_SEPARATOR) + visibleWidth(id) <= width) {
       line += CHAIN_SEPARATOR + id;
     } else {
       lines.push(line);

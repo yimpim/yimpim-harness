@@ -146,6 +146,42 @@ export const SETTINGS: SettingDef[] = [
       "models.editorVision.",
   },
   {
+    key: "models.intake",
+    type: "string[]",
+    group: "Models",
+    description: "Optional. Sorting your request, plain-words explanations and the first look at what already exists. Unset: models.discovery.",
+  },
+  {
+    key: "models.advisor",
+    type: "string[]",
+    group: "Models",
+    description: "Optional. Answering your questions without changing code. Unset: models.discovery.",
+  },
+  {
+    key: "models.setup",
+    type: "string[]",
+    group: "Models",
+    description: "Optional. Working out why an install failed. Unset: models.repair, then models.editor.",
+  },
+  {
+    key: "models.judges",
+    type: "string[]",
+    group: "Models",
+    description: "Optional. 2 to 5 models that must all agree a command is safe. Unset: picked from models.security, models.planner and models.repair.",
+  },
+  {
+    key: "models.logoImage",
+    type: "string[]",
+    group: "Models",
+    description: "Optional. The image model that draws logo ideas. Set: a new logo is made in stages. Unset: the Designer draws marks itself.",
+  },
+  {
+    key: "models.logoTrace",
+    type: "string[]",
+    group: "Models",
+    description: "Optional. The vision model that rebuilds a chosen logo as SVG. Unset: models.designerVision.",
+  },
+  {
     key: "models.security",
     type: "string[]",
     group: "Models",

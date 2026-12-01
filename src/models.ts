@@ -6,6 +6,7 @@
  * exactly what that key can actually reach — and a slug can never be "wrong".
  */
 
+import { DEFAULT_TEAM, ROLE_ABOUT } from "./team.js";
 import { OPENROUTER_APP_HEADERS } from "./openrouter.js";
 
 export interface CatalogModel {
@@ -18,6 +19,8 @@ export interface CatalogModel {
   completionCost: number | null;
   supportsTools: boolean;
   supportsVision: boolean;
+  /** Draws pictures. */
+  paints?: boolean;
 }
 
 export type Persona =
@@ -34,7 +37,13 @@ export type Persona =
   | "repairPlanner"
   | "designer"
   | "designerVision"
-  | "security";
+  | "security"
+  | "intake"
+  | "advisor"
+  | "setup"
+  | "judges"
+  | "logoImage"
+  | "logoTrace";
 
 export interface PersonaNeeds {
   key: Persona;
@@ -56,6 +65,8 @@ export interface PersonaNeeds {
   advanced?: boolean;
   /** For an optional role that follows another one when unset: said in /model so "(unset)" is not a mystery. */
   fallsBackTo?: Persona;
+  /** Its models draw pictures (they are listed apart, and cannot do any other job). */
+  paints?: boolean;
 }
 
 /** What /model shows for a role with no models of its own. */
@@ -75,6 +86,13 @@ export interface RoleInfoWire {
   needsTools: boolean;
   needsVision: boolean;
   volume: "low" | "high";
+  /** What it does and when, whether it is part of another role, and the default team's models for it. */
+  does?: string;
+  when?: string;
+  slot?: "main" | "picture" | "paint" | "trace" | "hidden";
+  parent?: Persona;
+  pictures?: "never" | "sometimes" | "always";
+  default?: string[];
 }
 
 export const PERSONAS: PersonaNeeds[] = [
@@ -236,10 +254,76 @@ export const PERSONAS: PersonaNeeds[] = [
     optional: true,
     advanced: true,
   },
+  {
+    key: "intake",
+    label: "Intake",
+    blurb: "Sorts your request, explains questions in plain words, and takes the first look at what already exists. Cheap and fast is enough. Optional: unset uses Discovery.",
+    requiresTools: false,
+    requiresVision: false,
+    volume: "low",
+    optional: true,
+    advanced: true,
+    fallsBackTo: "discovery",
+  },
+  {
+    key: "advisor",
+    label: "Advisor",
+    blurb: "Answers your questions without changing code. Needs tool calling. Optional: unset uses Discovery.",
+    requiresTools: true,
+    requiresVision: false,
+    volume: "low",
+    optional: true,
+    advanced: true,
+    fallsBackTo: "discovery",
+  },
+  {
+    key: "setup",
+    label: "Setup",
+    blurb: "Works out why an install failed and how to fix it. Optional: unset uses Repair, then Editor.",
+    requiresTools: false,
+    requiresVision: false,
+    volume: "low",
+    optional: true,
+    advanced: true,
+    fallsBackTo: "repair",
+  },
+  {
+    key: "judges",
+    label: "Security Panel",
+    blurb: "2 to 5 models that each judge whether a command is safe; all must agree. Pick different providers. Optional: unset picks from Security, Planner and Repair.",
+    requiresTools: false,
+    requiresVision: false,
+    volume: "low",
+    optional: true,
+    advanced: true,
+    multi: { min: 2, max: 5 },
+  },
+  {
+    key: "logoImage",
+    label: "Logo Artist",
+    blurb: "An image model that draws a board of logo ideas and the one you pick. Costs per picture. Optional: unset, the Designer draws marks itself.",
+    requiresTools: false,
+    requiresVision: false,
+    volume: "low",
+    optional: true,
+    advanced: true,
+    paints: true,
+  },
+  {
+    key: "logoTrace",
+    label: "Logo Tracer",
+    blurb: "Rebuilds the chosen logo picture as SVG. Must see images. Optional: unset uses the Designer Judge.",
+    requiresTools: false,
+    requiresVision: true,
+    volume: "low",
+    optional: true,
+    advanced: true,
+    fallsBackTo: "designerVision",
+  },
 ];
 
 export function roleInfoWire(): RoleInfoWire[] {
-  return PERSONAS.map((p) => ({ role: p.key, label: p.label, blurb: p.blurb, optional: Boolean(p.optional), multi: p.multi ?? null, needsTools: p.requiresTools, needsVision: p.requiresVision, volume: p.volume }));
+  return PERSONAS.map((p) => ({ role: p.key, label: p.label, blurb: p.blurb, optional: Boolean(p.optional), multi: p.multi ?? null, needsTools: p.requiresTools, needsVision: p.requiresVision, volume: p.volume, ...ROLE_ABOUT[p.key], default: DEFAULT_TEAM[p.key] ?? [] }));
 }
 
 /**
@@ -268,8 +352,18 @@ function perMillion(raw: unknown): number | null {
   return n * 1_000_000;
 }
 
-export async function fetchCatalog(apiKey: string): Promise<CatalogModel[]> {
-  const res = await fetch("https://openrouter.ai/api/v1/models", {
+/** The models that draw pictures, which the ordinary list leaves out. */
+export async function fetchImageCatalog(apiKey: string): Promise<CatalogModel[]> {
+  return (await fetchCatalog(apiKey, "?output_modalities=image")).map((m) => ({ ...m, paints: true }));
+}
+
+/** The list a role is picked from. */
+export function catalogFor(apiKey: string, persona: Pick<PersonaNeeds, "paints">): Promise<CatalogModel[]> {
+  return persona.paints ? fetchImageCatalog(apiKey) : fetchCatalog(apiKey);
+}
+
+export async function fetchCatalog(apiKey: string, query = ""): Promise<CatalogModel[]> {
+  const res = await fetch(`https://openrouter.ai/api/v1/models${query}`, {
     headers: { authorization: `Bearer ${apiKey}`, ...OPENROUTER_APP_HEADERS },
     signal: AbortSignal.timeout(30_000),
   });
@@ -316,7 +410,7 @@ export function candidatesFor(catalog: CatalogModel[], persona: PersonaNeeds): C
       : m.promptCost + m.completionCost;
 
   return catalog
-    .filter((m) => (!persona.requiresTools || m.supportsTools) && (!persona.requiresVision || m.supportsVision))
+    .filter((m) => Boolean(m.paints) === Boolean(persona.paints) && (!persona.requiresTools || m.supportsTools) && (!persona.requiresVision || m.supportsVision))
     .sort((a, b) => rank(a) - rank(b));
 }
 

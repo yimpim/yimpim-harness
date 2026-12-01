@@ -218,7 +218,7 @@ describe("the wiring and the settings", () => {
     assert.ok(a > 0 && a < b && b < c && c < d);
     assert.ok(idx.includes("if (reportOnly && !docs) {\n      const quick = roadmapCompleteAnswer(repoRoot);"), "only for the roadmap's own brief, not when a document is named");
     assert.ok(idx.includes("...(useCheap ? { cheapCall: counted(\"cheap\", cheapModels) } : {}),"));
-    assert.ok(idx.includes("const cheapModels = config.existence.tiered === false ? [] : (config.models.existence ?? config.models.discovery);"));
+    assert.ok(idx.includes("const cheapModels = config.existence.tiered === false ? [] : (config.models.intake ?? config.models.existence ?? config.models.discovery);"));
     assert.ok(!/gemini|deepseek|hydrogen/i.test(fs.readFileSync("src/existenceSupport.ts", "utf8")), "no model name is built in");
   });
   test("settings: tiered on by default, models.existence optional and unset", () => {

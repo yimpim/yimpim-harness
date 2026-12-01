@@ -1583,12 +1583,21 @@ export class AgentTools {
     return [...this.manualSteps];
   }
 
+  /** This run's collection only: what is still open is kept with the project. */
+  public clearManualSteps(): void {
+    this.manualSteps = [];
+  }
+
+  public dropManualStep(step: string): void {
+    this.manualSteps = this.manualSteps.filter((m) => m.step !== step);
+  }
+
   /** What QA passed without checking is the person's to look at: listed with the other manual steps, a few at most per phase. */
   public noteUnchecked(points: { id: string; why: string }[], phaseName: string): void {
     for (const point of points.slice(0, 5)) {
       const step = `Check yourself: ${point.why || point.id}`;
       if (this.manualSteps.some((m) => m.step === step)) continue;
-      this.manualSteps.push({ step, reason: `QA could not check ${point.id}; the phase passed without it.`, phase: phaseName });
+      this.manualSteps.push({ step, reason: "QA could not check this on its own, so the work passed without it.", phase: phaseName });
     }
   }
 

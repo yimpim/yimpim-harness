@@ -8,7 +8,7 @@ import path from "node:path";
 import { freshDir, parseJsonObject, slugify, type ChatMsg, type DesignResult } from "./designer.js";
 import { writeKitGitignore } from "./designDelivery.js";
 import { sanitizeSvg } from "./svgSafety.js";
-import type { LogoMeasure } from "./logoMeasure.js";
+import type { Box, LogoMeasure } from "./logoMeasure.js";
 import { boardPrompt, enlargePrompt, fieldLines, REBUILD, type LogoFields } from "./logoPrompts.js";
 
 export interface LogoQuestion {
@@ -56,12 +56,12 @@ export type BoardAnswer =
   | { kind: "stop" }
   | { kind: "unclear" };
 
-export function parseBoardAnswer(answer: string): BoardAnswer {
+export function parseBoardAnswer(answer: string, count: number = BOARD_SIZE): BoardAnswer {
   const text = answer.trim();
   const low = text.toLowerCase();
   if (/^(stop|stop here|cancel)$/.test(low)) return { kind: "stop" };
   if (/^fresh\b/.test(low)) return { kind: "fresh", note: text.replace(/^fresh(\s+ideas)?[\s:,.-]*/i, "") };
-  const numbers = [...new Set((low.match(/\b\d{1,2}\b/g) ?? []).map(Number).filter((n) => n >= 1 && n <= BOARD_SIZE))];
+  const numbers = [...new Set((low.match(/\b\d{1,2}\b/g) ?? []).map(Number).filter((n) => n >= 1 && n <= count))];
   if (numbers.length === 1 && !/\b(more|similar|inspo|inspiration|others?|redraw|new board)\b/.test(low)) return { kind: "use", concept: numbers[0] };
   if (numbers.length > 0) return { kind: "more", concepts: numbers, note: text };
   return text.length >= 12 || /start over|new board/.test(low) ? { kind: "fresh", note: text } : { kind: "unclear" };
@@ -135,6 +135,24 @@ async function readFields(deps: LogoDeps, request: string, facts: string): Promi
   };
 }
 
+/** The board's cells as asked for, used when its drawings cannot be told apart by the space between them. */
+const gridCells = (): Box[] =>
+  Array.from({ length: BOARD_SIZE }, (_, i) => ({ left: (i % 5) / 5, top: Math.floor(i / 5) / 4, right: ((i % 5) + 1) / 5, bottom: (Math.floor(i / 5) + 1) / 4 }));
+
+/** What the large drawing changed from the chosen idea; "" when it is the same design or that could not be told. */
+async function strayed(deps: LogoDeps, closeUp: string, large: string): Promise<string> {
+  const prompt =
+    "The first picture is a small logo idea. The second is meant to be a faithful large redraw of it. Is the symbol the same design: same shapes, strokes, outlines, gaps and overlaps? " +
+    'Ignore size, sharpness and an added company name. Respond ONLY with JSON: {"same": true|false, "differences": "what the second picture got wrong, in one or two sentences"}';
+  try {
+    const j = parseJsonObject(await deps.call(deps.visionModels, [{ role: "user", content: picture(prompt, closeUp, dataUrl(large)) }], "logo likeness", true));
+    return j && j.same === false ? String(j.differences || "it is a different design").slice(0, 300) : "";
+  } catch (err) {
+    if (deps.stopped()) throw err;
+    return "";
+  }
+}
+
 /** null: not a new logo (a critique or a redesign), which the designer's other route handles. */
 export async function runLogoStages(deps: LogoDeps, request: string, facts: string): Promise<DesignResult | null> {
   const { mode, fields } = await readFields(deps, request, facts);
@@ -184,12 +202,26 @@ export async function runLogoStages(deps: LogoDeps, request: string, facts: stri
     let direction = "";
     let inspiration: string[] = [];
     let board = "";
+    // The drawing as the model made it, and where each numbered idea is on it. Empty when the model numbered it itself.
+    let drawing = "";
+    let boxes: Box[] = [];
+    let count = BOARD_SIZE;
     let concept = 0;
     for (let round = 1; !concept; round++) {
       paid("the board");
-      board = await draw(`board-${round}`, boardPrompt(fields, direction), inspiration, `board ${round}`);
+      drawing = await draw(deps.measure ? `board-${round}-drawn` : `board-${round}`, boardPrompt(fields, direction, !deps.measure), inspiration, `board ${round}`);
+      board = drawing;
+      boxes = [];
+      if (deps.measure) {
+        const source = dataUrl(drawing);
+        const found = await deps.measure.find(source);
+        boxes = found.length ? found : gridCells();
+        board = path.join(dir, `board-${round}.png`);
+        fs.writeFileSync(board, await deps.measure.numbered(source, boxes));
+      }
+      count = boxes.length || BOARD_SIZE;
       deps.show(`Logo board ${round}`, board);
-      cost("The board of 20 concepts is ready");
+      cost(`The board of ${count} concepts is ready`);
       if (!deps.ask) return ended(true, "The board of concepts is saved. Nobody could be asked to pick one, so nothing more was made.");
       let answer: BoardAnswer = { kind: "unclear" };
       while (answer.kind === "unclear") {
@@ -199,10 +231,11 @@ export async function runLogoStages(deps: LogoDeps, request: string, facts: stri
             choices: ["Fresh ideas", "Stop here"],
             fallback: "Stop here",
             onNoAnswer: "wait",
-            hint: 'A number from 1 to 20 uses it. "more like 3 4 8" (and any note) draws a new board from those. "fresh" starts over. "stop" ends.',
+            hint: `A number from 1 to ${count} uses it. "more like 3 4 8" (and any note) draws a new board from those. "fresh" starts over. "stop" ends.`,
             picture: { label: `Logo board ${round}`, file: board },
-            pickNumbers: BOARD_SIZE,
-          })
+            pickNumbers: count,
+          }),
+          count
         );
       }
       if (answer.kind === "stop") return ended(true, "Stopped at the board.");
@@ -216,12 +249,34 @@ export async function runLogoStages(deps: LogoDeps, request: string, facts: stri
       }
     }
 
-    // 2. the chosen concept, large
+    // 2. the chosen concept, large, from a close-up of it: a whole board of small cells gets redrawn from memory
+    let closeUp = "";
+    if (deps.measure) {
+      const file = path.join(dir, `concept-${concept}-on-board.png`);
+      fs.writeFileSync(file, await deps.measure.crop(dataUrl(drawing), boxes[concept - 1]));
+      closeUp = dataUrl(file);
+      deps.show(`Concept ${concept} as it is on the board`, file);
+    }
     const changes: string[] = [];
     let large = "";
-    for (let version = 1; ; version++) {
+    let wrong = "";
+    let version = 0;
+    const redraw = async (): Promise<void> => {
       paid("the large drawing");
-      large = await draw(`concept-${concept}-v${version}`, enlargePrompt(fields, concept, changes), [dataUrl(board), ...(large ? [dataUrl(large)] : [])], `concept ${concept}`);
+      // A drawing that strayed is not sent back: the model would copy it again.
+      const previous = large && !wrong ? dataUrl(large) : "";
+      const notes = wrong ? [...changes, `An earlier attempt was wrong: ${wrong}`] : changes;
+      const prompt = enlargePrompt(fields, concept, notes, { closeUp: Boolean(closeUp), previous: Boolean(previous) });
+      large = await draw(`concept-${concept}-v${++version}`, prompt, [closeUp || dataUrl(board), ...(previous ? [previous] : [])], `concept ${concept}`);
+      wrong = closeUp ? await strayed(deps, closeUp, large) : "";
+    };
+    for (;;) {
+      await redraw();
+      // One more try on its own when it came back as a different design.
+      if (wrong && deps.spent() < deps.spendLimit) {
+        deps.log(`[LOGO] The large drawing is not the chosen design (${wrong}). Drawing it again.`);
+        await redraw();
+      }
       deps.show(`Concept ${concept}`, large);
       cost(`Concept ${concept} is redrawn large`);
       // Image models misspell. Only a drawing whose name reads correctly may be accepted without the person.
@@ -237,19 +292,22 @@ export async function runLogoStages(deps: LogoDeps, request: string, facts: stri
       } catch {
         spelled = false;
       }
+      const sure = spelled && !wrong;
       const answer = await ask({
-        prompt: spelled
-          ? `Here is concept ${concept} drawn large. Approve it, or type the changes you want.`
-          : `Here is concept ${concept} drawn large. The name could not be confirmed as spelled correctly, so please check it. Approve, or type the changes.`,
+        prompt: wrong
+          ? `Here is concept ${concept} drawn large, but it may not match the one on the board: ${wrong} Approve it anyway, or type the changes.`
+          : spelled
+            ? `Here is concept ${concept} drawn large. Approve it, or type the changes you want.`
+            : `Here is concept ${concept} drawn large. The name could not be confirmed as spelled correctly, so please check it. Approve, or type the changes.`,
         choices: ["Approve", "Stop here"],
-        fallback: spelled ? "Approve" : "Stop here",
-        onNoAnswer: spelled ? "default" : "wait",
+        fallback: sure ? "Approve" : "Stop here",
+        onNoAnswer: sure ? "default" : "wait",
         hint: 'Type "approve", "stop", or the changes you want.',
         picture: { label: `Concept ${concept}`, file: large },
       });
       if (stops(answer)) return ended(true, "Stopped at the large drawing.");
       // Enter on its own takes the default only where there is one to take.
-      if (approves(answer) || (!answer && spelled)) break;
+      if (approves(answer) || (!answer && sure)) break;
       if (answer) changes.push(answer.slice(0, 400));
     }
 
@@ -266,7 +324,7 @@ export async function runLogoStages(deps: LogoDeps, request: string, facts: stri
       let text = REBUILD;
       const images = [reference];
       if (from) {
-        text += `\n\nYour current SVG is below.${deps.measure ? " The second picture is a render of it: compare it closely with the approved logo (the first)." : ""}${note ? `\nThe person asked for: ${note}` : "\nCorrect the differences."}\n\n${from.svg}`;
+        text += `\n\nYour current SVG is below.${deps.measure ? " The second picture is a render of it: compare it closely with the approved logo (the first)." : ""}${note ? `\nThe person asked for this change: ${note}\nThe change comes first: where it differs from the approved picture, follow the change, not the picture, and alter the shapes as much as it needs. Keep everything else.` : "\nCorrect the differences."}\n\n${from.svg}`;
         if (deps.measure) images.push(`data:image/png;base64,${(await deps.measure.render(from.svg)).toString("base64")}`);
       } else if (problems.length) text += `\n\nYour last reply could not be used: ${problems.join(" ")}`;
       const clean = sanitizeSvg(await deps.call(deps.svgModels, [{ role: "user", content: picture(text, ...images) }], "logo svg", false));
@@ -283,6 +341,8 @@ export async function runLogoStages(deps: LogoDeps, request: string, facts: stri
       await attempt("");
       if (best && (best.match === null || best.match >= GOOD_MATCH)) break;
     }
+    // Why the last change asked for is not in the drawing shown; "" when it is, or none was asked.
+    let notDone = "";
     for (;;) {
       if (!best) return ended(false, `No usable SVG came back. ${problems.join(" ")}`);
       fs.writeFileSync(svgFile, best.svg);
@@ -292,16 +352,20 @@ export async function runLogoStages(deps: LogoDeps, request: string, facts: stri
       const score = best.match === null ? "It could not be compared with the drawing." : `It matches the approved drawing ${best.match.toFixed(1)}%.`;
       cost(`The SVG is ready. ${score}`);
       const answer = await ask({
-        prompt: `Here is the SVG version. ${score} Approve it, or type the changes you want.`,
+        prompt: notDone ? `Your change was not made: ${notDone} This is the same SVG as before. Approve it, or word the change another way.` : `Here is the SVG version. ${score} Approve it, or type the changes you want.`,
         choices: ["Approve", "Stop here"],
-        fallback: good ? "Approve" : "Stop here",
-        onNoAnswer: good ? "default" : "wait",
+        fallback: good && !notDone ? "Approve" : "Stop here",
+        onNoAnswer: good && !notDone ? "default" : "wait",
         hint: 'Type "approve", "stop", or the changes you want.',
         ...(deps.measure ? { picture: { label: "SVG logo", file: preview } } : {}),
       });
       if (stops(answer)) return ended(true, `Stopped. The SVG so far is ${svgFile}.`);
-      if (approves(answer) || (!answer && good)) break;
-      if (answer) await attempt(answer.slice(0, 400));
+      if (approves(answer) || (!answer && good && !notDone)) break;
+      if (!answer) continue;
+      const before: string = best.svg;
+      problems = [];
+      await attempt(answer.slice(0, 400));
+      notDone = best!.svg !== before ? "" : problems.length ? `the reply could not be used (${problems.join(" ").slice(0, 200)}).` : "the model sent the drawing back unchanged.";
     }
 
     // 4. versions made from the approved SVG, with no model and no cost

@@ -46,6 +46,8 @@ export type RemoteVerb =
   | { verb: "message"; text: string }
   /** The person is looking at or working on this question: its wait starts again from the full time. */
   | { verb: "hold_question"; questionId: string }
+  /** A step from `manual.steps` the person has done (`done: false` takes that back). `step` is its text as sent. */
+  | { verb: "step_done"; step: string; done: boolean }
   /**
    * Tier 2 — handing over reference material. Inert data: it is written to a
    * staging folder and only ever read as model input, never executed and never
@@ -559,7 +561,9 @@ export type RemoteEvent =
   /** The current [primary, backup?] chain for every configured role, in response to `get_model_config` or right after a `set_model` that was accepted — always the complete set, never a partial update. */
   | { kind: "model.config"; roles: { role: Persona; chain: string[] }[]; scope: "project" | "global";
       /** What each role is (label, optional, multi-select, needs), so a client can build its picker from this instead of a hard-coded list. Absent from an older desktop. */
-      roleInfo?: RoleInfoWire[] }
+      roleInfo?: RoleInfoWire[];
+      /** Whether each configured or default model sees pictures, and a rough cost mark ($ to $$$). */
+      modelFacts?: Record<string, { sees: boolean; cost: string }> }
   /**
    * This desktop's lifetime usage — the desktop is the source of truth, so a
    * freshly installed phone shows the same numbers as any other. Sent on
