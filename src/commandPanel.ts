@@ -14,6 +14,7 @@
  */
 
 import fs from "fs";
+import { redactDeep } from "./outputRedaction.js";
 import path from "path";
 import crypto from "crypto";
 import { lifecycleScripts, npmrcScriptOverride } from "./commandPolicy.js";
@@ -214,7 +215,7 @@ function auditLog(repoRoot: string, entry: Record<string, unknown>): void {
   try {
     const dir = path.join(repoRoot, ".agent");
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, "command-decisions.jsonl"), JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
+    fs.appendFileSync(path.join(dir, "command-decisions.jsonl"), JSON.stringify(redactDeep({ at: new Date().toISOString(), ...entry })) + "\n");
   } catch {
     // the record is a help to the person, never a reason to fail
   }

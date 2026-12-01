@@ -96,11 +96,12 @@ const SECRET_PREFIX = /^(OPENROUTER_|YIMPIM_|GITHUB_|NPM_TOKEN|AWS_|GOOGLE_|AZUR
 const KEEP = new Set(["PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SYSTEMROOT", "COMSPEC", "NODE_OPTIONS", "SESSIONNAME", "PATHEXT"]);
 
 /** The environment the test process gets: the machine's, without anything that could be a credential. */
-export function scrubbedEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function scrubbedEnv(source: NodeJS.ProcessEnv = process.env, allow: readonly string[] = []): NodeJS.ProcessEnv {
+  const allowed = new Set(allow.map((n) => n.toUpperCase()));
   const out: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(source)) {
     if (v === undefined) continue;
-    if (!KEEP.has(k.toUpperCase()) && (SECRET_NAME.test(k) || SECRET_PREFIX.test(k))) continue;
+    if (!KEEP.has(k.toUpperCase()) && !allowed.has(k.toUpperCase()) && (SECRET_NAME.test(k) || SECRET_PREFIX.test(k))) continue;
     out[k] = v;
   }
   out.YIMPIM_AGENT_CONTEXT = "1";

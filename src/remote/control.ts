@@ -15,6 +15,7 @@ import { startPrompt } from "../terminalPrompt.js";
 import { PLAIN_MARK, withPlainWords, type PlainExplanation } from "../plainWords.js";
 import { events } from "../events.js";
 import { logLocal } from "../localLog.js";
+import { redactOutbound } from "../outputRedaction.js";
 import fs from "fs";
 import path from "path";
 
@@ -399,7 +400,7 @@ export function recordAssumption(repoRoot: string, a: { questionId: string; prom
     const first = a.prompt.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] ?? "";
     fs.appendFileSync(
       file,
-      `${header}## ${a.decidedAt} — ${a.kind}\n- Asked: ${first.slice(0, 300)}\n- Took: ${a.answer === "" ? "(no answer)" : `"${a.answer.slice(0, 300)}"`}\n- Why: no answer within ${a.waitedMinutes} min (asked ${a.askedAt}, id ${a.questionId})${a.decidedByModel !== undefined ? `; decided by a model: ${a.decidedByModel || "(no reason given)"}` : ""}\n\n`
+      redactOutbound(`${header}## ${a.decidedAt} — ${a.kind}\n- Asked: ${first.slice(0, 300)}\n- Took: ${a.answer === "" ? "(no answer)" : `"${a.answer.slice(0, 300)}"`}\n- Why: no answer within ${a.waitedMinutes} min (asked ${a.askedAt}, id ${a.questionId})${a.decidedByModel !== undefined ? `; decided by a model: ${a.decidedByModel || "(no reason given)"}` : ""}\n\n`)
     );
   } catch {
     // the record is a help, never a reason to fail

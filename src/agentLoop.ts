@@ -1,4 +1,5 @@
 import { answerSummary } from "./workerReport.js";
+import { redactOutbound } from "./outputRedaction.js";
 import fsSync from "node:fs";
 import path from "node:path";
 import { OpenRouterClient, FunctionTool, ChatMessage } from "./openrouter.js";
@@ -1298,7 +1299,7 @@ export function appendQaReviewLog(repoRoot: string, phaseName: string, section: 
     : "";
   const entry = `\n## ${new Date().toISOString()} — ${phaseName}\n\n### ${section}\n${lines.map((l) => `- ${l}`).join("\n")}\n`;
   try {
-    fsSync.appendFileSync(file, header + entry, "utf-8");
+    fsSync.appendFileSync(file, redactOutbound(header + entry), "utf-8");
   } catch (err: any) {
     console.warn(`[QA REVIEW] ⚠️ Failed to write QA_REVIEW.md: ${err.message}`);
   }

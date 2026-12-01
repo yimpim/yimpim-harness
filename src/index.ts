@@ -49,6 +49,7 @@ import { answerFromProject, verifyQuestionsFromCode } from "./questionVerify.js"
 import { mergeUnique, renderUserDocuments, resolveReferenceDir, userNamedFiles } from "./userFiles.js";
 import { projectFacts, runDesign } from "./designer.js";
 import { markStep } from "./manualSteps.js";
+import { allowEnvNames } from "./outputRedaction.js";
 import { plainUnchecked } from "./unchecked.js";
 import { runLogoStages, type LogoQuestion } from "./logoStages.js";
 import { openLogoMeasure } from "./logoMeasure.js";
@@ -4388,6 +4389,7 @@ async function main(): Promise<void> {
       overrides: args.overrides,
     });
     config = resolved.config;
+    allowEnvNames(config.safety?.passEnv ?? []);
     if (resolved.sourcePath) console.log(`[CONFIG] ${resolved.sourcePath}`);
     else console.log(`[CONFIG] built-in defaults (no config file; run \`yimpim init\` to create one)`);
     for (const note of resolved.applied) console.log(`[CONFIG] override: ${note}`);

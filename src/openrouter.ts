@@ -5,7 +5,7 @@ import { runControl, AbortedError } from "./remote/control.js";
 import { hasPinnedInput, writeRawAbove } from "./terminalInput.js";
 import { trackCall } from "./liveCalls.js";
 import { redactMessages } from "./redact.js";
-import { tuneRequest, isReasoningRejected, isPriceCapMiss } from "./requestTuning.js";
+import { tuneRequest, isReasoningRejected, isPriceCapMiss, isDataPolicyMiss } from "./requestTuning.js";
 
 /**
  * Unified OpenRouter app attribution headers sent on every outbound request to openrouter.ai
@@ -848,6 +848,13 @@ export class OpenRouterClient {
                 console.log(
                   `[${agent}] No provider for ${model} is under your price cap (${cap?.prompt ?? "no cap"} prompt / ${cap?.completion ?? "no cap"} completion, dollars per million tokens). ` +
                     `Raise deepseek.maxPromptPrice and deepseek.maxCompletionPrice, or set them to 0 for no cap.`
+                );
+              }
+
+              if (isDataPolicyMiss(response.status, errorBody, (bodyPayload.provider as { data_collection?: string } | undefined)?.data_collection === "deny")) {
+                console.log(
+                  `[${agent}] No provider for ${model} promises not to keep or train on prompts, so the call was not made. ` +
+                    `Pick another model, or set safety.denyDataCollection to false to allow it.`
                 );
               }
 

@@ -27,6 +27,8 @@ import {
   readInstalledLifecycleScripts,
 } from "./nativeRebuild.js";
 import { javaAwareEnv, probeJava, winSafeCommand } from "./capabilities.js";
+import { redactForModel } from "./outputRedaction.js";
+import { scrubbedEnv } from "./sandboxRunTest.js";
 import {
   ECOSYSTEMS,
   assessPackage,
@@ -2736,7 +2738,9 @@ export class AgentTools {
       );
     }
 
-    const env = javaAwareEnv(probeJava());
+    // A command never sees this tool's own keys or tokens, whatever the model was told to run.
+    const passEnv = this.config.safety?.passEnv ?? [];
+    const env = scrubbedEnv(javaAwareEnv(probeJava()), passEnv);
     const found = resolveExecutable(decision.argv[0], decision.cwd, env);
     if (!found) {
       return (
@@ -2851,7 +2855,7 @@ export class AgentTools {
       : result.timedOut
         ? `[FAIL: timed out] ${label}`
         : `[FAIL: exit ${result.code}] ${label}`;
-    const text = `${headline}\n${result.output}`;
+    const text = `${headline}\n${redactForModel(result.output, process.env, passEnv)}`;
     // A failure is remembered so an identical retry on an unchanged tree is
     // answered instantly instead of re-running (and re-asking about) it.
     if (!result.ok) this.commandMemo.set(memoKey, text);

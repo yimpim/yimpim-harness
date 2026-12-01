@@ -28,6 +28,7 @@ import { Persona, type RoleInfoWire } from "../models.js";
 import { appendHistoryEntry, HistoryEntry, readTaskSnapshot } from "./historyLog.js";
 import type { UsageTotalsWire } from "../usageLedger.js";
 import { roadmapStateWire, type RoadmapWire } from "../roadmap.js";
+import { redactDeep } from "../outputRedaction.js";
 
 /** Why the relay ended a session. */
 export type SessionEndReason = "unpaired" | "evicted" | "phone_replaced" | "account_deleted";
@@ -576,6 +577,8 @@ export class RemoteSession {
     // content, so redacting the phone-visible log must not blind usage counts.
     this.telemetry.observeEvent(kind, payload);
     if (this.opts.redactLogs && REDACTED_EVENT_KINDS.has(kind)) return;
+    // Secrets are taken out here, on this machine, before the saved history and before anything is sealed for the relay.
+    payload = redactDeep(payload);
 
     const at = new Date().toISOString();
 
@@ -686,7 +689,7 @@ export class RemoteSession {
     if (!this.connected) return;
     for (const { eventId, kind, payload: stored, at } of entries) {
       if (this.opts.redactLogs && REDACTED_EVENT_KINDS.has(kind)) continue;
-      const payload = forRemote(kind, stored as Record<string, unknown>);
+      const payload = forRemote(kind, redactDeep(stored as Record<string, unknown>));
       if (payload === null) continue;
       this.outbox.push(
         seal(this.key, this.sessionId, this.seq++, {

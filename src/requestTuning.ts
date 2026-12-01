@@ -24,6 +24,8 @@ export interface DeepseekTuning {
 export interface TuningConfig {
   provider?: { sort?: ProviderSort };
   deepseek?: DeepseekTuning;
+  /** True: only providers that do not store or train on prompts may serve a call. */
+  safety?: { denyDataCollection?: boolean };
 }
 
 export interface Tuned {
@@ -58,6 +60,7 @@ export function tuneRequest(
       provider.max_price = { ...(prompt > 0 ? { prompt } : {}), ...(completion > 0 ? { completion } : {}) };
     }
   }
+  if (cfg?.safety?.denyDataCollection === true) provider.data_collection = "deny";
   if (Object.keys(provider).length > 0) out.provider = provider;
 
   // A call that must think (a security judge) asks for it by name, whatever the settings turn off for this agent and whatever the model does when it is
@@ -76,6 +79,11 @@ export function tuneRequest(
 /** A refusal of the `reasoning` field itself (the model cannot turn it off), as opposed to any other bad request. */
 export function isReasoningRejected(status: number, body: string): boolean {
   return (status === 400 || status === 422) && /reasoning/i.test(body);
+}
+
+/** No provider for the model keeps prompts private, so OpenRouter did not run the call. */
+export function isDataPolicyMiss(status: number, body: string, sentDeny: boolean): boolean {
+  return sentDeny && (status === 404 || status === 400) && /data.?(policy|collection)|no endpoints found/i.test(body);
 }
 
 /** No provider for the model is under the price cap: OpenRouter does not run the request. */

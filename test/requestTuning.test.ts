@@ -5,7 +5,7 @@ import { tuneRequest, isReasoningRejected, isPriceCapMiss, isDeepseek } from "..
 import { ConfigSchema } from "../src/config.js";
 
 const DS = "deepseek/deepseek-v4.1-flash-1017";
-const defaults = ConfigSchema.parse({ models: { discovery: ["x/y"], planner: ["x/y"], editor: ["x/y"], repair: ["x/y"], verifier: ["x/y"] } } as any);
+const defaults = ConfigSchema.parse({ models: { discovery: ["x/y"], planner: ["x/y"], editor: ["x/y"], repair: ["x/y"], verifier: ["x/y"] }, safety: { denyDataCollection: false } } as any);
 
 describe("DeepSeek settings", () => {
   test("the defaults are throughput, the 0.30 / 0.75 caps, and thinking off for Discovery and Editor", () => {

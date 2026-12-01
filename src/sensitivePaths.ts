@@ -13,6 +13,9 @@ export const DEFAULT_BLOCKED_FILE_PATTERNS = [
   "*.pfx",
   "*.p8",
   ".env",
+  // Cloudflare Workers local secrets. Supabase's own .env is caught by ".env": patterns match the file name.
+  ".dev.vars",
+  ".dev.vars.*",
   "*.env",
   "*.env.*",
   "id_rsa",

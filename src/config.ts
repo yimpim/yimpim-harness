@@ -237,6 +237,10 @@ export const ConfigSchema = z.object({
     .object({
       blockedDirectories: additive(DEFAULT_BLOCKED_DIRECTORIES),
       blockedFilePatterns: additive(DEFAULT_BLOCKED_FILE_PATTERNS),
+      /** Ask OpenRouter to use only providers that do not store or train on prompts. A model with no such provider fails with a clear message. */
+      denyDataCollection: z.boolean().default(true),
+      /** Names of environment variables commands may see and models may be shown, though they look like secrets. Empty: none. */
+      passEnv: z.array(z.string()).default([]),
     })
     .prefault({}),
   recovery: z

@@ -390,6 +390,21 @@ export const SETTINGS: SettingDef[] = [
       "More filename globs the editor may never touch. Your entries are added to the built-in list (keys, certificates, .env, credentials files, ...); a built-in entry cannot be removed.",
   },
 
+  {
+    key: "safety.passEnv",
+    type: "string[]",
+    group: "Safety",
+    description:
+      "Environment variable names that commands may use and models may see, though they look like secrets (for example a publishable key). Everything else that looks like a key or token is hidden from commands and output.",
+  },
+  {
+    key: "safety.denyDataCollection",
+    type: "boolean",
+    group: "Safety",
+    description:
+      "Only use model providers that do not store or train on your prompts (OpenRouter's data_collection: deny). On by default. Turn it off only if a model you need has no such provider.",
+  },
+
   // ---- Interaction -----------------------------------------------------------
   {
     key: "interaction.autonomous",
