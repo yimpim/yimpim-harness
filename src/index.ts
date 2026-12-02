@@ -182,7 +182,7 @@ import {
 import { resolveConfig, locateConfigFile, writeSetting, clearSetting } from "./settings.js";
 import { globalConfigPath } from "./globalConfig.js";
 import { type SpecialistCommand, type SpecialistChoice, unsetRoles, shouldAsk, hasBeenAsked, markAsked, promptLines, specialistChoices, fallbackHint } from "./specialistPrompt.js";
-import { PERSONAS, Persona, unsetLabel, candidatesFor, catalogFor, chainProblem, fetchCatalog, fetchImageCatalog, formatModel, roleInfoWire, type CatalogModel } from "./models.js";
+import { PERSONAS, activePersonas, Persona, unsetLabel, candidatesFor, catalogFor, chainProblem, fetchCatalog, fetchImageCatalog, formatModel, roleInfoWire, type CatalogModel } from "./models.js";
 import { DEFAULT_TEAM, applyPicturePairs, costMark, isFilled, keepRole } from "./team.js";
 import { p as wizard, answered, canRunWizard, withExclusiveStdin, WizardCancelled, ESC_HINT } from "./wizard/prompts.js";
 import { checkKey, describeKey, looksLikeOpenRouterKey, maskKey, sanitize, spendLimitWarning } from "./wizard/keyCheck.js";
@@ -569,11 +569,11 @@ async function pushModels(session: RemoteSession, config: AgentConfig, repoRoot:
   const facts = await modelFacts();
   const listed = new Set([...PERSONAS.flatMap((p) => config.models[p.key] ?? []), ...Object.values(DEFAULT_TEAM).flat()]);
   const known = Object.fromEntries([...listed].flatMap((id) => (facts.has(id) ? [[id, facts.get(id)!]] : [])));
-  session.pushModelConfig(currentModelConfig(config), locateConfigFile(repoRoot) ? "project" : "global", roleInfoWire(), known);
+  session.pushModelConfig(currentModelConfig(config), locateConfigFile(repoRoot) ? "project" : "global", roleInfoWire({ venture: config.venture.enabled }), known);
 }
 
 function currentModelConfig(config: AgentConfig): { role: Persona; chain: string[] }[] {
-  return PERSONAS.map((p) => ({ role: p.key, chain: isFilled(p.key) ? [] : config.models[p.key] ?? [] }));
+  return activePersonas({ venture: config.venture.enabled }).map((p) => ({ role: p.key, chain: isFilled(p.key) ? [] : config.models[p.key] ?? [] }));
 }
 
 /**
@@ -1121,7 +1121,7 @@ async function changeModel(config: AgentConfig, repoRoot: string, preselect?: Pe
           await wizard.select<Persona>({
             message: `Which role?  ${ESC_HINT}`,
             maxItems: 20,
-            options: PERSONAS.map((p) => ({
+            options: activePersonas({ venture: config.venture.enabled }).map((p) => ({
               value: p.key,
               // One column width for every role, and long chains wrap at a "→" under their own first model, not at the left margin.
               label: roleRow(p.label, config.models[p.key], unsetLabel(p, (k) => PERSONAS.find((x) => x.key === k)?.label ?? k), {
@@ -5962,7 +5962,7 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
     () => {
       let close: () => void = () => {};
       const panel = new ModelPanel({
-        personas: PERSONAS,
+        personas: activePersonas({ venture: config.venture.enabled }),
         current: (role) => modelQueue.current(role),
         pending: (role) => modelQueue.pendingFor(role),
         candidates: async (persona) => {

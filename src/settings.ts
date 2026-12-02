@@ -30,6 +30,8 @@ export interface SettingDef {
   group: string;
   /** Marks settings most users will want to change. */
   common?: boolean;
+  /** Only offered while this boolean setting is on (for example the Venture Studio skill's own switch). */
+  requires?: string;
 }
 
 export const SETTINGS: SettingDef[] = [
@@ -162,6 +164,26 @@ export const SETTINGS: SettingDef[] = [
     type: "string[]",
     group: "Models",
     description: "Optional. Working out why an install failed. Unset: models.repair, then models.editor.",
+  },
+  {
+    key: "venture.enabled",
+    type: "boolean",
+    group: "Venture Studio",
+    description: "Turns on the Venture Studio skill (npm run venture): it finds, judges and builds small software ideas within a dollar cap. Off by default. Turning it on also shows the Scout and Inventor model settings.",
+  },
+  {
+    key: "models.scout",
+    type: "string[]",
+    group: "Models",
+    requires: "venture.enabled",
+    description: "Venture Studio. The Scout, which checks each idea's business case against real posts. Unset: models.planner.",
+  },
+  {
+    key: "models.inventor",
+    type: "string[]",
+    group: "Models",
+    requires: "venture.enabled",
+    description: "Venture Studio. The Inventor, which finds the ideas. Unset: models.planner. The build and its reviewers use models.editor, models.judges and models.verifier.",
   },
   {
     key: "models.judges",
@@ -452,6 +474,11 @@ export const SETTINGS: SettingDef[] = [
   },
 ];
 
+/** The settings a person is offered: those whose skill is switched on. A hidden setting still reads and writes by its key. */
+export function availableSettings(config: unknown, defs: readonly SettingDef[] = SETTINGS): SettingDef[] {
+  return defs.filter((d) => !d.requires || getByPath(config, d.requires) === true);
+}
+
 export function findSetting(key: string): SettingDef | undefined {
   return SETTINGS.find((s) => s.key === key);
 }
@@ -706,9 +733,10 @@ export function generateStarterConfig(): string {
   // emitted quoted rather than as a YAML alias reference.
   const scalar = (v: unknown) => yaml.stringify(v, { lineWidth: 0 }).trim();
 
-  const groups = [...new Set(SETTINGS.map((s) => s.group))];
+  const offered = availableSettings(undefined);
+  const groups = [...new Set(offered.map((s) => s.group))];
   for (const group of groups) {
-    const defs = SETTINGS.filter((s) => s.group === group);
+    const defs = offered.filter((s) => s.group === group);
     out.push(`# ---- ${group} ${"-".repeat(Math.max(3, 58 - group.length))}`);
 
     for (const section of [...new Set(defs.map((d) => d.key.split(".")[0]))]) {

@@ -62,6 +62,8 @@ export const ROLE_ABOUT: Record<Persona, RoleAbout> = {
   existence: part("intake", "hidden", "First look at what already exists, unless Intake has its own model."),
   logoImage: part("designer", "paint", "Draws the logo board and the large redraw. Without one, logos are drawn the simple way."),
   logoTrace: part("designer", "trace", "Rebuilds the chosen logo as SVG."),
+  scout: part("planner", "hidden", "Venture Studio: checks each idea's business case against real posts and searches."),
+  inventor: part("planner", "hidden", "Venture Studio: finds the small software ideas from real posts."),
 };
 
 const PICTURE_PAIRS: [Persona, Persona][] = [

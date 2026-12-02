@@ -8,6 +8,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { redactDeep, redactOutbound } from "../outputRedaction.js";
 import { Budget, BudgetExceeded, type Scope } from "./budget.js";
+import { readRollup, RunLedger, stageOfScope, type Rollup } from "./ledger.js";
+import { candidatesOf, CANDIDATES_FILE, markBuilt, readCandidates, type Candidate, type CandidatesFile } from "./candidates.js";
+import { Feed } from "./feed.js";
+import { BuildPool, MIN_FURTHER_BUILD } from "./pool.js";
+import { writeHandoff } from "./handoff.js";
 import { checkGrounding, keywordQuery, verifyQuotes, type Alternative, type Evidence } from "./evidence.js";
 import { DEFAULT_DOMAINS, TURN_RESERVE, estimateToolFees, normalizeWeb, scoutTools, topUp, type WebResult } from "./scout.js";
 import { ensureAdjacent, MAX_USERS_FOR_GOAL, UNPROVEN_WTP_CAP, usersForGoal, addToBlacklist, emptyBlacklist, namesIncumbent, parseAngle, firstJson, numberIdeas, parseCaseReply, parseChecks, parseIdeas, parseQueries, parseScores, rankIdeas, stageLimits, type Idea, type Ranked } from "./funnel.js";
@@ -27,6 +32,14 @@ export interface RunOptions {
   topic?: string;
   /** Stop after the ideas are found and judged: nothing is built, and the whole budget may go to this stage. */
   ideasOnly?: boolean;
+  /** Builds that may run at once (default 1). */
+  maxParallel?: number;
+  /** After the first build, start the next idea that cleared the bar while enough of the build allowance is left. */
+  continueWithinBudget?: boolean;
+  /** Ask a person before each build: yes, no, or pick another candidate. Needs `deps.confirm`. */
+  confirmBuild?: boolean;
+  /** Take a still picture of each built site for its hand-off page (needs a browser; default on). */
+  screenshot?: boolean;
   /** How many times the search starts over when the judges reject everything. */
   rounds?: number;
   /** The lowest average (out of 10) an idea may have to be built. */
@@ -56,10 +69,12 @@ export interface ResearchPlan {
 }
 
 export interface Deps {
+  /** The gate before a build: what the person answers about this candidate, with the others they could pick instead. */
+  confirm?(o: { candidate: Candidate; others: Candidate[] }): Promise<"yes" | "no" | { pick: string }>;
   /** One call to a role's models. The cost reaches the run through `subscribeCost`, as it does for every model call in the harness. */
   ask(o: { role: Role; models: string[]; system: string; user: string; reason: string }): Promise<string>;
   /** Told the price of each call as it is recorded. Returns a function that stops listening. */
-  subscribeCost(cb: (usd: number) => void): () => void;
+  subscribeCost(cb: (usd: number, who?: { role: string; model: string }) => void): () => void;
   /** Real posts for each search phrase, numbered from `startAt`. */
   research(queries: string[], startAt: number): Promise<Evidence[]>;
   /** One Scout turn: the model runs OpenRouter's search and fetch tools and what they retrieved comes back as results. Optional: without it there is no web scout. */
@@ -125,7 +140,24 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
   fs.mkdirSync(runDir, { recursive: true });
   const result: RunResult = { runDir, ranked: [], rounds: [], built: [], spent: 0 };
   let active: Scope | undefined;
-  const stop = deps.subscribeCost((c) => active?.add(c));
+  const ledger = RunLedger.forRun(runDir);
+  const feed = new Feed(runDir);
+  feed.emit({ type: "run_started", budget: opts.budget, ...(opts.buildBudget ? { buildBudget: opts.buildBudget } : {}), mode: "discovery" });
+  feed.emit({ type: "stage", stage: "discovery" });
+  /** Spend that reaches the run from a model call: counted against the scope in force and written to the ledger under its stage. */
+  const stop = deps.subscribeCost((c, who) => {
+    active?.add(c);
+    if (active) {
+      const at = stageOfScope(active.name);
+      ledger.record({ stage: at.stage, slug: at.slug, role: who?.role ?? "UNKNOWN", model: who?.model, cost: c });
+    }
+  });
+  /** Spend that does not come through a model call (a search, the extra a tool turn costs): counted and written to the ledger the same way. */
+  const charge = (scope: Scope, cost: number, role: string): void => {
+    scope.add(cost);
+    const at = stageOfScope(scope.name);
+    ledger.record({ stage: at.stage, slug: at.slug, role, cost });
+  };
   const bar = opts.bar ?? 6;
   const maxRounds = Math.max(1, opts.rounds ?? 3);
   const plan: ResearchPlan = opts.research ?? { publicSources: true, webScout: false, scoutTurns: 2, domains: DEFAULT_DOMAINS, local: [] };
@@ -180,7 +212,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
             try {
               braveUsed++;
               round.braveSearches++;
-              find.add(plan.brave.costPerSearch);
+              charge(find, plan.brave.costPerSearch, "BRAVE");
               gathered.push(...braveToEvidence(await deps.brave({ query: q, site: null }), gathered.length + 1, new Set(gathered.map((g) => g.url)), 6, plan.brave.maxText));
             } catch (err) {
               braveFailed = true;
@@ -204,7 +236,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
             try {
               const got = await deps.scout({ models: opts.models.scout ?? opts.models.generator, system: WEB_SCOUT_SYSTEM, user: webScout(area, searches), tools: scoutTools(plan.domains), reason: `Round ${n}: web scout ${t + 1}/${turns}` });
               // The reported price is already on the run; this adds only what searching and fetching would have cost beyond it.
-              find.add(topUp(got.reportedCost, got.results.length));
+              charge(find, topUp(got.reportedCost, got.results.length), "SCOUT");
               const fresh = normalizeWeb(got.results, plan.domains, 1, seen);
               for (const f of fresh) seen.add(f.url);
               gathered.push(...fresh);
@@ -283,7 +315,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
                 if (braveUsed >= plan.brave.maxSearches) break;
                 braveUsed++;
                 round.braveSearches++;
-                find.add(plan.brave.costPerSearch);
+                charge(find, plan.brave.costPerSearch, "BRAVE");
                 const seen = new Set([...allPosts, ...researchPosts, ...fresh].map((p) => p.url));
                 const found = braveToEvidence(await deps.brave({ query: check.query, site: cleanSite(check.site) }), allPosts.length + researchPosts.length + fresh.length + 1, seen, 12, plan.brave.maxText);
                 fresh.push(...found);
@@ -341,6 +373,9 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
       result.stoppedBy = err.message;
     }
     writeSafe(path.join(runDir, "evidence.json"), allPosts);
+    const candidates = candidatesOf(everyone);
+    writeSafe(path.join(runDir, CANDIDATES_FILE), { runId: opts.runId, createdAt: new Date().toISOString(), bar, ...(opts.topic ? { topic: opts.topic } : {}), candidates } satisfies CandidatesFile);
+    for (const r of passed) feed.emit({ type: "idea_cleared_bar", idea: r.idea.id, name: r.idea.name, round: result.rounds.length });
     result.ranked = passed.length ? result.rounds.at(-1)!.ranked : [...everyone].sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
 
     if (passed.length === 0) {
@@ -348,83 +383,23 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
       if (opts.onFail === "dossier" && everyone.length > 0) await dossier(result, runDir, find, opts, ask, deps);
       return finish(result, runDir, opts, budget, deps, `No idea cleared the bar of ${bar}/10 in ${result.rounds.length} round${result.rounds.length === 1 ? "" : "s"}. Nothing was built.${opts.onFail === "dossier" ? " A research note on the best of them was written (DOSSIER.md)." : " The run was cancelled so the rest of the budget is kept."}`);
     }
-    if (opts.ideasOnly) return finish(result, runDir, opts, budget, deps, "Ideas only: nothing was built. The ones marked survived are the ones that would have been.");
+    if (opts.ideasOnly) return finish(result, runDir, opts, budget, deps, "Ideas only: nothing was built. The ideas that cleared the bar are saved with their evidence in candidates.json; build one with --build <run-id>/<idea-slug>.");
 
-    // ------------------------------------------------------------------ stage 2: build each survivor in its own folder
-    active = undefined;
-    const survivors = passed.map((p) => p.idea);
-    const buildLimit = Math.min(budget.remaining - limits.launch, limits.build);
-    if (buildLimit < 0.5) return finish(result, runDir, opts, budget, deps, "Not enough budget is left to build anything.");
-    const share = buildLimit / survivors.length;
-    deps.log(`[VENTURE] Stage 2: building ${survivors.length} prototype(s), up to ${usd(share)} each.`);
-    const live = new Map<string, number>();
-    const total = (): number => [...live.values()].reduce((a, b) => a + b, 0);
-    result.built = await Promise.all(
-      survivors.map(async (idea): Promise<Built> => {
-        const dir = path.join(runDir, idea.id);
-        const log: string[] = [];
-        const built = await deps.build({
-          dir,
-          brief: brief(idea),
-          task: buildTask(idea),
-          limitUsd: share,
-          shouldStop: (spentHere) => {
-            live.set(idea.id, spentHere);
-            return budget.spent + total() >= opts.budget - limits.launch ? "the part of the budget set aside for building is used up" : undefined;
-          },
-          onLine: (line) => {
-            log.push(line);
-            if (log.length > 4000) log.splice(0, 1000);
-          },
-        });
-        budget.add(built.spent, `build:${idea.id}`);
-        live.delete(idea.id);
-        writeSafe(path.join(dir, ".venture", "build.log"), log.join("\n"));
-        const sweep = deps.sweep(dir);
-        deps.log(`[VENTURE] ${idea.name}: ${built.ok ? "built" : `stopped (${built.stopped ?? `exit ${built.exitCode}`})`} for ${usd(built.spent)}.`);
-        return { idea, dir, build: built, sweep, launchSpent: 0, launch: "skipped" };
-      })
-    );
-    deps.log(table(result, budget));
-
-    // ------------------------------------------------------------------ stage 3: launch material, one idea at a time so each cost is its own
-    const launchEach = Math.min(limits.launch, budget.remaining) / result.built.length;
-    deps.log(`[VENTURE] Stage 3: writing launch kits (up to ${usd(launchEach)} each). Nothing is posted or sent.`);
-    for (const b of result.built) {
-      if (!b.build?.ok) {
-        b.note = "Not written: the build did not finish.";
-        continue;
-      }
-      const scope = budget.scope(`launch:${b.idea.id}`, launchEach);
-      active = scope;
-      try {
-        const reply = await ask(scope, "ADVISOR", opts.models.advisor, LAUNCH_SYSTEM, launchInput(b.idea), `Launch kit for ${b.idea.name}`);
-        const kit = parseKit(reply);
-        if (!kit) {
-          b.launch = "skipped";
-          b.note = "The launch kit reply could not be read.";
-        } else {
-          writeSafe(path.join(b.dir, "LAUNCH_KIT.md"), kitMarkdown(b.idea, kit));
-          writeSafe(path.join(b.dir, "actions.json"), actions(b.idea, kit, new Date().toISOString()));
-          b.launch = "written";
-        }
-      } catch (err) {
-        if (err instanceof BudgetExceeded) {
-          b.launch = "budget";
-          b.note = "Not written: the budget ran out.";
-          result.stoppedBy ??= err.message;
-        } else {
-          b.note = `Not written: ${String((err as Error).message).slice(0, 100)}`;
-        }
-      } finally {
-        b.launchSpent = scope.spent;
-        active = undefined;
-      }
-    }
-    return finish(result, runDir, opts, budget, deps);
+    // ------------------------------------------------------------------ stages 2 and 3: build, write the launch kits and the hand-off pages
+    const queue = opts.continueWithinBudget ? candidates.filter((c) => c.clearedBar) : candidates.filter((c) => c.kept);
+    return await stageBuild({ opts, deps, budget, limits, ledger, feed, result, runDir, ask, setActive: (scope) => void (active = scope), candidates }, queue, "SUMMARY.md");
   } finally {
     stop();
+    ledger.close();
   }
+}
+
+/** A finished build's spend, by the role that spent it; one row when only the total is known. */
+export function writeBuildToLedger(ledger: RunLedger, slug: string, built: { spent: number; byRole?: Record<string, number> }): void {
+  const parts = Object.entries(built.byRole ?? {});
+  const known = parts.reduce((a, [, c]) => a + c, 0);
+  for (const [role, cost] of parts) ledger.record({ stage: "build", slug, role, cost });
+  if (built.spent - known > 0.000001) ledger.record({ stage: "build", slug, role: parts.length ? "OTHER" : "BUILD", cost: built.spent - known });
 }
 
 /** A short research note on the best rejected ideas, so a failed run still leaves something to act on. */
@@ -446,11 +421,22 @@ async function dossier(result: RunResult, runDir: string, scope: Scope, opts: Ru
   if (notes.length > 2) writeSafe(path.join(runDir, "DOSSIER.md"), notes.join("\n"));
 }
 
-function finish(result: RunResult, runDir: string, opts: RunOptions, budget: Budget, deps: Deps, reason?: string): RunResult {
+function finish(result: RunResult, runDir: string, opts: RunOptions, budget: Budget, deps: Deps, reason?: string, summaryName = "SUMMARY.md"): RunResult {
   result.spent = budget.spent;
-  writeSafe(path.join(runDir, "SUMMARY.md"), summary(result, opts, budget, reason));
-  deps.log(`[VENTURE] Done. ${usd(budget.spent)} of ${usd(opts.budget)} spent. Read ${path.join(runDir, "SUMMARY.md")}`);
+  writeSafe(path.join(runDir, summaryName), summary(result, opts, budget, reason, readRollup(runDir)));
+  deps.log(`[VENTURE] Done. ${usd(budget.spent)} of ${usd(opts.budget)} spent. Read ${path.join(runDir, summaryName)}`);
   return result;
+}
+
+/** The two kinds of spend, read from the run's ledger and kept apart: finding and judging ideas, and building each one. */
+export function costLines(rollup: Rollup | undefined, budget: Budget): string[] {
+  const discovery = rollup ? rollup.discovery : budget.spentOn("diverge");
+  const lines = [`**Discovery cost: ${usd(discovery)}** (the Scout, the Inventor, Brave Search and the judges who score each idea).`];
+  const slugs = rollup ? Object.keys(rollup.build) : [];
+  if (slugs.length === 0) return [...lines, "**Build cost:** nothing was built."];
+  lines.push("", "**Build cost** (each venture on its own):", "", "| Venture | Build cost | Roles |", "|---|---|---|");
+  for (const slug of slugs) lines.push(`| ${slug} | ${usd(rollup!.build[slug]!)} | ${Object.entries(rollup!.buildRoles[slug] ?? {}).map(([k, v]) => `${k} ${usd(v)}`).join(", ")} |`);
+  return lines;
 }
 
 // ---------------------------------------------------------------------------------------------------------------- reading a launch kit
@@ -530,11 +516,11 @@ function table(r: Pick<RunResult, "ranked" | "built">, budget: Budget): string {
   return [`  #   idea                          scores            state          spend`, ...rows, `  total ${usd(budget.spent)}`].join("\n");
 }
 
-function summary(r: RunResult, opts: RunOptions, budget: Budget, reason?: string): string {
+function summary(r: RunResult, opts: RunOptions, budget: Budget, reason?: string, rollup?: Rollup | null): string {
   const lines: string[] = [`# Venture run ${opts.runId}`, "", `Spent ${usd(budget.spent)} of ${usd(opts.budget)}. Bar to build: ${opts.bar ?? 6}/10.${opts.topic ? ` Seed: ${opts.topic}` : ""}`, `Posts came from: ${[...new Set(r.rounds.flatMap((x) => Object.keys(x.sources)))].join(", ") || "none"}.`];
   if (reason) lines.push("", `**Result:** ${reason}`);
   if (r.stoppedBy) lines.push("", `**Budget stop:** ${r.stoppedBy}`);
-  lines.push("", `Research and judging cost ${usd(budget.spentOn("diverge"))}.`, "", "## Rounds", "", "| Round | Searched | Real posts | Proposed | Thrown out | Judged | Cleared the bar |", "|---|---|---|---|---|---|---|");
+  lines.push("", ...costLines(rollup ?? undefined, budget), "", "## Rounds", "", "| Round | Searched | Real posts | Proposed | Thrown out | Judged | Cleared the bar |", "|---|---|---|---|---|---|---|");
   for (const x of r.rounds) lines.push(`| ${x.n} | ${x.area.slice(0, 50).replace(/\|/g, "/")} | ${x.posts} | ${x.proposed} | ${x.ungrounded.length} | ${x.ranked.length} | ${x.ranked.filter((q) => q.survived).length} |`);
   for (const x of r.rounds) if (x.ungrounded.length) lines.push("", `Round ${x.n} thrown out as not supported by the posts: ${x.ungrounded.map((u) => `${u.name} (${u.reason})`).join("; ")}`);
   lines.push("", "## Ideas", "", "| # | Idea | Feasibility | Pay | Different | Result | Spend |", "|---|---|---|---|---|---|---|");
@@ -555,4 +541,215 @@ function summary(r: RunResult, opts: RunOptions, budget: Budget, reason?: string
   }
   lines.push("", "## Read this first", "", "- Every idea rests on real posts that this program fetched and checked word for word. That shows people complain about the problem. It does not show they would pay.", "- 'Already exists' comes from searching GitHub and Hacker News launches. It misses paid products, so the judges also use what they know.", "- A judge's score is a model's opinion. Real people trying the prototype is the test.", "- Nothing has been posted, emailed or published.");
   return lines.join("\n") + "\n";
+}
+
+// ---------------------------------------------------------------------------------------------------------------- stage 2 and 3
+
+interface BuildEnv {
+  opts: RunOptions;
+  deps: Deps;
+  budget: Budget;
+  limits: { diverge: number; build: number; launch: number };
+  ledger: RunLedger;
+  feed: Feed;
+  result: RunResult;
+  runDir: string;
+  ask: Ask;
+  setActive(scope: Scope | undefined): void;
+  /** Every saved candidate, so a person can pick another one at the gate. */
+  candidates: Candidate[];
+}
+
+/**
+ * Builds the ideas in `queue`, in their own folders, then writes a launch kit and HANDOFF.html for each one that was built.
+ * How many run at once and whether more are pulled from the queue is set by `maxParallel` and `continueWithinBudget`; with `confirmBuild`
+ * a person is asked before each build and may stop or pick another candidate.
+ */
+async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string, reason?: string): Promise<RunResult> {
+  const { opts, deps, budget, limits, ledger, feed, result, runDir, ask } = env;
+  env.setActive(undefined);
+  const buildLimit = Math.min(budget.remaining - limits.launch, limits.build);
+  if (buildLimit < 0.5) return finish(result, runDir, opts, budget, deps, "Not enough budget is left to build anything.", summaryName);
+  const fill = !!opts.continueWithinBudget;
+  const parallel = Math.max(1, Math.floor(opts.maxParallel ?? 1));
+  const pool = new BuildPool({ limit: buildLimit, parallel, fill, minNext: 0.5 });
+  const todo = fill ? [...queue] : queue.slice(0, Math.max(1, opts.survivors));
+  deps.log(`[VENTURE] Stage 2: building ${fill ? "up to " : ""}${todo.length} prototype(s) from an allowance of ${usd(buildLimit)}${parallel > 1 ? `, ${parallel} at a time` : ""}${fill ? `, pulling the next idea while at least ${usd(MIN_FURTHER_BUILD)} is left` : ""}.`);
+  feed.emit({ type: "stage", stage: "build" });
+
+  const live = new Map<string, number>();
+  const total = (): number => [...live.values()].reduce((a, b) => a + b, 0);
+  const done: { order: number; built: Built }[] = [];
+  let next = 0;
+  let started = 0;
+  let stopAll = false;
+  let gate: Promise<unknown> = Promise.resolve();
+
+  /** Takes the next candidate from the queue: asks the person first when asked to, and holds its share of the allowance. */
+  const take = async (): Promise<{ c: Candidate; cap: number; order: number; floor: number } | undefined> => {
+    if (stopAll || next >= todo.length) return undefined;
+    while (opts.confirmBuild && deps.confirm) {
+      const c = todo[next]!;
+      const others = env.candidates.filter((x) => x.slug !== c.slug && !todo.slice(0, next).some((t) => t.slug === x.slug));
+      const answer = await deps.confirm({ candidate: c, others });
+      if (answer === "yes") break;
+      if (answer === "no") {
+        stopAll = true;
+        deps.log("[VENTURE] Stopped before building. The candidates are saved in candidates.json; build one later with --build <run-id>/<idea-slug>.");
+        return undefined;
+      }
+      const picked = env.candidates.find((x) => x.slug === answer.pick);
+      if (!picked) continue;
+      const at = todo.findIndex((t, i) => i > next && t.slug === picked.slug);
+      if (at > next) todo.splice(at, 1);
+      todo.splice(next, 1, picked);
+    }
+    const c = todo[next]!;
+    const cap = pool.start(todo.length - next, started === 0 ? 0.5 : fill ? MIN_FURTHER_BUILD : 0.5);
+    if (cap === 0) {
+      stopAll = true;
+      if (started > 0) deps.log(`[VENTURE] ${usd(pool.free)} of the build allowance is left, too little to start ${c.name}. Stopping here.`);
+      return undefined;
+    }
+    next++;
+    started++;
+    return { c, cap, order: started, floor: started };
+  };
+
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const turn = gate.then(take);
+      gate = turn.catch(() => undefined);
+      const got = await turn;
+      if (!got) return;
+      const { c, cap, order, floor } = got;
+      const idea = c.idea;
+      const dir = path.join(runDir, c.slug);
+      const log: string[] = [];
+      feed.emit({ type: "build_started", idea: c.slug, floor, allowance: cap });
+      const built = await deps.build({
+        dir,
+        brief: brief(idea),
+        task: buildTask(idea),
+        limitUsd: cap,
+        shouldStop: (spentHere) => {
+          live.set(idea.id, spentHere);
+          return budget.spent + total() >= opts.budget - limits.launch ? "the part of the budget set aside for building is used up" : undefined;
+        },
+        onLine: (line) => {
+          log.push(line);
+          if (log.length > 4000) log.splice(0, 1000);
+        },
+      });
+      budget.add(built.spent, `build:${idea.id}`);
+      writeBuildToLedger(ledger, idea.id, built);
+      live.delete(idea.id);
+      pool.finish(cap, built.spent);
+      writeSafe(path.join(dir, ".venture", "build.log"), log.join("\n"));
+      const sweep = deps.sweep(dir);
+      deps.log(`[VENTURE] ${idea.name}: ${built.ok ? "built" : `stopped (${built.stopped ?? `exit ${built.exitCode}`})`} for ${usd(built.spent)}.`);
+      feed.emit({ type: "build_finished", idea: c.slug, floor, ok: built.ok, cost: built.spent });
+      const roll = readRollup(runDir);
+      if (roll) feed.emit({ type: "cost", discovery: roll.discovery, build: roll.build });
+      markBuilt(runDir, c.slug, { folder: dir, ok: built.ok });
+      done.push({ order, built: { idea, dir, build: built, sweep, launchSpent: 0, launch: "skipped" } });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(parallel, Math.max(1, todo.length)) }, worker));
+  result.built = done.sort((a, b) => a.order - b.order).map((d) => d.built);
+  if (result.built.length === 0) return finish(result, runDir, opts, budget, deps, reason ?? "Nothing was built.", summaryName);
+  deps.log(table(result, budget));
+
+  // ------------------------------------------------------------------ stage 3: launch material, one idea at a time so each cost is its own
+  feed.emit({ type: "stage", stage: "launch" });
+  const launchEach = Math.min(limits.launch, budget.remaining) / result.built.length;
+  deps.log(`[VENTURE] Stage 3: writing launch kits (up to ${usd(launchEach)} each). Nothing is posted or sent.`);
+  for (const b of result.built) {
+    if (!b.build?.ok) {
+      b.note = "Not written: the build did not finish.";
+      continue;
+    }
+    const scope = budget.scope(`launch:${b.idea.id}`, launchEach);
+    env.setActive(scope);
+    try {
+      const reply = await ask(scope, "ADVISOR", opts.models.advisor, LAUNCH_SYSTEM, launchInput(b.idea), `Launch kit for ${b.idea.name}`);
+      const kit = parseKit(reply);
+      if (!kit) {
+        b.launch = "skipped";
+        b.note = "The launch kit reply could not be read.";
+      } else {
+        writeSafe(path.join(b.dir, "LAUNCH_KIT.md"), kitMarkdown(b.idea, kit));
+        writeSafe(path.join(b.dir, "actions.json"), actions(b.idea, kit, new Date().toISOString()));
+        b.launch = "written";
+      }
+    } catch (err) {
+      if (err instanceof BudgetExceeded) {
+        b.launch = "budget";
+        b.note = "Not written: the budget ran out.";
+        result.stoppedBy ??= err.message;
+      } else {
+        b.note = `Not written: ${String((err as Error).message).slice(0, 100)}`;
+      }
+    } finally {
+      b.launchSpent = scope.spent;
+      env.setActive(undefined);
+    }
+  }
+
+  // ------------------------------------------------------------------ the hand-off page for each build that finished
+  for (const b of result.built) {
+    if (!b.build?.ok) continue;
+    const cand = env.candidates.find((x) => x.slug === b.idea.id);
+    if (!cand) continue;
+    try {
+      const file = await writeHandoff({ candidate: cand, dir: b.dir, rollup: readRollup(runDir), runId: path.basename(runDir), screenshot: opts.screenshot, write: writeSafe });
+      deps.log(`[VENTURE] ${b.idea.name}: hand-off page written: ${file}`);
+      feed.emit({ type: "package_ready", idea: b.idea.id, file });
+    } catch (err) {
+      deps.log(`[VENTURE] The hand-off page for ${b.idea.name} could not be written: ${String((err as Error).message).slice(0, 100)}`);
+    }
+  }
+  return finish(result, runDir, opts, budget, deps, reason, summaryName);
+}
+
+/**
+ * Builds one candidate that an earlier discovery run saved, without searching again: `--build <run-id>/<idea-slug>`. The build is
+ * written into that run's folder and its spend goes into that run's ledger as build cost.
+ */
+export async function buildFromCandidate(opts: RunOptions & { buildFrom: { runId: string; slug: string } }, deps: Deps): Promise<RunResult> {
+  const runDir = path.join(opts.outDir, opts.buildFrom.runId);
+  const saved = readCandidates(runDir);
+  if (!saved) throw new Error(`No candidates.json in ${runDir}. Run a discovery first (npm run venture -- --ideas-only).`);
+  const cand = saved.candidates.find((c) => c.slug === opts.buildFrom.slug);
+  if (!cand) throw new Error(`No candidate "${opts.buildFrom.slug}" in run ${opts.buildFrom.runId}. Saved: ${saved.candidates.map((c) => c.slug).join(", ") || "none"}.`);
+  if (cand.built?.ok && fs.existsSync(path.join(runDir, cand.slug, "index.html"))) throw new Error(`${cand.slug} was already built (${cand.built.folder}). Remove that folder to build it again.`);
+  const budget = new Budget(opts.budget);
+  const limits = stageLimits(opts.budget, opts.buildBudget);
+  const ledger = RunLedger.forRun(runDir);
+  const feed = new Feed(runDir);
+  const result: RunResult = { runDir, ranked: [], rounds: [], built: [], spent: 0 };
+  let active: Scope | undefined;
+  const stop = deps.subscribeCost((c, who) => {
+    active?.add(c);
+    if (active) {
+      const at = stageOfScope(active.name);
+      ledger.record({ stage: at.stage, slug: at.slug, role: who?.role ?? "UNKNOWN", model: who?.model, cost: c });
+    }
+  });
+  const ask: Ask = async (scope, role, models, system, user, why) => {
+    scope.enter();
+    try {
+      return await deps.ask({ role, models, system, user, reason: why });
+    } finally {
+      scope.leave();
+    }
+  };
+  try {
+    feed.emit({ type: "run_started", budget: opts.budget, ...(opts.buildBudget ? { buildBudget: opts.buildBudget } : {}), mode: "build" });
+    deps.log(`[VENTURE] Building ${cand.name} from run ${opts.buildFrom.runId}. Nothing will be posted or sent.`);
+    return await stageBuild({ opts: { ...opts, survivors: 1, continueWithinBudget: false }, deps, budget, limits, ledger, feed, result, runDir, ask, setActive: (s) => void (active = s), candidates: saved.candidates }, [cand], `BUILD_SUMMARY-${cand.slug}.md`, `Built later from run ${opts.buildFrom.runId}: ${cand.slug}.`);
+  } finally {
+    stop();
+    ledger.close();
+  }
 }

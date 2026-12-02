@@ -1301,3 +1301,332 @@ test("the builder must check that a fixed list in index.html matches the one app
   assert.match(t, /every fixed list or lookup table that appears both in index\.html[^]*and in app\.js[^]*entry for entry/);
   assert.match(t, /fill the page's list from the app\.js table when it loads/);
 });
+
+// ------------------------------------------------------------------------------------------------ Venture Studio: ledger, candidates, gate, skill
+
+import { RunLedger, personaOf, readRollup, stageOfScope } from "../src/venture/ledger.js";
+import { candidatesOf, parseBuildTarget, readCandidates } from "../src/venture/candidates.js";
+import { buildFromCandidate } from "../src/venture/runner.js";
+import { BuildPool, MIN_FURTHER_BUILD } from "../src/venture/pool.js";
+import { buildHandoffHtml, inlineSite } from "../src/venture/handoff.js";
+import { BRAVE_NOTICE, readPreferences, shouldShowBraveNotice, writePreferences } from "../src/venture/preferences.js";
+import { parseRunningCosts, runningTotals } from "../src/venture/funnel.js";
+import { activePersonas, roleInfoWire, PERSONAS } from "../src/models.js";
+import { availableSettings } from "../src/settings.js";
+import { ConfigSchema } from "../src/config.js";
+
+/** A harness whose model calls report a price with the role and model, as the real command does, and whose builds report what each role spent. */
+function studio(plan: Plan, over: Partial<Deps> = {}) {
+  const h = harness(plan, over);
+  const listeners = new Set<(n: number, who?: { role: string; model: string }) => void>();
+  const real = h.deps.ask;
+  h.deps.subscribeCost = (cb) => {
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  };
+  h.deps.ask = async (o) => {
+    for (const cb of listeners) cb(0.02, { role: o.role, model: o.models[0]! });
+    return real(o);
+  };
+  const realBuild = h.deps.build;
+  const starts: { slug: string; limit: number }[] = [];
+  h.deps.build = async (o) => {
+    starts.push({ slug: path.basename(o.dir), limit: o.limitUsd });
+    const built = await realBuild(o);
+    return { ...built, spent: 0.5, byRole: { EDITOR: 0.3, QA: 0.2 } };
+  };
+  return { ...h, starts };
+}
+
+test("the ledger keeps discovery and build apart, and a build row must name its venture", () => {
+  const dir = tmp();
+  const ledger = RunLedger.forRun(dir);
+  ledger.record({ stage: "discovery", role: "PLANNER", model: "m/a", cost: 0.1 });
+  ledger.record({ stage: "discovery", role: "BRAVE", cost: 0.003 });
+  ledger.record({ stage: "build", slug: "alpha", role: "EDITOR", cost: 0.4 });
+  ledger.record({ stage: "build", slug: "alpha", role: "QA", cost: 0.1 });
+  ledger.record({ stage: "build", slug: "beta", role: "EDITOR", cost: 0.25 });
+  ledger.record({ stage: "build", role: "EDITOR", cost: 9 });
+  ledger.record({ stage: "discovery", slug: "alpha", role: "SCOUT", cost: 0.05 });
+  const roll = ledger.rollup();
+  assert.ok(Math.abs(roll.discovery - 0.153) < 1e-9, `discovery ${roll.discovery}`);
+  assert.ok(Math.abs(roll.build.alpha! - 0.5) < 1e-9 && Math.abs(roll.build.beta! - 0.25) < 1e-9);
+  assert.equal(roll.buildTotal, 0.75, "the build row with no venture was refused");
+  assert.deepEqual(Object.keys(roll.buildRoles.alpha!).sort(), ["EDITOR", "QA"]);
+  assert.ok(!("SCOUT" in roll.byRole.build), "a discovery row is never filed under a venture");
+  assert.deepEqual(ledger.rows().filter((r) => r.stage === "discovery").map((r) => r.ventureSlug), [null, null, null]);
+  assert.ok(ledger.rows().find((r) => r.role === "INVENTOR"), "the Planner finding ideas is the Inventor");
+  ledger.close();
+  assert.equal(fs.existsSync(path.join(dir, "usage.json.sqlite")), true);
+  assert.equal(readRollup(dir)!.buildTotal, 0.75, "and it can be read back without touching it");
+  assert.equal(readRollup(tmp()), null);
+  assert.deepEqual([stageOfScope("diverge"), stageOfScope("build:alpha"), stageOfScope("launch:alpha"), stageOfScope(undefined)], [{ stage: "discovery", slug: null }, { stage: "build", slug: "alpha" }, { stage: "build", slug: "alpha" }, { stage: "discovery", slug: null }]);
+  assert.equal(personaOf("planner", "discovery"), "INVENTOR");
+  assert.equal(personaOf("PLANNER", "build"), "PLANNER");
+});
+
+test("a run writes every dollar to the ledger under its stage, and SUMMARY.md shows discovery cost and each venture's build cost", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5 }), h.deps);
+  const slug = r.built[0]!.idea.id;
+  const roll = readRollup(r.runDir)!;
+  assert.ok(roll.discovery > 0 && roll.build[slug]! >= 0.5, JSON.stringify(roll));
+  assert.ok(Math.abs(roll.total - r.spent) < 1e-9, `the ledger (${roll.total}) and the run's own count (${r.spent}) agree`);
+  assert.ok(Object.keys(roll.byRole.discovery).every((k) => ["INVENTOR", "JUDGE", "SCOUT", "BRAVE", "UNKNOWN"].includes(k)), JSON.stringify(roll.byRole.discovery));
+  assert.ok(!("EDITOR" in roll.byRole.discovery) && !("JUDGE" in roll.byRole.build), "no role is counted in the other stage");
+  assert.ok("EDITOR" in roll.buildRoles[slug]! && "QA" in roll.buildRoles[slug]!, "the build's own roles come from its ledger");
+  assert.ok("ADVISOR" in roll.buildRoles[slug]!, "the launch-kit writer is build cost");
+  const summary = read(r.runDir, "SUMMARY.md");
+  assert.match(summary, /\*\*Discovery cost: \$0\.\d\d\*\*/);
+  assert.match(summary, /\*\*Build cost\*\* \(each venture on its own\)/);
+  assert.match(summary, new RegExp(`\\| ${slug} \\| \\$0\\.\\d\\d \\| `));
+});
+
+test("--ideas-only saves the candidates with their evidence and costs, and builds nothing", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["Fee Eater", "Margin Mate"], scores: [8, 7, 8] }] });
+  const r = await runVenture(options(out, { ideasOnly: true, rounds: 1, survivors: 1 }), h.deps);
+  assert.equal(h.starts.length, 0);
+  assert.equal(r.built.length, 0);
+  const saved = readCandidates(r.runDir)!;
+  assert.equal(saved.runId, "run1");
+  assert.equal(saved.bar, 6);
+  assert.ok(saved.candidates.length >= 2);
+  const first = saved.candidates[0]!;
+  assert.equal(first.clearedBar, true);
+  assert.ok(first.verifiedQuotes.length >= 2 && first.verifiedQuotes.every((q) => q.quote.length > 10));
+  assert.equal(first.grounding, "direct");
+  assert.ok(typeof first.scenario === "string" && typeof first.scores.feasibility === "number");
+  assert.deepEqual(Object.keys(first.runningTotals), ["at10", "at100"]);
+  assert.equal(first.idea.id, first.slug);
+  assert.match(read(r.runDir, "SUMMARY.md"), /candidates\.json/);
+  assert.equal(candidatesOf(r.rounds.flatMap((x) => x.ranked), 1).length, 1);
+});
+
+test("--build <run-id>/<slug> builds a saved candidate with no new search, into that run, and keeps the discovery summary", async () => {
+  const out = tmp();
+  const found = studio({ rounds: [{ names: ["Fee Eater", "Margin Mate"], scores: [8, 7, 8] }] });
+  const first = await runVenture(options(out, { ideasOnly: true, rounds: 1, survivors: 1 }), found.deps);
+  const slug = readCandidates(first.runDir)!.candidates[0]!.slug;
+  const discoveryBefore = readRollup(first.runDir)!.discovery;
+  const summaryBefore = read(first.runDir, "SUMMARY.md");
+
+  const later = studio({ rounds: [{ names: ["Never Used"], scores: [1, 1, 1] }] });
+  const built = await buildFromCandidate(options(out, { budget: 6, buildBudget: 5, buildFrom: { runId: "run1", slug }, screenshot: false }) as never, later.deps);
+  assert.equal(later.calls.filter((c) => c.reason.startsWith("Round")).length, 0, "nothing is searched or judged again");
+  assert.deepEqual(later.starts.map((s) => [s.slug, s.limit]), [[slug, 5]]);
+  assert.equal(built.built.length, 1);
+  assert.equal(readRollup(first.runDir)!.discovery, discoveryBefore, "discovery cost is untouched");
+  assert.ok(readRollup(first.runDir)!.build[slug]! >= 0.5, "the build went into the same ledger");
+  assert.equal(read(first.runDir, "SUMMARY.md"), summaryBefore, "the discovery summary is not overwritten");
+  assert.match(read(first.runDir, `BUILD_SUMMARY-${slug}.md`), /Built later from run run1/);
+  assert.equal(readCandidates(first.runDir)!.candidates.find((c) => c.slug === slug)!.built?.ok, true);
+  assert.ok(fs.existsSync(path.join(first.runDir, slug, "HANDOFF.html")));
+
+  await assert.rejects(() => buildFromCandidate(options(out, { budget: 6, buildBudget: 5, buildFrom: { runId: "run1", slug }, screenshot: false }) as never, later.deps), /already built/);
+  await assert.rejects(() => buildFromCandidate(options(out, { budget: 6, buildBudget: 5, buildFrom: { runId: "run1", slug: "nope" }, screenshot: false }) as never, later.deps), /No candidate "nope"[^]*Saved:/);
+  await assert.rejects(() => buildFromCandidate(options(out, { budget: 6, buildBudget: 5, buildFrom: { runId: "ghost", slug }, screenshot: false }) as never, later.deps), /No candidates\.json/);
+  assert.deepEqual(parseBuildTarget("2026-12-02T18-40-10/scrapfiler-daily"), { runId: "2026-12-02T18-40-10", slug: "scrapfiler-daily" });
+  for (const bad of ["../x/y", "a/..", "a", "a/b/c", "/a/b", "a/b c", ".hidden/x"]) assert.equal(parseBuildTarget(bad), null, bad);
+  const args = parseVentureArgs(["--build", "r1/some-idea"]);
+  assert.ok(typeof args === "object" && args.buildFrom?.slug === "some-idea");
+  assert.match(parseVentureArgs(["--build", "nonsense"]) as string, /--build needs <run-id>\/<idea-slug>/);
+  assert.match(parseVentureArgs(["--build", "r1/x", "--ideas-only"]) as string, /cannot be used together/);
+});
+
+test("the confirm gate: yes builds, no stops and keeps the candidates, pick-other builds another one", async () => {
+  const names = { rounds: [{ names: ["Fee Eater", "Margin Mate"], scores: [8, 7, 8] }] };
+  const asked: string[] = [];
+  const yes = studio(names);
+  yes.deps.confirm = async ({ candidate }) => (asked.push(candidate.slug), "yes");
+  const a = await runVenture(options(tmp(), { rounds: 1, survivors: 1, confirmBuild: true }), yes.deps);
+  assert.equal(a.built.length, 1);
+  assert.equal(asked.length, 1);
+
+  const no = studio(names);
+  no.deps.confirm = async () => "no";
+  const out = tmp();
+  const b = await runVenture(options(out, { rounds: 1, survivors: 1, confirmBuild: true }), no.deps);
+  assert.equal(no.starts.length, 0);
+  assert.equal(b.built.length, 0);
+  assert.ok(readCandidates(b.runDir)!.candidates.length >= 2, "the candidates are kept for a later --build");
+
+  const pick = studio(names);
+  const seen: string[][] = [];
+  let step = 0;
+  pick.deps.confirm = async ({ candidate, others }) => {
+    seen.push([candidate.slug, ...others.map((o) => o.slug)]);
+    return step++ === 0 ? { pick: others[0]!.slug } : "yes";
+  };
+  const c = await runVenture(options(tmp(), { rounds: 1, survivors: 1, confirmBuild: true }), pick.deps);
+  assert.equal(c.built.length, 1);
+  assert.notEqual(c.built[0]!.idea.id, seen[0]![0], "the other candidate was built");
+  assert.equal(c.built[0]!.idea.id, seen[0]![1]);
+  assert.ok(typeof parseVentureArgs(["--confirm-build"]) === "object");
+});
+
+test("the build allowance is shared between builds in flight, and with fill the first build may use it all", () => {
+  const eq = new BuildPool({ limit: 6, parallel: 3, fill: false, minNext: 0.5 });
+  const caps = [eq.start(3), eq.start(2), eq.start(1)];
+  assert.deepEqual(caps.map((c) => Math.round(c * 100) / 100), [2, 2, 2]);
+  assert.equal(eq.start(1), 0, "nothing is left to hand out");
+  const seq = new BuildPool({ limit: 5, parallel: 1, fill: true, minNext: 0.5 });
+  const first = seq.start(3);
+  assert.equal(first, 5, "built first, with the whole allowance");
+  seq.finish(first, 1.5);
+  const second = seq.start(2, MIN_FURTHER_BUILD);
+  assert.equal(second, 3.5, "the next idea gets what is left");
+  seq.finish(second, 3.0);
+  assert.equal(seq.start(1, MIN_FURTHER_BUILD), 0, "$0.50 left is under the minimum for another build");
+  const flow = new BuildPool({ limit: 6, parallel: 1, fill: false, minNext: 0.5 });
+  const a = flow.start(2);
+  flow.finish(a, 1);
+  assert.equal(flow.start(1), 5, "without fill money one build did not use flows to the next");
+});
+
+test("--max-parallel builds several at once, --continue-within-budget pulls more from the queue while the allowance lasts", async () => {
+  const names = ["Fee Eater", "Margin Mate", "Tax Tamer"];
+  const par = studio({ rounds: [{ names, scores: [8, 7, 8] }] });
+  let live = 0;
+  let peak = 0;
+  const base = par.deps.build;
+  par.deps.build = async (o) => {
+    live++;
+    peak = Math.max(peak, live);
+    await new Promise((res) => setTimeout(res, 40));
+    const r = await base(o);
+    live--;
+    return r;
+  };
+  const p = await runVenture(options(tmp(), { rounds: 1, survivors: 3, ideas: 3, budget: 12, buildBudget: 9, maxParallel: 3 }), par.deps);
+  assert.equal(p.built.length, 3);
+  assert.equal(peak, 3, "all three were building at the same time");
+  assert.ok(par.starts.every((s) => Math.abs(s.limit - 3) < 1e-9), JSON.stringify(par.starts));
+
+  const one = studio({ rounds: [{ names, scores: [8, 7, 8] }] });
+  const s = await runVenture(options(tmp(), { rounds: 1, survivors: 1, ideas: 3, budget: 12, buildBudget: 5, continueWithinBudget: true }), one.deps);
+  assert.ok(s.built.length >= 2 && s.built.length <= 3, `built ${s.built.length}`);
+  assert.equal(one.starts[0]!.limit, 5, "the first has the whole allowance");
+  assert.ok(one.starts[1]!.limit < 5 && one.starts[1]!.limit >= MIN_FURTHER_BUILD, "the next only gets what is left");
+
+  const plain = studio({ rounds: [{ names, scores: [8, 7, 8] }] });
+  const t = await runVenture(options(tmp(), { rounds: 1, survivors: 1, ideas: 3, budget: 12, buildBudget: 5 }), plain.deps);
+  assert.equal(t.built.length, 1, "without the flag only the asked-for number is built");
+  const args = parseVentureArgs(["--max-parallel", "3", "--continue-within-budget"]);
+  assert.ok(typeof args === "object" && args.maxParallel === 3 && args.continueWithinBudget === true);
+  assert.equal((parseVentureArgs([]) as { maxParallel: number }).maxParallel, 1);
+  assert.match(parseVentureArgs(["--max-parallel", "9"]) as string, /--max-parallel must be from 1 to 4/);
+});
+
+test("the Brave notice is shown until it is dismissed, the choice is kept on disk, and a Brave key or --no-brave skips it", () => {
+  const out = tmp();
+  assert.deepEqual(readPreferences(out), {});
+  assert.equal(shouldShowBraveNotice({ hasKey: false, noBrave: false, prefs: readPreferences(out) }), true);
+  assert.equal(shouldShowBraveNotice({ hasKey: true, noBrave: false, prefs: {} }), false);
+  assert.equal(shouldShowBraveNotice({ hasKey: false, noBrave: true, prefs: {} }), false);
+  assert.equal(writePreferences(out, { hideBraveDisclaimer: true }), true);
+  assert.deepEqual(readPreferences(out), { hideBraveDisclaimer: true });
+  assert.equal(JSON.parse(read(out, "preferences.json")).hideBraveDisclaimer, true);
+  assert.equal(shouldShowBraveNotice({ hasKey: false, noBrave: false, prefs: readPreferences(out) }), false, "not shown again");
+  fs.writeFileSync(path.join(out, "preferences.json"), "{ not json");
+  assert.deepEqual(readPreferences(out), {}, "a damaged file means the notice is shown, not a crash");
+  assert.match(BRAVE_NOTICE, /\$5 a month in free credits/);
+  assert.match(BRAVE_NOTICE, /roughly 1,000 searches/);
+  assert.match(BRAVE_NOTICE, /card is required at sign-up/);
+  assert.match(BRAVE_NOTICE, /\$0\.19/);
+  assert.match(BRAVE_NOTICE, /\$1\.00 or more/);
+  assert.match(BRAVE_NOTICE, /--dismiss-brave-notice/);
+  const args = parseVentureArgs(["--dismiss-brave-notice"]);
+  assert.ok(typeof args === "object" && args.dismissBraveNotice === true);
+  assert.equal((parseVentureArgs([]) as { dismissBraveNotice: boolean }).dismissBraveNotice, false);
+});
+
+test("the venture skill is off by default, and only when it is on does the model selector offer the Scout and the Inventor", async () => {
+  assert.equal(ConfigSchema.parse({}).venture.enabled, false);
+  assert.equal(ConfigSchema.parse({ venture: { enabled: true } }).venture.enabled, true);
+  const offJson = ConfigSchema.parse({});
+  const onJson = ConfigSchema.parse({ venture: { enabled: true } });
+  const keys = (cfg: unknown) => availableSettings(cfg).map((s) => s.key);
+  assert.ok(!keys(offJson).includes("models.scout") && !keys(offJson).includes("models.inventor"));
+  assert.ok(keys(offJson).includes("venture.enabled"), "the switch itself is always offered");
+  assert.ok(keys(onJson).includes("models.scout") && keys(onJson).includes("models.inventor"));
+  const rolesOff = activePersonas({}).map((p) => p.key);
+  assert.ok(!rolesOff.includes("scout") && !rolesOff.includes("inventor"));
+  assert.ok(rolesOff.includes("editor") && rolesOff.includes("judges") && rolesOff.includes("verifier"));
+  const rolesOn = activePersonas({ venture: true }).map((p) => p.key);
+  assert.ok(rolesOn.includes("scout") && rolesOn.includes("inventor"));
+  assert.equal(roleInfoWire().some((r) => r.role === "scout" || r.role === "inventor"), false);
+  assert.equal(roleInfoWire({ venture: true }).filter((r) => r.role === "scout" || r.role === "inventor").length, 2);
+  assert.equal(PERSONAS.filter((p) => p.skill === "venture").map((p) => p.key).join(","), "scout,inventor", "only those two belong to the skill: the build and its reviewers use the existing roles");
+  assert.equal(ConfigSchema.parse({ models: { scout: ["a/b"], inventor: ["c/d"] } }).models.scout?.[0], "a/b");
+});
+
+test("the venture command refuses to run while the skill is off, and says how to turn it on", async () => {
+  const { main } = await import("../src/venture/cli.js");
+  const home = tmp();
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  const errors: string[] = [];
+  const err = console.error;
+  console.error = (...a: unknown[]) => errors.push(a.join(" "));
+  try {
+    assert.equal(await main(["--budget", "6", "--out", path.join(home, "out")]), 1);
+  } finally {
+    console.error = err;
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+  assert.match(errors.join("\n"), /Venture Studio skill is off[^]*venture\.enabled true/);
+  assert.equal(fs.existsSync(path.join(home, "out")), false, "nothing was written");
+});
+
+test("running costs are read from the Planner's reply: a service and two usable figures, marked searched or from memory", () => {
+  const lines = parseRunningCosts([
+    { service: "Hosting", plan: "free tier", at10: 0, at100: "$5", basis: "from memory" },
+    { service: "Email", plan: "pay-as-you-go", at10: "1.50", at100: 12, basis: "searched" },
+    { service: "", at10: 1, at100: 2 },
+    { service: "Broken", at10: "lots", at100: 2 },
+    "junk",
+  ]);
+  assert.deepEqual(lines.map((l) => [l.service, l.at10, l.at100, l.basis]), [["Hosting", 0, 5, "from memory"], ["Email", 1.5, 12, "searched"]]);
+  assert.deepEqual(runningTotals(lines), { at10: 1.5, at100: 17 });
+  assert.deepEqual(parseRunningCosts(undefined), []);
+});
+
+test("HANDOFF.html is self-contained, escapes what the model wrote, sandboxes the preview and shows both kinds of cost", () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "index.html"), '<!doctype html><link rel="stylesheet" href="styles.css"><h1>Tool</h1><script src="app.js"></script><script src="https://evil.example/x.js"></script>');
+  fs.writeFileSync(path.join(dir, "styles.css"), "h1{color:red}");
+  fs.writeFileSync(path.join(dir, "app.js"), "window.ok = 1;");
+  fs.writeFileSync(path.join(dir, "..secret.txt"), "nope");
+  const inlined = inlineSite(dir, fs.readFileSync(path.join(dir, "index.html"), "utf8"));
+  assert.match(inlined, /<style>h1\{color:red\}<\/style>/);
+  assert.match(inlined, /<script>window\.ok = 1;<\/script>/);
+  assert.match(inlined, /src="https:\/\/evil\.example\/x\.js"/, "a remote script is left as it is, never fetched");
+  assert.equal(inlineSite(dir, '<script src="../secret.txt"></script>'), '<script src="../secret.txt"></script>', "a file outside the folder is never read");
+
+  const ledger = RunLedger.forRun(tmp());
+  ledger.record({ stage: "discovery", role: "SCOUT", cost: 0.4 });
+  ledger.record({ stage: "build", slug: "bad", role: "EDITOR", cost: 0.7 });
+  const rollup = ledger.rollup();
+  ledger.close();
+  const evil = { ...candidatesOf([{ idea: { ...idea("Bad"), name: "<script>alert(1)</script>", businessCase: { ...idea("Bad").businessCase, runningCosts: [{ service: "Hosting", plan: "free tier", at10: 0, at100: 7, basis: "from memory" as const }] }, evidence: [{ id: "E1", quote: "I pay <b>$40</b> a month" }], grounding: "direct" as const }, scores: [], total: 21, average: { feasibility: 7, willingnessToPay: 7, differentiation: 7, note: "" }, rank: 1, survived: true, clearedBar: true }])[0]! };
+  const html = buildHandoffHtml({ candidate: evil, dir, rollup, launchKit: "# Kit\n<img src=x onerror=alert(1)>", runId: "r1" });
+  assert.ok(!html.includes("<script>alert(1)</script>") && !html.includes("<img src=x"), "nothing the model wrote reaches the page as markup");
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html, /sandbox="allow-scripts allow-forms allow-modals"/);
+  assert.ok(!/<script/i.test(html.replace(/srcdoc="[^"]*"/g, "")), "the page itself has no script");
+  assert.ok(!/(?:src|href)="https?:/i.test(html.replace(/srcdoc="[^"]*"/g, "")), "and loads nothing from the network");
+  assert.match(html, /Discovery cost<\/span><b>\$0\.40/);
+  assert.match(html, /Build cost<\/span><b>\$0\.70/);
+  assert.match(html, /EDITOR \$0\.70/);
+  assert.match(html, /10 users \/ month[^]*100 users \/ month/);
+  assert.match(html, /from memory, not checked/);
+  assert.match(html, /Direct: two or more verified quotes/);
+  assert.match(html, /No still picture could be taken/);
+  assert.match(html, /Launch kit/);
+});

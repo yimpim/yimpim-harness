@@ -7,6 +7,17 @@ import type { Alternative, Cited } from "./evidence.js";
  * Why it could be a business, in plain claims a judge can check. What the posts show is quoted and verified by code; what is
  * only reasoned (the arithmetic, the reach) is labelled as an assumption and judged as one.
  */
+/** One line of what it costs to keep the product running, in dollars a month for 10 paying users and for 100. */
+export interface RunningCost {
+  service: string;
+  /** The plan used: a free tier, pay-as-you-go, or a fixed monthly plan. */
+  plan: string;
+  at10: number;
+  at100: number;
+  /** Where the figure comes from: a price a search found, or the Planner's own knowledge, not checked. */
+  basis: "searched" | "from memory";
+}
+
 export interface BusinessCase {
   /** Who pays, and what they pay for today. */
   buyer: string;
@@ -24,6 +35,8 @@ export interface BusinessCase {
   reach: string;
   /** Price times a stated, modest number of customers, with every number labelled as an assumption. */
   economics: string;
+  /** Running costs line by line, for 10 and for 100 paying users. Empty when the Planner gave none. */
+  runningCosts?: RunningCost[];
   /** What could make it fail. */
   risks: string;
   /** The cheapest test to run before building anything. */
@@ -67,6 +80,8 @@ export interface Score {
 
 export interface Ranked {
   idea: Idea;
+  /** Whether the scores reach the bar, whether or not a place was left for it (only a few are kept to build). */
+  clearedBar?: boolean;
   scores: Score[];
   total: number;
   average: Score;
@@ -81,6 +96,29 @@ export const slugify = (text: string): string =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40) || "idea";
+
+/** Running-cost lines from a model reply: only lines with a service and two usable monthly figures. */
+export function parseRunningCosts(v: unknown): RunningCost[] {
+  if (!Array.isArray(v)) return [];
+  const money = (x: unknown): number | null => {
+    const digits = typeof x === "string" ? x.replace(/[^0-9.]/g, "") : "";
+    const n = typeof x === "number" ? x : digits !== "" ? Number(digits) : NaN;
+    return Number.isFinite(n) && n >= 0 && n < 100000 ? Math.round(n * 100) / 100 : null;
+  };
+  const out: RunningCost[] = [];
+  for (const row of v.slice(0, 12)) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    const service = str(r.service, 80);
+    const at10 = money(r.at10 ?? r.at_10);
+    const at100 = money(r.at100 ?? r.at_100);
+    if (!service || at10 === null || at100 === null) continue;
+    out.push({ service, plan: str(r.plan, 80), at10, at100, basis: /search|found|post/i.test(String(r.basis ?? "")) ? "searched" : "from memory" });
+  }
+  return out;
+}
+
+export const runningTotals = (lines: readonly RunningCost[]): { at10: number; at100: number } => ({ at10: Math.round(lines.reduce((a, l) => a + l.at10, 0) * 100) / 100, at100: Math.round(lines.reduce((a, l) => a + l.at100, 0) * 100) / 100 });
 
 const str = (v: unknown, max = 400): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
@@ -141,7 +179,7 @@ export function parseCaseReply(reply: string): { businessCase: BusinessCase; pai
     .map((p) => ({ name: str((p as Record<string, unknown>)?.name, 80), price: str((p as Record<string, unknown>)?.price, 60), id: str((p as Record<string, unknown>)?.id, 12), quote: str((p as Record<string, unknown>)?.quote, 400) }))
     .filter((p) => p.name && p.id && p.quote);
   return {
-    businessCase: { buyer: str(bc.buyer, 240), payEvidence: citesOf(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), adjacentEvidence: citesOf(bc.adjacentEvidence ?? bc.adjacent_evidence), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 900), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
+    businessCase: { buyer: str(bc.buyer, 240), payEvidence: citesOf(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), adjacentEvidence: citesOf(bc.adjacentEvidence ?? bc.adjacent_evidence), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 900), runningCosts: parseRunningCosts(bc.runningCosts ?? bc.running_costs), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
     paid,
   };
 }
@@ -170,7 +208,7 @@ export function parseIdeas(reply: string): RawIdea[] {
       audience: str(r.audience ?? r.targetAudience),
       painPoint: str(r.painPoint ?? r.pain_point ?? r.pain),
       evidence,
-      businessCase: { buyer: str(bc.buyer, 240), payEvidence: cites(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), adjacentEvidence: cites(bc.adjacentEvidence ?? bc.adjacent_evidence), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 900), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
+      businessCase: { buyer: str(bc.buyer, 240), payEvidence: cites(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), adjacentEvidence: cites(bc.adjacentEvidence ?? bc.adjacent_evidence), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 900), runningCosts: parseRunningCosts(bc.runningCosts ?? bc.running_costs), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
       pricing: str(r.pricing ?? r.pricingModel ?? r.pricing_model),
       mvpScope: str(r.mvpScope ?? r.mvp_scope ?? r.mvp, 600),
       demo: str(r.demo ?? r.interactiveDemo ?? r.interactive_demo, 400),
@@ -316,7 +354,7 @@ export function rankIdeas(ideas: readonly Idea[], byJudge: readonly Map<string, 
     const weakest = (["feasibility", "willingnessToPay", "differentiation"] as const).reduce((w, k) => (r.average[k] < r.average[w] ? k : w), "feasibility");
     const label = { feasibility: "feasibility", willingnessToPay: "willingness to pay", differentiation: "differentiation" }[weakest];
     const why = r.scores.length === 0 ? "No judge could score it." : !passes ? `Below the bar of ${bar}; weakest on ${label} (${r.average[weakest].toFixed(1)}/10).${r.average.note ? ` ${r.average.note}` : ""}${unpaid ? ` No verified quote shows anyone paying, so willingness to pay is held at ${UNPROVEN_WTP_CAP}.` : ""}` : `Passed, but ${keep} better idea${keep === 1 ? " was" : "s were"} kept.`;
-    return { ...r, rank: i + 1, survived, ...(survived ? {} : { killReason: why }) };
+    return { ...r, rank: i + 1, survived, clearedBar: passes, ...(survived ? {} : { killReason: why }) };
   });
 }
 

@@ -26,7 +26,7 @@ export function emptyChains(): ModelChains {
     discovery: [], planner: [], editor: [], repair: [], verifier: [],
     discoveryVision: [], editorVision: [], repairVision: [], verifierVision: [], existence: [], repairPlanner: [],
     designer: [], designerVision: [], security: [],
-    intake: [], advisor: [], setup: [], judges: [], logoImage: [], logoTrace: [],
+    intake: [], advisor: [], setup: [], judges: [], logoImage: [], logoTrace: [], scout: [], inventor: [],
   };
 }
 
@@ -242,7 +242,7 @@ async function runSetupSteps(force: boolean): Promise<number> {
       if (!primary.supportsVision) p.log.info("This model can't see images, so screenshot checks will use your Verifier. You can set a vision model later with /model.");
     } else {
       for (const persona of PERSONAS) {
-        if (persona.advanced) continue; // specialist roles: asked below
+        if (persona.advanced || persona.skill) continue; // specialist roles: asked below; a skill's roles only once the skill is on
         const options = candidatesFor(catalog, persona);
         if (options.length === 0) continue;
         p.log.message(persona.blurb);
@@ -262,7 +262,7 @@ async function runSetupSteps(force: boolean): Promise<number> {
       );
     if (wantsSpecialists) {
       for (const persona of PERSONAS) {
-        if (!persona.advanced) continue;
+        if (!persona.advanced || persona.skill) continue;
         const options = candidatesFor(persona.paints ? await fetchImageCatalog(key).catch(() => []) : catalog, persona);
         if (options.length === 0) continue;
         p.log.message(persona.blurb);

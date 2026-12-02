@@ -77,7 +77,9 @@ describe("one list of roles, everywhere", () => {
       fs.rmSync(home, { recursive: true, force: true });
     }
     const out = lines.join("\n");
-    for (const key of roleKeys) assert.ok(out.includes(`models.${key}\n`) || out.includes(`models.${key} `) || out.includes(`models.${key}\r`), `models.${key} is listed`);
+    const offered = roleKeys.filter((k) => !PERSONAS.find((p) => p.key === k)?.skill);
+    for (const key of offered) assert.ok(out.includes(`models.${key}\n`) || out.includes(`models.${key} `) || out.includes(`models.${key}\r`), `models.${key} is listed`);
+    for (const p of PERSONAS.filter((x) => x.skill)) assert.ok(!out.includes(`models.${p.key}\n`) && !out.includes(`models.${p.key} `), `models.${p.key} belongs to a skill that is off, so it is not listed`);
   });
 
   test("every role saves to a config file and reads back, and an optional one can be cleared again", () => {
@@ -145,7 +147,7 @@ describe("/model, setup and the phone offer every role", () => {
   test("/model lists every role there is (it is built from the one list)", () => {
     const idx = src("src/index.ts");
     const fn = idx.slice(idx.indexOf("async function changeModel("), idx.indexOf("\n}\n", idx.indexOf("async function changeModel(")));
-    assert.match(fn, /options: PERSONAS\.map\(/);
+    assert.match(fn, /options: activePersonas\(\{ venture: config\.venture\.enabled \}\)\.map\(/);
     assert.ok(PERSONAS.length >= 14);
   });
 
@@ -156,7 +158,7 @@ describe("/model, setup and the phone offer every role", () => {
       assert.equal(Boolean(p.advanced), false, `${key} is not hidden in the specialist step`);
     }
     const setup = src("src/setup.ts");
-    assert.match(setup, /for \(const persona of PERSONAS\) \{\s*if \(persona\.advanced\) continue; \/\/ specialist roles: asked below/);
+    assert.match(setup, /for \(const persona of PERSONAS\) \{\s*if \(persona\.advanced \|\| persona\.skill\) continue; \/\/ specialist roles: asked below/);
     assert.deepEqual(Object.keys(emptyChains()).sort(), [...roleKeys].sort(), "setup has a slot for every role");
   });
 
@@ -179,7 +181,7 @@ describe("/model, setup and the phone offer every role", () => {
   });
 
   test("the phone is told about both, after the nine it already knew, so its list does not reshuffle", () => {
-    const info = roleInfoWire();
+    const info = roleInfoWire({ venture: true });
     assert.equal(info.length, PERSONAS.length);
     for (const role of ["existence", "repairPlanner"]) {
       const row = info.find((i) => i.role === role)!;

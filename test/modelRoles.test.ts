@@ -31,16 +31,17 @@ describe("the specialist roles are in the picker", () => {
   });
   test("setup skips the specialist roles and still has a slot for them in its result", () => {
     const setup = src("setup.ts");
-    assert.match(setup, /if \(persona\.advanced\) continue;/);
+    assert.match(setup, /if \(persona\.advanced \|\| persona\.skill\) continue;/);
     assert.match(setup, /designer: \[\], designerVision: \[\], security: \[\],/);
   });
 });
 
 describe("what the desktop tells a phone about each role", () => {
   test("every role is described: label, blurb, optional, multi, needs, volume", () => {
-    const info = roleInfoWire();
+    const info = roleInfoWire({ venture: true });
     assert.equal(info.length, PERSONAS.length);
     assert.deepEqual(info.map((i) => i.role), PERSONAS.map((p) => p.key));
+    assert.deepEqual(roleInfoWire().map((i) => i.role), PERSONAS.filter((p) => !p.skill).map((p) => p.key), "a skill that is off keeps its roles out of the list");
     const d = info.find((i) => i.role === "designer")!;
     assert.deepEqual([d.label, d.optional, d.multi, d.needsVision], ["Designer", true, { min: 1, max: 6 }, false]);
     assert.match(d.blurb, /Pick 3 from different providers/);
@@ -59,7 +60,7 @@ describe("what the desktop tells a phone about each role", () => {
     assert.match(proto, /kind: "model\.config"; roles: \{ role: Persona; chain: string\[\] \}\[\]; scope: "project" \| "global";[\s\S]*?roleInfo\?: RoleInfoWire\[\]/);
     const idx = src("index.ts");
     assert.equal((idx.match(/void pushModels\(session, config, repoRoot\);/g) ?? []).length, 2, "both the initial push and the one after set_model carry it");
-    assert.match(idx, /pushModelConfig\(currentModelConfig\(config\), locateConfigFile\(repoRoot\) \? "project" : "global", roleInfoWire\(\), known\)/);
+    assert.match(idx, /pushModelConfig\(currentModelConfig\(config\), locateConfigFile\(repoRoot\) \? "project" : "global", roleInfoWire\(\{ venture: config\.venture\.enabled \}\), known\)/);
   });
 });
 

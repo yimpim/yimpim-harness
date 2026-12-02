@@ -20,6 +20,8 @@ export interface BuildResult {
   exitCode: number | null;
   /** Why the build was stopped by the runner, when it was. */
   stopped?: string;
+  /** What the child spent on each of its roles (Editor, QA, reviewers), from its own ledger. */
+  byRole?: Record<string, number>;
 }
 
 /** The harness entry the child runs: the compiled file when this is compiled code, else the source through tsx. */
@@ -59,6 +61,27 @@ export function spentIn(usageFile: string): number {
   } catch {
     return 0;
   }
+}
+
+/** What the child spent on each role, from the same ledger. Empty when it cannot be read. */
+export function spentByRole(usageFile: string): Record<string, number> {
+  const db = usageFile.endsWith(".db") || usageFile.endsWith(".sqlite") ? usageFile : `${usageFile}.sqlite`;
+  const out: Record<string, number> = {};
+  if (!fs.existsSync(db)) return out;
+  let handle: DatabaseSync | undefined;
+  try {
+    handle = new DatabaseSync(db, { readOnly: true });
+    for (const r of handle.prepare("SELECT key, cost FROM usage_buckets WHERE kind = 'agent'").all() as { key: string; cost: number }[]) if (r.cost > 0) out[r.key] = r.cost;
+  } catch {
+    // unreadable: no breakdown
+  } finally {
+    try {
+      handle?.close();
+    } catch {
+      // already closed
+    }
+  }
+  return out;
 }
 
 /** The child's environment: no keys but the one the harness itself needs, and nothing shared with the person's own history or approvals. */
@@ -144,7 +167,7 @@ export function buildPrototype(o: {
     child.on("close", (code) => {
       clearInterval(timer);
       if (buffer) o.onLine?.(buffer);
-      resolve({ ok: code === 0 && !stopped, spent: spentIn(usageFile), exitCode: code, ...(stopped ? { stopped } : {}) });
+      resolve({ ok: code === 0 && !stopped, spent: spentIn(usageFile), exitCode: code, byRole: spentByRole(usageFile), ...(stopped ? { stopped } : {}) });
     });
     child.on("error", () => {
       clearInterval(timer);

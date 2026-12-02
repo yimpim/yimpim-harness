@@ -43,7 +43,9 @@ export type Persona =
   | "setup"
   | "judges"
   | "logoImage"
-  | "logoTrace";
+  | "logoTrace"
+  | "scout"
+  | "inventor";
 
 export interface PersonaNeeds {
   key: Persona;
@@ -67,6 +69,18 @@ export interface PersonaNeeds {
   fallsBackTo?: Persona;
   /** Its models draw pictures (they are listed apart, and cannot do any other job). */
   paints?: boolean;
+  /** Offered only while this skill is switched on (config venture.enabled). It is still a real role everywhere else. */
+  skill?: "venture";
+}
+
+/** The skills that are switched on. */
+export interface SkillsOn {
+  venture?: boolean;
+}
+
+/** The roles a person is offered: all of them except those that belong to a skill that is off. */
+export function activePersonas(skills: SkillsOn = {}): PersonaNeeds[] {
+  return PERSONAS.filter((p) => !p.skill || skills[p.skill] === true);
 }
 
 /** What /model shows for a role with no models of its own. */
@@ -266,6 +280,30 @@ export const PERSONAS: PersonaNeeds[] = [
     fallsBackTo: "discovery",
   },
   {
+    key: "scout",
+    label: "Scout",
+    blurb: "Venture Studio. Checks each idea's business case against real posts and searches. Optional: unset uses the Planner.",
+    requiresTools: false,
+    requiresVision: false,
+    volume: "low",
+    optional: true,
+    advanced: true,
+    fallsBackTo: "planner",
+    skill: "venture",
+  },
+  {
+    key: "inventor",
+    label: "Inventor",
+    blurb: "Venture Studio. Finds the small software ideas from real posts. Optional: unset uses the Planner. The build and its reviewers use the Editor, Judges and Verifier.",
+    requiresTools: false,
+    requiresVision: false,
+    volume: "low",
+    optional: true,
+    advanced: true,
+    fallsBackTo: "planner",
+    skill: "venture",
+  },
+  {
     key: "advisor",
     label: "Advisor",
     blurb: "Answers your questions without changing code. Needs tool calling. Optional: unset uses Discovery.",
@@ -322,8 +360,8 @@ export const PERSONAS: PersonaNeeds[] = [
   },
 ];
 
-export function roleInfoWire(): RoleInfoWire[] {
-  return PERSONAS.map((p) => ({ role: p.key, label: p.label, blurb: p.blurb, optional: Boolean(p.optional), multi: p.multi ?? null, needsTools: p.requiresTools, needsVision: p.requiresVision, volume: p.volume, ...ROLE_ABOUT[p.key], default: DEFAULT_TEAM[p.key] ?? [] }));
+export function roleInfoWire(skills: SkillsOn = {}): RoleInfoWire[] {
+  return activePersonas(skills).map((p) => ({ role: p.key, label: p.label, blurb: p.blurb, optional: Boolean(p.optional), multi: p.multi ?? null, needsTools: p.requiresTools, needsVision: p.requiresVision, volume: p.volume, ...ROLE_ABOUT[p.key], default: DEFAULT_TEAM[p.key] ?? [] }));
 }
 
 /**

@@ -16,9 +16,22 @@ import { findAlternatives, gatherEvidence } from "./evidence.js";
 import { DEFAULT_DOMAINS, extractResults, loadLocalEvidence } from "./scout.js";
 import { braveSearcher, type BraveMode } from "./brave.js";
 import { DEFAULT_BUILD_BUDGET, DEFAULT_RUN_BUDGET, MIN_OUTSIDE_BUILD } from "./funnel.js";
-import { runVenture, type Deps, type ResearchPlan } from "./runner.js";
+import { buildFromCandidate, runVenture, type Deps, type ResearchPlan } from "./runner.js";
+import { parseBuildTarget, type Candidate } from "./candidates.js";
+import { BRAVE_NOTICE, readPreferences, shouldShowBraveNotice, writePreferences } from "./preferences.js";
+import readline from "node:readline/promises";
 
 export interface VentureArgs {
+  /** Build one candidate an earlier run saved, with no search: --build <run-id>/<idea-slug>. */
+  buildFrom?: { runId: string; slug: string };
+  /** Ask before each build: yes, no, or pick another candidate. */
+  confirmBuild: boolean;
+  /** Builds that may run at once. */
+  maxParallel: number;
+  /** After the first build, start the next idea that cleared the bar while enough of the build allowance is left. */
+  continueWithinBudget: boolean;
+  /** Never show the Brave Search notice again. */
+  dismissBraveNotice: boolean;
   budget: number;
   buildBudget?: number;
   ideas: number;
@@ -41,6 +54,7 @@ export interface VentureArgs {
   scoutTurns: number;
   domains: string[];
   outDir: string;
+  screenshot?: boolean;
 }
 
 /** Below this the web scout is not turned on by itself: each search and fetch is paid for, and the ideas stage gets only 40% of the cap. */
@@ -78,7 +92,14 @@ const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas
   --brave-max  Most Brave searches in the whole run (default 60).
   --brave-per-idea  Most searches for one idea (1 to 6, default 4).
   --brave-cost  Dollars counted against the budget for each Brave search (default 0.003, a paid-plan price; 0 on a free plan).
-  --ideas-only Stop after ideas are found and judged (a few cents). Nothing is built.
+  --ideas-only Stop after ideas are found and judged (a few cents). Nothing is built. The ideas that cleared the bar, and the runners-up, are saved with their evidence in <out>/<run-id>/candidates.json.
+  --build      <run-id>/<idea-slug>: build one candidate that an earlier run saved, with no new search. The build goes into that run's folder.
+  --confirm-build  Ask before each build [y/N/pick-other]: yes builds it, no stops (the candidates stay saved), pick-other chooses another candidate. Needs a terminal.
+  --max-parallel  Builds that run at once (1 to 4, default 1). They share the build allowance.
+  --continue-within-budget  Build the best idea first, then pull the next one that cleared the bar while at least $2 of the build allowance is left.
+  --dismiss-brave-notice  Never show the note about Brave Search again (kept in <out>/preferences.json).
+  --no-screenshot  Do not take a still picture of each built site for its hand-off page.
+  The Venture Studio skill must be on first: yimpim config set venture.enabled true
   --out        Where runs are written (default .ventures, which git ignores).`;
 
 export function parseVentureArgs(argv: string[]): VentureArgs | string {
@@ -95,6 +116,12 @@ ${HELP}`;
   const buildBudget = buildGiven ? Number(get("build-budget")) : budget >= DEFAULT_RUN_BUDGET ? DEFAULT_BUILD_BUDGET : undefined;
   if (buildGiven && !(buildBudget! > 0)) return "--build-budget must be a number of dollars above 0.";
   if (buildGiven && budget - buildBudget! < MIN_OUTSIDE_BUILD) return `--budget must be at least ${MIN_OUTSIDE_BUILD} dollar more than --build-budget, so research and judging do not use the build allowance.`;
+  const buildSpec = get("build");
+  const buildFrom = buildSpec === undefined ? undefined : parseBuildTarget(buildSpec);
+  if (buildSpec !== undefined && !buildFrom) return "--build needs <run-id>/<idea-slug>, for example --build 2026-12-02T18-40-10/scrapfiler-daily.";
+  if (buildFrom && argv.includes("--ideas-only")) return "--build and --ideas-only cannot be used together: --build skips the search.";
+  const maxParallel = get("max-parallel") === undefined ? 1 : Math.floor(Number(get("max-parallel")));
+  if (!(maxParallel >= 1 && maxParallel <= 4)) return "--max-parallel must be from 1 to 4.";
   const ideas = get("ideas") === undefined ? 6 : Math.floor(Number(get("ideas")));
   const survivors = get("survivors") === undefined ? 2 : Math.floor(Number(get("survivors")));
   if (!(ideas >= 2 && ideas <= 20)) return "--ideas must be from 2 to 20.";
@@ -121,7 +148,30 @@ ${HELP}`;
   if (!(braveMax >= 0 && braveMax <= 500)) return "--brave-max must be from 0 to 500.";
   if (!(bravePerIdea >= 1 && bravePerIdea <= 6)) return "--brave-per-idea must be from 1 to 6.";
   if (!(braveCost >= 0 && braveCost <= 0.05)) return "--brave-cost must be from 0 to 0.05 dollars.";
-  return { ...(buildBudget !== undefined ? { buildBudget } : {}), noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, bravePool, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic"), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
+  return { ...(buildFrom ? { buildFrom } : {}), confirmBuild: argv.includes("--confirm-build"), maxParallel, continueWithinBudget: argv.includes("--continue-within-budget"), dismissBraveNotice: argv.includes("--dismiss-brave-notice"), screenshot: !argv.includes("--no-screenshot"), ...(buildBudget !== undefined ? { buildBudget } : {}), noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, bravePool, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic"), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
+}
+
+/** The gate before a build, in the terminal: [y/N/pick-other]. Anything but yes, or a pick, is no. */
+async function askToBuild(candidate: Candidate, others: Candidate[]): Promise<"yes" | "no" | { pick: string }> {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const s = candidate.scores;
+    console.log(`\n  ${candidate.name} (${candidate.slug}): feasibility ${s.feasibility.toFixed(1)}, pay ${s.willingnessToPay.toFixed(1)}, different ${s.differentiation.toFixed(1)}; grounding ${candidate.grounding}; price ${candidate.pricing || "not given"}${candidate.clearedBar ? "" : " (did NOT clear the bar)"}`);
+    const first = (await rl.question("  Build this one? [y/N/pick-other] ")).trim().toLowerCase();
+    if (first === "y" || first === "yes") return "yes";
+    if (first !== "p" && first !== "pick" && first !== "pick-other") return "no";
+    if (others.length === 0) {
+      console.log("  There is no other candidate saved.");
+      return "no";
+    }
+    others.forEach((o, i) => console.log(`   ${i + 1}. ${o.name} (${o.slug}) ${o.scores.feasibility.toFixed(1)}/${o.scores.willingnessToPay.toFixed(1)}/${o.scores.differentiation.toFixed(1)}${o.clearedBar ? "" : " - below the bar"}`));
+    const choice = (await rl.question("  Which one (number or slug)? ")).trim();
+    const byNumber = /^\d+$/.test(choice) ? others[Number(choice) - 1] : undefined;
+    const picked = byNumber ?? others.find((o) => o.slug === choice);
+    return picked ? { pick: picked.slug } : "no";
+  } finally {
+    rl.close();
+  }
 }
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
@@ -131,6 +181,14 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     return argv.includes("--help") || argv.includes("-h") ? 0 : 1;
   }
   const { config } = resolveConfig({ repoRoot: process.cwd() });
+  if (!config.venture.enabled) {
+    console.error("The Venture Studio skill is off. Turn it on with: yimpim config set venture.enabled true");
+    return 1;
+  }
+  if (args.confirmBuild && !process.stdin.isTTY) {
+    console.error("--confirm-build asks you a question, so it needs a terminal. Run it yourself, or leave the flag off.");
+    return 1;
+  }
   allowEnvNames(config.safety?.passEnv ?? []);
   const key = loadApiKey().key;
   if (!key) {
@@ -141,17 +199,19 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   const models = config.models as unknown as Record<string, string[] | undefined>;
   const advisor = models.advisor?.length ? models.advisor : (models.planner ?? []);
   // Finding the idea decides everything, so it uses the Planner's models and not the cheap Advisor ones.
-  const generator = models.planner?.length ? models.planner : advisor;
+  // The Inventor (finding the ideas) and the Scout have their own optional settings; unset, they use the Planner's models. The build and its reviewers use the harness's own editor, judges and verifier settings.
+  const generator = models.inventor?.length ? models.inventor : models.planner?.length ? models.planner : advisor;
+  const scoutModels = models.scout?.length ? models.scout : generator;
   const judges = pickJudges(config.models as never);
   if (generator.length === 0 || judges.length === 0) {
     console.error("The Planner and Judges roles have no models. Run `yimpim setup`.");
     return 1;
   }
 
-  const listeners = new Set<(usd: number) => void>();
-  events.onUsage((_agent, _model, usage) => {
+  const listeners = new Set<(usd: number, who?: { role: string; model: string }) => void>();
+  events.onUsage((agent, model, usage) => {
     const cost = costOf({ cost: usage.cost, tokens: usage.total });
-    for (const cb of listeners) cb(cost);
+    for (const cb of listeners) cb(cost, { role: String(agent), model: String(model) });
   });
   const deps: Deps = {
     ask: (o) => runLabeledCompletion({ client, models: o.models, messages: [{ role: "system", content: o.system }, { role: "user", content: o.user }] as never, agentName: o.role, jsonMode: true, reason: o.reason }),
@@ -183,6 +243,23 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     sweep: sweepWorkspace,
     log: (line) => console.log(line),
   };
+  if (args.confirmBuild) {
+    deps.confirm = async ({ candidate, others }) => askToBuild(candidate, others);
+  }
+  if (args.buildFrom) {
+    try {
+      const built = await buildFromCandidate({ ...args, buildFrom: args.buildFrom, runId: args.buildFrom.runId, research: { publicSources: false, webScout: false, scoutTurns: 1, domains: [], local: [] }, models: { generator, advisor, judges, scout: scoutModels } }, deps);
+      return built.built.some((b) => b.build?.ok) ? 0 : 2;
+    } catch (err) {
+      console.error(`[VENTURE] ${(err as Error).message}`);
+      return 1;
+    }
+  }
+  const prefs = readPreferences(args.outDir);
+  if (shouldShowBraveNotice({ hasKey: !!process.env.BRAVE_API_KEY, noBrave: args.noBrave, prefs })) console.log(BRAVE_NOTICE);
+  if (args.dismissBraveNotice) {
+    console.log(writePreferences(args.outDir, { hideBraveDisclaimer: true }) ? "[VENTURE] The Brave Search note is hidden from now on." : "[VENTURE] Could not save that preference.");
+  }
   const runId = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   console.log(`[VENTURE] Run ${runId}. Budget ${args.budget.toFixed(2)} dollars${args.buildBudget ? ` (${args.buildBudget.toFixed(2)} of it for building)` : ""}, up to ${args.ideas} ideas a round, ${args.rounds} rounds, ${args.survivors} to build. Nothing will be posted or sent.`);
   const plan = researchPlan(args, !!process.env.BRAVE_API_KEY);
@@ -195,7 +272,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     console.error("The evidence folder has no readable .txt, .md, .csv, .json or .log files with enough text.");
     return 1;
   }
-  const result = await runVenture({ ...args, runId, research: { ...plan, local }, models: { generator, advisor, judges, scout: generator } }, deps);
+  const result = await runVenture({ ...args, runId, research: { ...plan, local }, models: { generator, advisor, judges, scout: scoutModels } }, deps);
   return args.ideasOnly || result.built.some((b) => b.build?.ok) ? 0 : 2;
 }
 

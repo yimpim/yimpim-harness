@@ -10,6 +10,7 @@ import path from "path";
 import process from "process";
 import {
   SETTINGS,
+  availableSettings,
   findSetting,
   formatValue,
   generateStarterConfig,
@@ -153,7 +154,8 @@ export function cmdConfigList(repoRoot: string, configPath?: string, commonOnly 
 
   console.log(`\nConfiguration source: ${sourcePath ?? "built-in defaults (no config file)"}\n`);
 
-  const defs = commonOnly ? SETTINGS.filter((s) => s.common) : SETTINGS;
+  const offered = availableSettings(config);
+  const defs = commonOnly ? offered.filter((s) => s.common) : offered;
   const groups = [...new Set(defs.map((s) => s.group))];
 
   for (const group of groups) {

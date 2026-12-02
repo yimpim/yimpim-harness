@@ -74,6 +74,9 @@ export const ConfigSchema = z.object({
       setup: z.array(z.string()).min(1).optional(),
       // The command-safety panel. Unset: picked from the security, planner and repair models.
       judges: z.array(z.string()).min(2).max(5).optional(),
+      // Venture Studio only (venture.enabled): the Scout that checks each idea's business case, and the Inventor that finds the ideas. Unset: the Planner's models. The build and its reviewers always use the editor, judges and verifier settings above.
+      scout: z.array(z.string()).min(1).optional(),
+      inventor: z.array(z.string()).min(1).optional(),
       // Staged logos: the image model that draws, and the vision model that rebuilds the choice as SVG.
       logoImage: z.array(z.string()).min(1).optional(),
       logoTrace: z.array(z.string()).min(1).optional(),
@@ -150,6 +153,12 @@ export const ConfigSchema = z.object({
       // Trusted native/binary npm packages permitted to run a targeted
       // `npm rebuild <pkg> --ignore-scripts=false` after passing verification.
       nativeRebuildAllowlist: z.array(z.string()).default([...DEFAULT_NATIVE_REBUILD_ALLOWLIST]),
+    })
+    .prefault({}),
+  venture: z
+    .object({
+      // The Venture Studio skill: a budget-capped runner that finds, judges and builds small software ideas. Off until switched on.
+      enabled: z.boolean().default(false),
     })
     .prefault({}),
   uiDesign: z
