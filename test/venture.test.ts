@@ -82,7 +82,7 @@ test("posts are fetched from the public APIs, cleaned, numbered and never repeat
 
 // ------------------------------------------------------------------------------------------------ funnel
 
-const idea = (name: string, paid = true): Idea => ({ id: name.toLowerCase(), name, oneLiner: "", audience: "a", painPoint: "p", evidence: [], businessCase: { buyer: "b", payEvidence: [], payVerified: paid, reach: "", economics: "", risks: "", firstTest: "" }, sources: [], alternatives: [], pricing: "$9", mvpScope: "", demo: "" });
+const idea = (name: string, paid = true): Idea => ({ id: name.toLowerCase(), name, oneLiner: "", audience: "a", painPoint: "p", evidence: [], businessCase: { buyer: "b", payEvidence: [], payVerified: paid, adjacent: "", adjacentEvidence: [], scenario: "", reach: "", economics: "", risks: "", firstTest: "" }, sources: [], alternatives: [], pricing: "$9", mvpScope: "", demo: "" });
 const score = (f: number, w: number, d: number): Score => ({ feasibility: f, willingnessToPay: w, differentiation: d, note: "weak" });
 
 test("only ideas that clear the bar survive, the best first, and an unscored idea never does", () => {
@@ -748,20 +748,21 @@ const BRAVE_QUOTE = "I pay $29 a month for a repricing app and it saves me hours
 const braveResults = (url = "https://www.reddit.com/r/Etsy/comments/1/profit/") => [{ url, title: "r/Etsy", content: `${BRAVE_QUOTE}. Posted by a seller, 6 votes and 21 comments.` }];
 const bravePlan = (over = {}) => scoutPlan({ publicSources: true, webScout: false, brave: { perIdea: 4, maxSearches: 60, costPerSearch: 0.003, poolSearches: 0 }, ...over });
 const checksReply = (n = 2, site = "community.shopify.com") => JSON.stringify({ checks: Array.from({ length: n }, (_, i) => ({ purpose: i === 0 ? "pay" : "alternatives", site, query: `paid repricing app price ${i}` })) });
-const caseReply = (user: string, opts: { money?: boolean; paid?: boolean } = {}) => {
+const caseReply = (user: string, opts: { money?: boolean; paid?: boolean; like?: boolean } = {}) => {
   const id = /^(E\d+) \[/m.exec(user.split("NEW RESEARCH POSTS:")[1] ?? "")?.[1] ?? "E999";
   return JSON.stringify({
-    businessCase: { buyer: "shop owners who pay for repricing apps", payEvidence: opts.money === false ? [] : [{ id, quote: BRAVE_QUOTE }], reach: "r/Etsy", economics: "assumption: 40 x $9", risks: "free spreadsheets", firstTest: "ask ten sellers" },
+    businessCase: { buyer: "shop owners who pay for repricing apps", payEvidence: opts.money === false ? [] : [{ id, quote: BRAVE_QUOTE }], adjacentEvidence: opts.like ? [{ id, quote: BRAVE_QUOTE }, { id, quote: "a quote about like tools that no post actually contains at all" }] : [], reach: "r/Etsy", economics: "assumption: 40 x $9", risks: "free spreadsheets", firstTest: "ask ten sellers" },
     paidAlternatives: opts.paid === false ? [{ name: "Invented", price: "$5", id, quote: "this quote was never written by anyone anywhere" }] : [{ name: "RepriceIt", price: "$29/month", id, quote: BRAVE_QUOTE }],
   });
 };
 
-function braveHarness(rounds: Plan["rounds"], opts: { money?: boolean; paid?: boolean; checks?: string; brave?: Deps["brave"] } = {}) {
+function braveHarness(rounds: Plan["rounds"], opts: { money?: boolean; paid?: boolean; like?: boolean; checks?: string; brave?: Deps["brave"]; ideas?: Record<string, unknown>[] } = {}) {
   const searches: { query: string; site: string | null }[] = [];
   const h = harness({ rounds }, { research: withPosts, brave: opts.brave ?? (async (o) => (searches.push(o), braveResults())) });
   const base = h.deps.ask;
   const seenSystems: string[] = [];
   h.deps.ask = async (o) => {
+    if (opts.ideas && o.system.includes("find small software businesses")) return (await base(o), JSON.stringify({ ideas: opts.ideas }));
     if (o.system.includes("direct research")) return (h.calls.push({ role: o.role, reason: o.reason, user: o.user }), opts.checks ?? checksReply());
     if (o.system.includes("re-write an idea's business case")) return (h.calls.push({ role: o.role, reason: o.reason, user: o.user }), seenSystems.push(o.user), caseReply(o.user, opts));
     return base(o);
@@ -1151,4 +1152,66 @@ test("Brave fills each round's pool of posts before any idea is written, and the
   const flags = parseVentureArgs(["--budget", "5", "--brave-pool", "6"]);
   assert.ok(typeof flags === "object" && flags.bravePool === 6);
   assert.match(parseVentureArgs(["--budget", "5", "--brave-pool", "9"]) as string, /--brave-pool/);
+});
+
+
+// ------------------------------------------------------------------------------------------------ too niche: look at like tools
+
+import { ensureAdjacent, type ResearchCheck } from "../src/venture/funnel.js";
+import { RESEARCH_PLAN_SYSTEM, researchPlanInput } from "../src/venture/prompts.js";
+
+test("the Planner is told that a thin idea needs checks on like tools and neighbouring trades, and sees whether its idea is too niche", () => {
+  assert.match(RESEARCH_PLAN_SYSTEM, /adjacent = like tools or a neighbouring trade: what they charge, what their users complain about/);
+  assert.match(RESEARCH_PLAN_SYSTEM, /tooNiche is true[^]*at least two of your checks must be purpose adjacent[^]*nearest LIKE tools or the neighbouring trades/);
+  assert.match(RESEARCH_PLAN_SYSTEM, /purpose one of pay, alternatives, adjacent, reach/);
+  const thin = JSON.parse(researchPlanInput({ ...idea("Permit Filer"), grounding: "reasoned" as const }));
+  const solid = JSON.parse(researchPlanInput({ ...idea("Fee Eater"), grounding: "direct" as const, evidence: [{ id: "E1", quote: "q" }, { id: "E2", quote: "q" }] }));
+  assert.equal(thin.tooNiche, true);
+  assert.equal(solid.tooNiche, false);
+  assert.equal(solid.directQuotes, 2);
+  assert.deepEqual(parseChecks('{"checks":[{"purpose":"adjacent","site":"capterra.com","query":"permit software reviews"}]}').map((c) => c.purpose), ["adjacent"]);
+});
+
+test("a too-niche idea always gets a check on like tools, added from the idea itself when the Planner left it out", () => {
+  const pay = (q: string): ResearchCheck => ({ purpose: "pay", site: null, query: q });
+  const thin = { name: "Permit Filer", oneLiner: "Files county septic permits for small contractors", grounding: "reasoned" as const };
+  const added = ensureAdjacent([pay("septic permit price"), pay("contractor software budget")], thin);
+  assert.equal(added.length, 3);
+  assert.deepEqual(added[2], { purpose: "adjacent", site: null, query: "files county septic software pricing" });
+  assert.equal(ensureAdjacent([pay("a b"), pay("c d"), pay("e f"), pay("g h")], thin, 4).length, 4, "at most the allowed number of checks, the last replaced");
+  assert.equal(ensureAdjacent([pay("a b"), pay("c d"), pay("e f"), pay("g h")], thin, 4)[3]!.purpose, "adjacent");
+  const own = [{ purpose: "adjacent" as const, site: "capterra.com", query: "permit software reviews" }];
+  assert.deepEqual(ensureAdjacent(own, thin), own, "the Planner's own adjacent check is kept");
+  const solid = [pay("a b")];
+  assert.deepEqual(ensureAdjacent(solid, { ...thin, grounding: "direct" }), solid, "an idea with direct evidence is not forced");
+  assert.equal(ensureAdjacent([], { name: "X", oneLiner: "", grounding: "partial" })[0]!.query, "x software pricing");
+});
+
+test("for a too-niche idea the Scout searches like tools, and only the like-tool quotes that are really in a post reach the judges", async () => {
+  const out = tmp();
+  const { deps, searches } = braveHarness([{ names: ["x"], scores: [7, 7, 7] }], { like: true, checks: checksReply(1), ideas: [niche("Permit Filer")] });
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, research: bravePlan() }), deps);
+  assert.ok(searches.some((s) => s.site === null && /software pricing$/.test(s.query)), `a like-tools search was added (searches: ${JSON.stringify(searches)})`);
+  assert.ok(searches.some((s) => s.site === "community.shopify.com"), "and the Planner's own check still ran");
+  const idea = r.rounds[0]!.ranked[0]!.idea;
+  assert.equal(idea.grounding, "reasoned");
+  assert.deepEqual(idea.businessCase.adjacentEvidence.map((e) => e.quote), [BRAVE_QUOTE], "the invented like-tool quote is dropped");
+  assert.equal(idea.businessCase.payVerified, true);
+  assert.match(read(r.runDir, "SUMMARY.md"), /Verified quotes about like tools: "I pay \$29 a month/);
+  assert.match(read(r.runDir, "SUMMARY.md"), /Research the Scout ran: pay: community\.shopify\.com[^]*adjacent: "[^"]*software pricing" -> \d+ post/);
+});
+
+test("an idea with direct evidence is not sent to look at like tools, and a like-tool quote with no money still helps the case without lifting the cap", async () => {
+  const out = tmp();
+  const direct = braveHarness([{ names: ["Fee Eater"], scores: [8, 7, 7] }], { checks: checksReply(1) });
+  await runVenture(options(out, { rounds: 1, survivors: 1, research: bravePlan() }), direct.deps);
+  assert.equal(direct.searches.length, 1, "only the Planner's own single check");
+  const out2 = tmp();
+  const { deps } = braveHarness([{ names: ["x"], scores: [7, 7, 9] }], { money: false, like: true, checks: checksReply(1), ideas: [niche("Permit Filer")] });
+  const r = await runVenture(options(out2, { rounds: 1, survivors: 1, research: bravePlan() }), deps);
+  const idea = r.rounds[0]!.ranked[0]!.idea;
+  assert.equal(idea.businessCase.payVerified, false);
+  assert.equal(idea.businessCase.adjacentEvidence.length, 1);
+  assert.match(idea.businessCase.risks, /the case rests on like tools/);
+  assert.equal(r.rounds[0]!.ranked[0]!.average.willingnessToPay, 6, "no verified money quote: still held at 6");
 });

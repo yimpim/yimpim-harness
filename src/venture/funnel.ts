@@ -16,6 +16,8 @@ export interface BusinessCase {
   payVerified: boolean;
   /** The nearest paid tools and what they charge, and what that suggests here. Reasoning, not a quote. */
   adjacent: string;
+  /** Verbatim quotes about those like tools or neighbouring trades (their price, what their users complain about, how often the chore comes up). Only quotes that check out are kept. */
+  adjacentEvidence: Cited[];
   /** One concrete working month of the buyer, with the arithmetic, every number an assumption. */
   scenario: string;
   /** Where this small audience can be found. */
@@ -99,9 +101,20 @@ export function firstJson(text: string): unknown {
 }
 
 export interface ResearchCheck {
-  purpose: "pay" | "alternatives" | "reach";
+  purpose: "pay" | "alternatives" | "reach" | "adjacent";
   site: string | null;
   query: string;
+}
+
+/**
+ * An idea with little or no direct evidence is too niche to be checked on its own words, so at least one check must be about like tools or a
+ * neighbouring trade. When the Planner left that out, one is added from the idea itself: what software for this job costs.
+ */
+export function ensureAdjacent(checks: ResearchCheck[], idea: { name: string; oneLiner: string; grounding: "direct" | "partial" | "reasoned" }, max = 4): ResearchCheck[] {
+  if (idea.grounding === "direct" || checks.some((c) => c.purpose === "adjacent")) return checks;
+  const words = (idea.oneLiner || idea.name).toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length >= 4).slice(0, 3).join(" ");
+  const fallback: ResearchCheck = { purpose: "adjacent", site: null, query: `${words || idea.name.toLowerCase()} software pricing` };
+  return [...checks.slice(0, Math.max(0, max - 1)), fallback];
 }
 
 /** The checks the Planner asked the Scout to run for one idea. A check with no usable search words is dropped. */
@@ -110,7 +123,7 @@ export function parseChecks(reply: string, max = 4): ResearchCheck[] {
   for (const raw of listOf(firstJson(reply), "checks")) {
     const r = (raw ?? {}) as Record<string, unknown>;
     const query = str(r.query, 120);
-    const purpose = r.purpose === "alternatives" || r.purpose === "reach" ? r.purpose : "pay";
+    const purpose = r.purpose === "alternatives" || r.purpose === "reach" || r.purpose === "adjacent" ? r.purpose : "pay";
     const site = typeof r.site === "string" && r.site.trim() ? str(r.site, 80) : null;
     if (query.split(" ").length >= 2) out.push({ purpose, site, query });
   }
@@ -128,7 +141,7 @@ export function parseCaseReply(reply: string): { businessCase: BusinessCase; pai
     .map((p) => ({ name: str((p as Record<string, unknown>)?.name, 80), price: str((p as Record<string, unknown>)?.price, 60), id: str((p as Record<string, unknown>)?.id, 12), quote: str((p as Record<string, unknown>)?.quote, 400) }))
     .filter((p) => p.name && p.id && p.quote);
   return {
-    businessCase: { buyer: str(bc.buyer, 240), payEvidence: citesOf(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
+    businessCase: { buyer: str(bc.buyer, 240), payEvidence: citesOf(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), adjacentEvidence: citesOf(bc.adjacentEvidence ?? bc.adjacent_evidence), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
     paid,
   };
 }
@@ -157,7 +170,7 @@ export function parseIdeas(reply: string): RawIdea[] {
       audience: str(r.audience ?? r.targetAudience),
       painPoint: str(r.painPoint ?? r.pain_point ?? r.pain),
       evidence,
-      businessCase: { buyer: str(bc.buyer, 240), payEvidence: cites(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
+      businessCase: { buyer: str(bc.buyer, 240), payEvidence: cites(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), adjacentEvidence: cites(bc.adjacentEvidence ?? bc.adjacent_evidence), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
       pricing: str(r.pricing ?? r.pricingModel ?? r.pricing_model),
       mvpScope: str(r.mvpScope ?? r.mvp_scope ?? r.mvp, 600),
       demo: str(r.demo ?? r.interactiveDemo ?? r.interactive_demo, 400),
