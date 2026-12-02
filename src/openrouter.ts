@@ -106,6 +106,11 @@ export interface ChatMessage {
 
 export interface CompleteOptions {
   tools?: FunctionTool[];
+  /**
+   * Tools OpenRouter runs on its own servers (`openrouter:web_search`, `openrouter:web_fetch`). They are added to the request after prompt caching,
+   * so they never get a cache marker, and what they retrieved comes back as `annotations` on the returned message.
+   */
+  serverTools?: Record<string, unknown>[];
   toolChoice?: any;
   jsonSchema?: { name: string; schema: any };
   /** Plain `{"type":"json_object"}` mode, for callers with no schema to enforce. */
@@ -411,7 +416,12 @@ export class OpenRouterClient {
 
       for (const [key, value] of Object.entries(delta)) {
         if (ASSEMBLED_DELTA_KEYS.has(key) || value == null) continue;
-        if (typeof value === "string") {
+        if (key === "annotations" && Array.isArray(value)) {
+          // Citations arrive in pieces: keep every one, once.
+          const have = Array.isArray(passthrough[key]) ? (passthrough[key] as unknown[]) : [];
+          const seen = new Set(have.map((a) => JSON.stringify(a)));
+          passthrough[key] = [...have, ...value.filter((a) => !seen.has(JSON.stringify(a)))];
+        } else if (typeof value === "string") {
           // Same rule as a tool-call id: append only when it genuinely differs,
           // so a field that simply repeats on every frame isn't duplicated
           // while a field streamed as fragments still comes through whole.
@@ -666,7 +676,7 @@ export class OpenRouterClient {
             // (cleared the moment the first chunk lands — see below), so a
             // slow model no longer gets its work thrown away at the deadline.
             stream: true,
-            tools: cachedPayload.tools,
+            tools: options?.serverTools?.length ? [...(cachedPayload.tools ?? []), ...options.serverTools] : cachedPayload.tools,
             tool_choice: options?.toolChoice,
             temperature: options?.temperature,
             // Without this, OpenRouter's usage block carries only token counts —

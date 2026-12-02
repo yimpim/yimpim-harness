@@ -9,8 +9,10 @@ import path from "node:path";
 import { redactDeep, redactOutbound } from "../outputRedaction.js";
 import { Budget, BudgetExceeded, type Scope } from "./budget.js";
 import { checkGrounding, keywordQuery, type Alternative, type Evidence } from "./evidence.js";
-import { firstJson, numberIdeas, parseIdeas, parseQueries, parseScores, rankIdeas, stageLimits, type Idea, type Ranked } from "./funnel.js";
-import { ANGLES, DOSSIER_SYSTEM, GENERATE_SYSTEM, JUDGE_SYSTEM, LAUNCH_SYSTEM, SCOUT_SYSTEM, brief, buildTask, critique, generate, judgeInput, launchInput, scout } from "./prompts.js";
+import { DEFAULT_DOMAINS, TURN_RESERVE, estimateToolFees, normalizeWeb, scoutTools, topUp, type WebResult } from "./scout.js";
+import { firstJson, numberIdeas, parseCaseReply, parseChecks, parseIdeas, parseQueries, parseScores, rankIdeas, stageLimits, type Idea, type Ranked } from "./funnel.js";
+import { braveToEvidence, cleanSite } from "./brave.js";
+import { ANGLES, CASE_SYSTEM, DOSSIER_SYSTEM, GENERATE_SYSTEM, RESEARCH_PLAN_SYSTEM, caseInput, researchPlanInput, JUDGE_SYSTEM, LAUNCH_SYSTEM, QUERY_SYSTEM, WEB_SCOUT_SYSTEM, brief, buildTask, critique, generate, judgeInput, launchInput, queryPlan, webScout } from "./prompts.js";
 import type { BuildResult, SweepResult } from "./sandbox.js";
 
 type Role = "PLANNER" | "ADVISOR" | "JUDGE";
@@ -29,10 +31,26 @@ export interface RunOptions {
   bar?: number;
   /** When every round is rejected: stop, or spend what is left of the ideas budget on a research note about the best of them. */
   onFail?: "cancel" | "dossier";
+  /** Where the posts come from. Left out, the public sources are used and the web scout is off. */
+  research?: ResearchPlan;
   outDir: string;
   runId: string;
   /** Model chains of the harness's own roles. The generator is the Planner's: finding the idea is the part that decides everything. */
-  models: { generator: string[]; advisor: string[]; judges: string[] };
+  models: { generator: string[]; advisor: string[]; judges: string[]; scout?: string[] };
+}
+
+export interface ResearchPlan {
+  /** Hacker News, Stack Exchange and GitHub, fetched by this program. */
+  publicSources: boolean;
+  /** The Scout, using OpenRouter's server-side web search and fetch. */
+  webScout: boolean;
+  /** Most Scout turns in one round: each is a paid search and fetch. */
+  scoutTurns: number;
+  domains: string[];
+  /** Posts from the person's own folder, added to every round. */
+  local: Evidence[];
+  /** Brave Search, driven by the Planner: for each idea the Planner says where its business case can be checked, and the Scout searches there. */
+  brave?: { perIdea: number; maxSearches: number; costPerSearch: number; /** How much of each retrieved page is kept as a post. */ maxText?: number };
 }
 
 export interface Deps {
@@ -42,6 +60,10 @@ export interface Deps {
   subscribeCost(cb: (usd: number) => void): () => void;
   /** Real posts for each search phrase, numbered from `startAt`. */
   research(queries: string[], startAt: number): Promise<Evidence[]>;
+  /** One Scout turn: the model runs OpenRouter's search and fetch tools and what they retrieved comes back as results. Optional: without it there is no web scout. */
+  scout?(o: { models: string[]; system: string; user: string; tools: Record<string, unknown>[]; reason: string }): Promise<{ text: string; results: WebResult[]; reportedCost: number }>;
+  /** One Brave search, optionally limited to a site. The caller paces and caps them. */
+  brave?(o: { query: string; site: string | null }): Promise<WebResult[]>;
   /** What already exists for a short description. */
   alternatives(query: string): Promise<Alternative[]>;
   build(o: { dir: string; brief: string; task: string; limitUsd: number; shouldStop: (spentHere: number) => string | undefined; onLine: (line: string) => void }): Promise<BuildResult>;
@@ -64,6 +86,10 @@ export interface RoundLog {
   area: string;
   queries: string[];
   posts: number;
+  /** How the posts divide by where they came from. */
+  sources: Record<string, number>;
+  /** Brave searches run for this round's ideas. */
+  braveSearches: number;
   proposed: number;
   ungrounded: { name: string; reason: string }[];
   ranked: Ranked[];
@@ -100,6 +126,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
   const stop = deps.subscribeCost((c) => active?.add(c));
   const bar = opts.bar ?? 6;
   const maxRounds = Math.max(1, opts.rounds ?? 3);
+  const plan: ResearchPlan = opts.research ?? { publicSources: true, webScout: false, scoutTurns: 2, domains: DEFAULT_DOMAINS, local: [] };
 
   /** A guarded call: refused before it is made when it could pass the cap. */
   const ask: Ask = async (scope, role, models, system, user, reason) => {
@@ -121,15 +148,52 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     const allPosts: Evidence[] = [];
     let feedback: string | undefined;
     let passed: Ranked[] = [];
+    let webFailed = false;
+    let braveFailed = false;
+    let braveUsed = 0;
     try {
       for (let n = 1; n <= maxRounds && passed.length === 0; n++) {
         const area = opts.topic ?? ANGLES[(n - 1) % ANGLES.length]!;
-        const round: RoundLog = { n, area, queries: [], posts: 0, proposed: 0, ungrounded: [], ranked: [] };
+        const round: RoundLog = { n, area, queries: [], posts: 0, sources: {}, braveSearches: 0, proposed: 0, ungrounded: [], ranked: [] };
         result.rounds.push(round);
         deps.log(`[VENTURE] Round ${n}/${maxRounds}: ${area.slice(0, 80)}`);
 
-        round.queries = parseQueries(await ask(find, "PLANNER", opts.models.generator, SCOUT_SYSTEM, scout(area, feedback), `Round ${n}: what would people search for`));
-        const posts = round.queries.length ? await deps.research(round.queries, allPosts.length + 1) : [];
+        round.queries = parseQueries(await ask(find, "PLANNER", opts.models.generator, QUERY_SYSTEM, queryPlan(area, feedback), `Round ${n}: what would people search for`));
+        // One pool for the round: the public sources, what the Scout retrieved, and the person's own files, numbered together.
+        const gathered: Evidence[] = [];
+        if (plan.publicSources && round.queries.length) gathered.push(...(await deps.research(round.queries, 1)));
+        if (plan.webScout && deps.scout && round.queries.length && !webFailed) {
+          const seen = new Set(gathered.map((g) => g.url));
+          const turns = Math.max(1, Math.min(3, plan.scoutTurns));
+          const per = Math.max(1, Math.ceil(round.queries.length / turns));
+          for (let t = 0; t < turns; t++) {
+            const searches = round.queries.slice(t * per, (t + 1) * per);
+            if (searches.length === 0) break;
+            if (!find.canAfford(TURN_RESERVE)) {
+              deps.log(`[VENTURE] Round ${n}: the web scout is skipped for now, because what is left of the ideas budget could not cover another search.`);
+              break;
+            }
+            find.enter();
+            try {
+              const got = await deps.scout({ models: opts.models.scout ?? opts.models.generator, system: WEB_SCOUT_SYSTEM, user: webScout(area, searches), tools: scoutTools(plan.domains), reason: `Round ${n}: web scout ${t + 1}/${turns}` });
+              // The reported price is already on the run; this adds only what searching and fetching would have cost beyond it.
+              find.add(topUp(got.reportedCost, got.results.length));
+              const fresh = normalizeWeb(got.results, plan.domains, 1, seen);
+              for (const f of fresh) seen.add(f.url);
+              gathered.push(...fresh);
+              deps.log(`[VENTURE] Round ${n}: web scout ${t + 1}/${turns} brought back ${got.results.length} result(s), ${fresh.length} kept (about ${usd(Math.max(got.reportedCost, estimateToolFees(got.results.length)))}).`);
+            } catch (err) {
+              webFailed = true;
+              deps.log(`[VENTURE] The web scout failed and is off for the rest of the run: ${String((err as Error).message).slice(0, 140)}`);
+              break;
+            } finally {
+              find.leave();
+            }
+          }
+        }
+        gathered.push(...plan.local.filter((l) => !gathered.some((g) => g.url === l.url)));
+        const posts = gathered.map((p, i) => ({ ...p, id: `E${allPosts.length + i + 1}` }));
+        for (const p of posts) round.sources[p.source] = (round.sources[p.source] ?? 0) + 1;
         round.posts = posts.length;
         allPosts.push(...posts);
         if (posts.length < 4) {
@@ -165,6 +229,48 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
             }
           })
         );
+        // The Planner says where each idea's business case could be checked; the Scout searches there; the Planner then rewrites the case from what came back.
+        const researchPosts: Evidence[] = [];
+        if (plan.brave && deps.brave && !braveFailed) {
+          for (const idea of grounded) {
+            if (braveFailed || braveUsed >= plan.brave.maxSearches || !find.canAfford(0.15)) break;
+            try {
+              const checks = parseChecks(await ask(find, "PLANNER", opts.models.generator, RESEARCH_PLAN_SYSTEM, researchPlanInput(idea), `Round ${n}: where to check ${idea.name}`), plan.brave.perIdea);
+              const fresh: Evidence[] = [];
+              const notes: string[] = [];
+              for (const check of checks) {
+                if (braveUsed >= plan.brave.maxSearches) break;
+                braveUsed++;
+                round.braveSearches++;
+                find.add(plan.brave.costPerSearch);
+                const seen = new Set([...allPosts, ...researchPosts, ...fresh].map((p) => p.url));
+                const found = braveToEvidence(await deps.brave({ query: check.query, site: cleanSite(check.site) }), allPosts.length + researchPosts.length + fresh.length + 1, seen, 12, plan.brave.maxText);
+                fresh.push(...found);
+                notes.push(`${check.purpose}: ${check.site ? `${cleanSite(check.site) ?? "web"} ` : ""}"${check.query}" -> ${found.length} post(s)`);
+              }
+              idea.research = notes;
+              researchPosts.push(...fresh);
+              if (fresh.length === 0) continue;
+              const second = parseCaseReply(await ask(find, "PLANNER", opts.models.generator, CASE_SYSTEM, caseInput(idea, fresh), `Round ${n}: business case for ${idea.name} from ${fresh.length} posts`));
+              if (!second) continue;
+              const everything = [...posts, ...researchPosts];
+              const pay = checkGrounding(second.businessCase.payEvidence, everything, 1);
+              if (pay.ok) idea.businessCase = { ...second.businessCase, payVerified: true };
+              else idea.businessCase = { ...idea.businessCase, risks: `${idea.businessCase.risks} Research found no verifiable sign of anyone paying.`.trim().slice(0, 300) };
+              for (const p of second.paid) {
+                const post = everything.find((e) => e.id === p.id);
+                if (post && checkGrounding([{ id: p.id, quote: p.quote }, { id: p.id, quote: p.quote }], everything, 1).ok) idea.alternatives.push({ name: p.name, url: post.url, about: `${p.price || "price not shown"}: "${p.quote.slice(0, 140)}"`, source: "web" });
+              }
+            } catch (err) {
+              if (err instanceof BudgetExceeded) throw err;
+              braveFailed = true;
+              deps.log(`[VENTURE] The Brave research failed and is off for the rest of the run: ${String((err as Error).message).slice(0, 140)}`);
+            }
+          }
+          for (const p of researchPosts) round.sources[p.source] = (round.sources[p.source] ?? 0) + 1;
+          allPosts.push(...researchPosts);
+          if (round.braveSearches) deps.log(`[VENTURE] Round ${n}: ${round.braveSearches} Brave search(es), ${researchPosts.length} new post(s) to check the business cases.`);
+        }
         const scored = await Promise.all(
           opts.models.judges.map(async (model) => {
             try {
@@ -381,7 +487,7 @@ function table(r: Pick<RunResult, "ranked" | "built">, budget: Budget): string {
 }
 
 function summary(r: RunResult, opts: RunOptions, budget: Budget, reason?: string): string {
-  const lines: string[] = [`# Venture run ${opts.runId}`, "", `Spent ${usd(budget.spent)} of ${usd(opts.budget)}. Bar to build: ${opts.bar ?? 6}/10.${opts.topic ? ` Seed: ${opts.topic}` : ""}`];
+  const lines: string[] = [`# Venture run ${opts.runId}`, "", `Spent ${usd(budget.spent)} of ${usd(opts.budget)}. Bar to build: ${opts.bar ?? 6}/10.${opts.topic ? ` Seed: ${opts.topic}` : ""}`, `Posts came from: ${[...new Set(r.rounds.flatMap((x) => Object.keys(x.sources)))].join(", ") || "none"}.`];
   if (reason) lines.push("", `**Result:** ${reason}`);
   if (r.stoppedBy) lines.push("", `**Budget stop:** ${r.stoppedBy}`);
   lines.push("", `Research and judging cost ${usd(budget.spentOn("diverge"))}.`, "", "## Rounds", "", "| Round | Searched | Real posts | Proposed | Thrown out | Judged | Cleared the bar |", "|---|---|---|---|---|---|---|");
@@ -395,7 +501,7 @@ function summary(r: RunResult, opts: RunOptions, budget: Budget, reason?: string
   }
   lines.push("", "## Every idea");
   for (const x of r.ranked)
-    lines.push("", `### ${x.rank}. ${x.idea.name}${x.survived ? " (survived)" : ""}`, x.idea.oneLiner, "", `- Audience: ${x.idea.audience}`, `- Pain: ${x.idea.painPoint}`, `- Real posts it rests on: ${x.idea.sources.join(", ") || "none"}`, ...x.idea.evidence.slice(0, 3).map((e) => `  - "${e.quote}"`), `- Already exists: ${x.idea.alternatives.slice(0, 4).map((a) => a.name).join("; ") || "nothing found by search (not proof there is nothing)"}`, `- Business case:`, `  - Who pays: ${x.idea.businessCase.buyer || "not given"}`, `  - Money in the posts: ${x.idea.businessCase.payVerified ? x.idea.businessCase.payEvidence.map((e) => `"${e.quote}"`).slice(0, 2).join(" / ") : "none verified (willingness to pay is capped at 4)"}`, `  - Reach: ${x.idea.businessCase.reach || "not given"}`, `  - Economics (assumptions): ${x.idea.businessCase.economics || "not given"}`, `  - Risks: ${x.idea.businessCase.risks || "not given"}`, `  - Cheapest first test: ${x.idea.businessCase.firstTest || "not given"}`, `- Pricing: ${x.idea.pricing}`, `- Day one: ${x.idea.mvpScope}`, `- Demo: ${x.idea.demo}`, `- Judges (${x.scores.length}): ${x.scores.map((s) => s.note).filter(Boolean).join(" / ") || "no notes"}`);
+    lines.push("", `### ${x.rank}. ${x.idea.name}${x.survived ? " (survived)" : ""}`, x.idea.oneLiner, "", `- Audience: ${x.idea.audience}`, `- Pain: ${x.idea.painPoint}`, `- Real posts it rests on: ${x.idea.sources.join(", ") || "none"}`, ...x.idea.evidence.slice(0, 3).map((e) => `  - "${e.quote}"`), `- Already exists: ${x.idea.alternatives.slice(0, 4).map((a) => a.name).join("; ") || "nothing found by search (not proof there is nothing)"}`, `- Business case:`, `  - Who pays: ${x.idea.businessCase.buyer || "not given"}`, `  - Money in the posts: ${x.idea.businessCase.payVerified ? x.idea.businessCase.payEvidence.map((e) => `"${e.quote}"`).slice(0, 2).join(" / ") : "none verified (willingness to pay is capped at 4)"}`, `  - Reach: ${x.idea.businessCase.reach || "not given"}`, `  - Economics (assumptions): ${x.idea.businessCase.economics || "not given"}`, `  - Risks: ${x.idea.businessCase.risks || "not given"}`, `  - Cheapest first test: ${x.idea.businessCase.firstTest || "not given"}`, ...(x.idea.research?.length ? [`- Research the Scout ran: ${x.idea.research.join(" | ")}`] : []), `- Pricing: ${x.idea.pricing}`, `- Day one: ${x.idea.mvpScope}`, `- Demo: ${x.idea.demo}`, `- Judges (${x.scores.length}): ${x.scores.map((s) => s.note).filter(Boolean).join(" / ") || "no notes"}`);
   for (const b of r.built) {
     lines.push("", `## Built: ${b.idea.name}`, "", `- Folder: ${b.dir}`);
     if (b.sweep?.previews.length) lines.push("- See it:", ...b.sweep.previews.map((p) => `  - \`${p}\``));

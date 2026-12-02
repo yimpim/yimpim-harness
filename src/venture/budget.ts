@@ -78,6 +78,12 @@ export class Scope {
     this.budget.add(cost, this.name);
   }
 
+  /** Whether a call that could cost up to `usd` fits in what is left of this part and of the whole run, counting calls already under way. */
+  canAfford(usd: number): boolean {
+    const held = (this.budget.inflight + 1) * this.budget.reserve;
+    return this.limit - this.spent - this.inflight * this.budget.reserve >= usd && this.budget.cap - this.budget.spent - held >= usd;
+  }
+
   guard(): void {
     this.budget.guard([{ name: this.name, limit: this.limit, spent: this.spent, inflight: this.inflight }]);
   }

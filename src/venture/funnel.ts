@@ -37,6 +37,8 @@ export interface Idea {
   sources: string[];
   /** What already exists, found by searching, shown to the judges. */
   alternatives: Alternative[];
+  /** What the Scout was sent to check for this idea, and how many posts each check brought back. */
+  research?: string[];
   pricing: string;
   mvpScope: string;
   demo: string;
@@ -82,6 +84,41 @@ export function firstJson(text: string): unknown {
     }
   }
   return null;
+}
+
+export interface ResearchCheck {
+  purpose: "pay" | "alternatives" | "reach";
+  site: string | null;
+  query: string;
+}
+
+/** The checks the Planner asked the Scout to run for one idea. A check with no usable search words is dropped. */
+export function parseChecks(reply: string, max = 4): ResearchCheck[] {
+  const out: ResearchCheck[] = [];
+  for (const raw of listOf(firstJson(reply), "checks")) {
+    const r = (raw ?? {}) as Record<string, unknown>;
+    const query = str(r.query, 120);
+    const purpose = r.purpose === "alternatives" || r.purpose === "reach" ? r.purpose : "pay";
+    const site = typeof r.site === "string" && r.site.trim() ? str(r.site, 80) : null;
+    if (query.split(" ").length >= 2) out.push({ purpose, site, query });
+  }
+  return out.slice(0, max);
+}
+
+const citesOf = (v: unknown): Cited[] => (Array.isArray(v) ? v : []).map((c) => ({ id: str((c as Record<string, unknown>)?.id, 12), quote: str((c as Record<string, unknown>)?.quote, 400) })).filter((c) => c.id && c.quote);
+
+/** A business case, and the paid tools the research showed, from the Planner's second look. Quotes are checked by the caller, not here. */
+export function parseCaseReply(reply: string): { businessCase: BusinessCase; paid: { name: string; price: string; id: string; quote: string }[] } | null {
+  const json = firstJson(reply) as Record<string, unknown> | null;
+  const bc = (json?.businessCase ?? json?.business_case) as Record<string, unknown> | undefined;
+  if (!bc || typeof bc !== "object") return null;
+  const paid = (Array.isArray(json?.paidAlternatives) ? (json!.paidAlternatives as unknown[]) : [])
+    .map((p) => ({ name: str((p as Record<string, unknown>)?.name, 80), price: str((p as Record<string, unknown>)?.price, 60), id: str((p as Record<string, unknown>)?.id, 12), quote: str((p as Record<string, unknown>)?.quote, 400) }))
+    .filter((p) => p.name && p.id && p.quote);
+  return {
+    businessCase: { buyer: str(bc.buyer, 240), payEvidence: citesOf(bc.payEvidence ?? bc.pay_evidence), payVerified: false, reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
+    paid,
+  };
 }
 
 export type RawIdea = Omit<Idea, "id" | "sources" | "alternatives">;

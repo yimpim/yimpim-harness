@@ -5,7 +5,7 @@
  */
 export interface Evidence {
   id: string;
-  source: "hn" | "stackexchange" | "github";
+  source: "hn" | "stackexchange" | "github" | "web" | "local";
   url: string;
   title: string;
   /** The words of the post, plain text, clipped. */
@@ -18,7 +18,7 @@ export interface Alternative {
   url: string;
   about: string;
   stars?: number;
-  source: "github" | "hn";
+  source: "github" | "hn" | "web";
 }
 
 export type Fetcher = (url: string) => Promise<unknown>;

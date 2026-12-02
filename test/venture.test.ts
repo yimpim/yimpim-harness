@@ -141,6 +141,8 @@ const kitReply = JSON.stringify({
 interface Plan {
   /** The names proposed in each round, in order. */
   rounds: { names: string[]; grounded?: boolean; pays?: boolean; scores: [number, number, number] }[];
+  /** How many search phrases the planner writes. */
+  queries?: number;
   cost?: number;
 }
 
@@ -152,7 +154,7 @@ function harness(plan: Plan, over: Partial<Deps> = {}) {
     ask: async (o) => {
       calls.push({ role: o.role, reason: o.reason, user: o.user });
       for (const cb of listeners) cb(plan.cost ?? 0.01);
-      if (o.system.includes("plan a search")) return JSON.stringify({ queries: ["supplier price change spreadsheet by hand", "recalculate margin every week"] });
+      if (o.system.includes("plan a search")) return JSON.stringify({ queries: Array.from({ length: plan.queries ?? 2 }, (_, i) => `supplier price change spreadsheet by hand ${i}`) });
       if (o.system.includes("find small software businesses")) {
         const ids = [...o.user.matchAll(/^(E\d+) \[/gm)].map((m) => m[1]!);
         const current = plan.rounds[Math.min(round, plan.rounds.length - 1)]!;
@@ -426,4 +428,445 @@ test("a business case whose money quote is not in any post is not trusted, and t
   assert.equal(r.rounds[0]!.ranked[0]!.idea.businessCase.payVerified, false);
   assert.equal(r.built.length, 0);
   assert.match(read(r.runDir, "SUMMARY.md"), /none verified \(willingness to pay is capped at 4\)/);
+});
+
+// ------------------------------------------------------------------------------------------------ the scout
+
+import { DEFAULT_DOMAINS, SEARCH_CAPS, TURN_RESERVE, estimateToolFees, extractResults, loadLocalEvidence, normalizeWeb, onAllowedDomain, scoutTools, topUp } from "../src/venture/scout.js";
+import { researchPlan } from "../src/venture/cli.js";
+import { OpenRouterClient } from "../src/openrouter.js";
+
+const redditUrl = (n: number) => `https://www.reddit.com/r/shopify/comments/abc${n}/thread/`;
+const asWeb = (i: number) => ({ url: redditUrl(i), title: `Thread ${i}`, content: POSTS[i]!.text });
+const webResults = () => [0, 1, 2, 3].map(asWeb);
+
+test("the scout asks for the server-side search and fetch tools, limited to the allowed sites and capped in results", () => {
+  assert.deepEqual(scoutTools(), [
+    { type: "openrouter:web_search", parameters: { engine: "exa", allowed_domains: ["reddit.com", "news.ycombinator.com", "community.shopify.com"], max_results: 5, max_total_results: 15 } },
+    { type: "openrouter:web_fetch", parameters: { engine: "exa" } },
+  ]);
+  const custom = scoutTools(["indiehackers.com"], { perSearch: 3, total: 6 });
+  assert.deepEqual((custom[0] as any).parameters, { engine: "exa", allowed_domains: ["indiehackers.com"], max_results: 3, max_total_results: 6 });
+  assert.deepEqual(DEFAULT_DOMAINS.length, 3);
+});
+
+test("retrieved text is read from the reply's citations, in either shape, and nothing else", () => {
+  const message = {
+    content: "I found a great thread where someone said: this would obviously be a billion dollar idea",
+    annotations: [
+      { type: "url_citation", url_citation: { url: "https://www.reddit.com/r/a/1", title: "One", content: "text from the page" } },
+      { type: "url_citation", url: "https://news.ycombinator.com/item?id=1", title: "Two", content: "flat shape text" },
+      { type: "url_citation", url_citation: { url: "https://www.reddit.com/r/a/2", title: "No text" } },
+      { type: "file_citation", url: "https://x.test", content: "wrong kind" },
+    ],
+  };
+  const found = extractResults(message);
+  assert.deepEqual(found.map((f) => f.url), ["https://www.reddit.com/r/a/1", "https://news.ycombinator.com/item?id=1"]);
+  assert.ok(!JSON.stringify(found).includes("billion dollar"), "the scout's own words are not a result");
+  assert.deepEqual(extractResults({ content: "no citations" }), []);
+  assert.deepEqual(extractResults(null), []);
+});
+
+test("web results join the numbered pool: only allowed sites, once each, cleaned, with keys removed", () => {
+  const key = "sk-or-" + "v1-" + "e".repeat(40);
+  const results = [
+    asWeb(0),
+    asWeb(0),
+    { url: "https://old.reddit.com/r/x/1#comment", title: "Old", content: `<p>${POSTS[1]!.text}</p> my key is ${key}` },
+    { url: "https://reddit.com.evil.io/r/x", title: "", content: POSTS[2]!.text },
+    { url: "https://notreddit.com/r/x", title: "", content: POSTS[2]!.text },
+    { url: "https://community.shopify.com/t/1", title: "", content: "too short" },
+    { url: "https://community.shopify.com/t/2", title: "Shopify", content: POSTS[3]!.text },
+  ];
+  const pool = normalizeWeb(results, DEFAULT_DOMAINS, 5);
+  assert.deepEqual(pool.map((p) => p.id), ["E5", "E6", "E7"]);
+  assert.deepEqual(pool.map((p) => p.source), ["web", "web", "web"]);
+  assert.equal(pool[1]!.url, "https://old.reddit.com/r/x/1", "a link's anchor is dropped");
+  assert.ok(!JSON.stringify(pool).includes("e".repeat(40)) && pool[1]!.text.includes("[REDACTED]"));
+  assert.ok(!pool[1]!.text.includes("<p>"));
+  assert.equal(onAllowedDomain("https://www.reddit.com/x", DEFAULT_DOMAINS), true);
+  assert.equal(onAllowedDomain("https://evilreddit.com/x", DEFAULT_DOMAINS), false);
+  assert.equal(normalizeWeb([asWeb(0)], DEFAULT_DOMAINS, 1, new Set([redditUrl(0)])).length, 0, "a post already in the pool is not added again");
+});
+
+test("a quote is accepted from a web post only when those words are really in the retrieved text", () => {
+  const pool = normalizeWeb(webResults(), DEFAULT_DOMAINS, 1);
+  const good = [{ id: "E1", quote: QUOTE_A }, { id: "E2", quote: QUOTE_B }];
+  assert.equal(checkGrounding(good, pool).ok, true);
+  const scoutProse = "Redditors say everyone is desperate for automatic repricing across the whole catalogue";
+  assert.equal(checkGrounding([{ id: "E1", quote: scoutProse }, { id: "E2", quote: QUOTE_B }], pool).ok, false, "words the scout wrote itself are not evidence");
+  assert.equal(checkGrounding([{ id: "E1", quote: QUOTE_A }, { id: "E1", quote: "I always miss a few rows" }], pool, 2).ok, false, "one thread is one post");
+});
+
+test("search and fetch are charged at least a pessimistic estimate, and never twice what OpenRouter already reported", () => {
+  assert.equal(topUp(0, 0), estimateToolFees(0), "nothing reported: the whole estimate is added");
+  assert.equal(topUp(1, 15), 0, "a reported price above the estimate adds nothing");
+  assert.ok(Math.abs(topUp(0.01, 5) - (estimateToolFees(5) - 0.01)) < 1e-9, "only the difference is added");
+  assert.ok(estimateToolFees(15) > estimateToolFees(5), "more results cost more");
+  assert.ok(TURN_RESERVE >= estimateToolFees(SEARCH_CAPS.total), "the amount held back for a turn covers its most expensive outcome");
+});
+
+test("the client adds server tools after prompt caching and keeps citations that arrive in pieces", async () => {
+  const enc = new TextEncoder();
+  const original = globalThis.fetch;
+  let body: any;
+  (globalThis as any).fetch = async (_u: string, init: any) => {
+    body = JSON.parse(String(init.body));
+    const frame = (o: unknown) => enc.encode(`data: ${JSON.stringify(o)}\n\n`);
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(frame({ choices: [{ delta: { role: "assistant", content: '{"threads":[]}' } }] }));
+          c.enqueue(frame({ choices: [{ delta: { annotations: [{ type: "url_citation", url_citation: { url: "https://www.reddit.com/r/a/1", title: "A", content: "first" } }] } }] }));
+          c.enqueue(frame({ choices: [{ delta: { annotations: [{ type: "url_citation", url_citation: { url: "https://www.reddit.com/r/a/1", title: "A", content: "first" } }, { type: "url_citation", url_citation: { url: "https://www.reddit.com/r/a/2", title: "B", content: "second" } }] } }] }));
+          c.enqueue(frame({ choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost: 0.002 } }));
+          c.enqueue(enc.encode("data: [DONE]\n\n"));
+          c.close();
+        },
+      }),
+      { status: 200, headers: { "content-type": "text/event-stream" } }
+    );
+  };
+  const log = console.log;
+  console.log = () => {};
+  try {
+    const fnTool = { type: "function" as const, function: { name: "f", parameters: {} } };
+    const message = await new OpenRouterClient("k").complete(["anthropic/claude-test"], [{ role: "system", content: "s" }, { role: "user", content: "u" }], { agent: "SCOUT", tools: [fnTool], serverTools: scoutTools() });
+    assert.deepEqual(body.tools.map((t: any) => t.type), ["function", "openrouter:web_search", "openrouter:web_fetch"]);
+    assert.ok(body.tools[1].cache_control === undefined && body.tools[2].cache_control === undefined, "a server tool never gets a cache marker");
+    assert.deepEqual(extractResults(message).map((r) => r.url), ["https://www.reddit.com/r/a/1", "https://www.reddit.com/r/a/2"], "each citation once, none lost");
+    await new OpenRouterClient("k").complete(["m/one"], [{ role: "user", content: "u" }], { agent: "SCOUT" });
+    assert.equal(body.tools, undefined, "no tools unless asked for");
+  } finally {
+    console.log = log;
+    (globalThis as any).fetch = original;
+  }
+});
+
+// ---- inside a run
+
+const scoutPlan = (over = {}) => ({ publicSources: false, webScout: true, scoutTurns: 2, domains: DEFAULT_DOMAINS, local: [] as Evidence[], ...over });
+const scoutHarness = (rounds: Plan["rounds"], scout: Deps["scout"], over: Partial<Deps> = {}, queries = 8) => {
+  const researched: string[][] = [];
+  const h = harness({ rounds, queries }, { scout, research: async (q) => (researched.push(q), []), ...over });
+  return { ...h, researched };
+};
+const withPosts = async (_q: string[], startAt: number) => POSTS.map((p, i) => ({ ...p, id: `E${startAt + i}` }));
+
+test("web posts are numbered into the pool, quoted word for word by the ideas, and the scout's own words never reach the Planner", async () => {
+  const out = tmp();
+  const prose = "SCOUT-OPINION: everybody on reddit wants a billion dollar repricing tool";
+  const { deps, calls } = scoutHarness([{ names: ["Fee Eater"], scores: [8, 7, 7] }], async () => ({ text: prose, results: webResults(), reportedCost: 0.02 }));
+  const r = await runVenture(options(out, { survivors: 1, research: scoutPlan() }), deps);
+  const generatorCall = calls.find((c) => c.reason.includes("ideas from"))!;
+  assert.ok(generatorCall.user.includes(POSTS[0]!.text), "the retrieved text is what the Planner reads");
+  assert.ok(!generatorCall.user.includes("SCOUT-OPINION"), "the scout's prose is not shown to the Planner");
+  assert.equal(r.rounds[0]!.ungrounded.length, 0);
+  assert.deepEqual(r.built.map((b) => b.idea.name), ["Fee Eater"]);
+  assert.equal(r.rounds[0]!.sources.web, 4);
+  const pool = JSON.parse(read(r.runDir, "evidence.json")) as { source: string; url: string }[];
+  assert.ok(pool.every((p) => p.source === "web" && p.url.includes("reddit.com")));
+  assert.match(read(r.runDir, "SUMMARY.md"), /Posts came from: web/);
+});
+
+test("an idea that quotes the scout's summary instead of a retrieved post is thrown out", async () => {
+  const out = tmp();
+  const { deps, calls } = scoutHarness([{ names: ["Echo"], grounded: false, scores: [9, 9, 9] }], async () => ({ text: "everyone hates repricing their whole catalogue each month", results: webResults(), reportedCost: 0 }));
+  const r = await runVenture(options(out, { rounds: 1, research: scoutPlan() }), deps);
+  assert.equal(r.rounds[0]!.ungrounded.length, 1);
+  assert.ok(!calls.some((c) => c.role === "JUDGE"));
+});
+
+test("scout turns per round are capped, and paid search is counted against the ideas budget", async () => {
+  const out = tmp();
+  let turns = 0;
+  const { deps } = scoutHarness([{ names: ["A"], scores: [5, 3, 3] }], async () => (turns++, { text: "", results: webResults(), reportedCost: 0 }));
+  const r = await runVenture(options(out, { rounds: 3, research: scoutPlan({ scoutTurns: 2 }) }), deps);
+  assert.equal(turns, 6, "two turns in each of three rounds, never more");
+  assert.ok(r.spent >= 6 * estimateToolFees(4), `at least the estimated search fees were charged (spent ${r.spent})`);
+  const tooMany = tmp();
+  let more = 0;
+  const h2 = scoutHarness([{ names: ["A"], scores: [5, 3, 3] }], async () => (more++, { text: "", results: webResults(), reportedCost: 0 }));
+  await runVenture(options(tooMany, { rounds: 1, research: scoutPlan({ scoutTurns: 9 }) }), h2.deps);
+  assert.equal(more, 3, "even a larger setting stops at three turns");
+});
+
+test("a scout turn that OpenRouter already priced above the estimate is not charged a second time", async () => {
+  const out = tmp();
+  const { deps } = scoutHarness([{ names: ["A"], scores: [5, 3, 3] }], async () => ({ text: "", results: webResults(), reportedCost: 0.5 }));
+  const r = await runVenture(options(out, { rounds: 1, research: scoutPlan({ scoutTurns: 1 }) }), deps);
+  assert.ok(r.spent < 0.2, `no top-up on a turn already priced at 0.50 (spent ${r.spent})`);
+});
+
+test("the scout is skipped when the ideas budget could not cover another search, and the run goes on without it", async () => {
+  const out = tmp();
+  let turns = 0;
+  const { deps } = scoutHarness([{ names: ["A"], scores: [8, 7, 7] }], async () => (turns++, { text: "", results: webResults(), reportedCost: 0 }), { research: withPosts });
+  const r = await runVenture(options(out, { budget: 0.25, rounds: 1, research: scoutPlan({ publicSources: true }) }), deps);
+  assert.equal(turns, 0, "40% of $0.25 is $0.10, below the reserve for a search turn");
+  assert.ok(r.rounds[0]!.posts > 0, "the public sources still ran");
+});
+
+test("a scout that fails is switched off for the rest of the run instead of being paid for again", async () => {
+  const out = tmp();
+  let tries = 0;
+  const { deps } = scoutHarness(
+    [{ names: ["A"], scores: [5, 3, 3] }],
+    async () => {
+      tries++;
+      throw new Error("HTTP 400: unknown tool");
+    },
+    { research: withPosts }
+  );
+  const r = await runVenture(options(out, { rounds: 3, research: scoutPlan({ publicSources: true }) }), deps);
+  assert.equal(tries, 1);
+  assert.equal(r.rounds.length, 3);
+});
+
+test("an evidence folder alone is the only evidence: no web scout and no public sources; with --web-scout it is added to them", async () => {
+  assert.deepEqual(researchPlan({ budget: 20, evidenceDir: "/e", scoutTurns: 2, domains: [] }), { publicSources: false, webScout: false, scoutTurns: 2, domains: [], note: "Using only the files in your evidence folder." });
+  assert.equal(researchPlan({ budget: 20, evidenceDir: "/e", webScout: true, scoutTurns: 2, domains: [] }).publicSources, true);
+  assert.equal(researchPlan({ budget: 20, scoutTurns: 2, domains: [] }).webScout, true, "on by default when the budget allows");
+  assert.equal(researchPlan({ budget: 0.5, scoutTurns: 2, domains: [] }).webScout, false);
+  assert.match(researchPlan({ budget: 0.5, scoutTurns: 2, domains: [] }).note ?? "", /too small for paid searches/);
+  assert.equal(researchPlan({ budget: 0.5, webScout: true, scoutTurns: 2, domains: [] }).webScout, true, "forced on");
+  assert.equal(researchPlan({ budget: 20, webScout: false, scoutTurns: 2, domains: [] }).webScout, false);
+  const parsed = parseVentureArgs(["--budget", "5", "--evidence", "notes", "--web-scout", "--scout-turns", "3", "--scout-domains", "Reddit.com, indiehackers.com"]);
+  assert.ok(typeof parsed === "object" && parsed.webScout === true && parsed.scoutTurns === 3 && parsed.domains.join() === "reddit.com,indiehackers.com" && parsed.evidenceDir!.endsWith("notes"));
+  assert.match(parseVentureArgs(["--budget", "5", "--web-scout", "--no-web-scout"]) as string, /not both/);
+  assert.match(parseVentureArgs(["--budget", "5", "--scout-turns", "7"]) as string, /--scout-turns/);
+  const out = tmp();
+  const { deps } = harness({ rounds: [{ names: ["A"], scores: [8, 7, 7] }] }, { research: async () => assert.fail("public sources must not run"), scout: async () => assert.fail("the scout must not run") });
+  const local = POSTS.map((p, i) => ({ ...p, source: "local" as const, url: `file:notes.md#${i + 1}`, id: `E${i + 1}` }));
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, research: { publicSources: false, webScout: false, scoutTurns: 2, domains: [], local } }), deps);
+  assert.deepEqual(r.built.map((b) => b.idea.name), ["A"]);
+  assert.equal(r.rounds[0]!.sources.local, 4);
+});
+
+test("files from the person's folder become posts, split at dashes or blank lines, with keys taken out", () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "threads.md"), `${POSTS[0]!.text}\n\n---\n\n${POSTS[1]!.text} api key ${"sk-or-" + "v1-" + "d".repeat(40)}\n\nshort\n`);
+  fs.writeFileSync(path.join(dir, "ignored.png"), "not text");
+  fs.writeFileSync(path.join(dir, "notes.txt"), POSTS[2]!.text);
+  const posts = loadLocalEvidence(dir, 3);
+  assert.deepEqual(posts.map((p) => p.id), ["E3", "E4", "E5"]);
+  assert.deepEqual(posts.map((p) => p.url), ["file:notes.txt#1", "file:threads.md#1", "file:threads.md#2"]);
+  assert.ok(!JSON.stringify(posts).includes("d".repeat(40)));
+  assert.deepEqual(loadLocalEvidence(path.join(dir, "missing")), []);
+});
+
+// ------------------------------------------------------------------------------------------------ Brave Search, directed by the Planner
+
+import { braveSearcher, braveToEvidence, buildQuery, cleanSite, toResults } from "../src/venture/brave.js";
+import { parseCaseReply, parseChecks } from "../src/venture/funnel.js";
+
+const BRAVE_BODY = {
+  web: {
+    results: [
+      { url: "https://www.reddit.com/r/Etsy/comments/1/profit/", title: "r/Etsy on Reddit: profit per order", description: "I pay <strong>$29</strong> a month for a repricing app and it saves me hours every single week &#x27;really&#x27;", extra_snippets: ["Posted by u/someone - 6 votes and 21 comments", "A second snippet that is long enough to keep as part of the page text for the quote check."], age: "September 17, 2025" },
+      { url: "http://insecure.example.com/page", title: "plain http", description: "this result is on plain http so it is not kept as a post at all, however long it is" },
+      { url: "https://example.com/empty", title: "no text" },
+    ],
+  },
+};
+
+test("a site the Planner names is reduced to a bare host, and the search operators are ours, never the model's", () => {
+  assert.equal(cleanSite("https://www.Community.Shopify.com/t/abc?x=1"), "community.shopify.com");
+  assert.equal(cleanSite("etsy.com"), "etsy.com");
+  assert.equal(cleanSite("not a host; rm -rf /"), null);
+  assert.equal(cleanSite(""), null);
+  assert.equal(cleanSite(42), null);
+  assert.equal(buildQuery("profit per order", "https://etsy.com/forum"), "site:etsy.com profit per order");
+  assert.equal(buildQuery('site:evil.com "inurl:admin" profit (fees)', null), "evil.com admin profit fees", "the model's own operators are removed");
+  assert.equal(buildQuery("how do sellers price", undefined), "how do sellers price");
+});
+
+test("search results become retrieved text with Brave's markup removed, and only https pages with text become posts", () => {
+  const results = toResults(BRAVE_BODY);
+  assert.equal(results.length, 2);
+  assert.ok(results[0]!.content.startsWith("I pay $29 a month for a repricing app and it saves me hours every single week 'really'"));
+  assert.ok(results[0]!.content.includes("A second snippet"));
+  const key = "sk-or-" + "v1-" + "b".repeat(40);
+  const posts = braveToEvidence([...results, { url: "https://x.example/k", title: "", content: `${"word ".repeat(20)} ${key}` }], 7);
+  assert.deepEqual(posts.map((p) => [p.id, p.source]), [["E7", "web"], ["E8", "web"]]);
+  assert.ok(!JSON.stringify(posts).includes("b".repeat(40)));
+  assert.equal(braveToEvidence(results, 1, new Set(["https://www.reddit.com/r/Etsy/comments/1/profit/"])).length, 0, "a post already in the pool is not added twice");
+  assert.deepEqual(toResults({}), []);
+});
+
+test("a search sends the key in the header only, paces itself, retries once when told to slow down, and fails loudly otherwise", async () => {
+  const seen: { url: string; headers: Record<string, string> }[] = [];
+  const sleeps: number[] = [];
+  let clock = 10_000;
+  let answers = [429, 200, 200, 500];
+  const fetcher = async (url: string, init: { headers: Record<string, string> }) => {
+    seen.push({ url, headers: init.headers });
+    const status = answers.shift()!;
+    return { status, headers: { get: (n: string) => (n === "retry-after" ? "2" : null) }, json: async () => BRAVE_BODY };
+  };
+  const search = braveSearcher({ key: "SECRET-TOKEN-VALUE", mode: "search", fetcher: fetcher as never, sleep: async (ms) => void (sleeps.push(ms), (clock += ms)), now: () => clock });
+  const first = await search("profit per order", "etsy.com");
+  assert.equal(first.length, 2);
+  assert.equal(seen.length, 2, "one retry after a 429");
+  assert.deepEqual(sleeps, [2000], "it waited as told, and not before the very first search");
+  assert.ok(seen.every((s) => s.headers["X-Subscription-Token"] === "SECRET-TOKEN-VALUE" && !s.url.includes("SECRET-TOKEN-VALUE")), "the key is a header, never in the address");
+  assert.match(seen[0]!.url, /^https:\/\/api\.search\.brave\.com\/res\/v1\/web\/search\?q=site%3Aetsy\.com%20profit%20per%20order&count=10&extra_snippets=true/);
+  await search("second search words");
+  assert.ok(sleeps.length >= 2 && sleeps[1]! > 0 && sleeps[1]! <= 1100, "a pause so searches stay under one a second");
+  await assert.rejects(() => search("third search words"), /Brave Search answered 500/);
+});
+
+test("the Planner's research checks and rewritten business case are read from their replies", () => {
+  const checks = parseChecks('{"checks":[{"purpose":"pay","site":"community.shopify.com","query":"paid repricing app price"},{"purpose":"reach","site":"","query":"x"},{"purpose":"weird","site":"apps.shopify.com","query":"bulk price update reviews"},{"purpose":"alternatives","site":"a.com","query":"two words"},{"purpose":"pay","query":"one more check"},{"purpose":"pay","query":"fifth check here"}]}', 4);
+  assert.deepEqual(checks.map((c) => [c.purpose, c.site, c.query]), [["pay", "community.shopify.com", "paid repricing app price"], ["pay", "apps.shopify.com", "bulk price update reviews"], ["alternatives", "a.com", "two words"], ["pay", null, "one more check"]]);
+  assert.deepEqual(parseChecks("no json"), []);
+  const reply = parseCaseReply('{"businessCase":{"buyer":"shop owners","payEvidence":[{"id":"E9","quote":"I pay $29 a month"}],"reach":"r","economics":"e","risks":"k","firstTest":"t"},"paidAlternatives":[{"name":"RepriceIt","price":"$29/month","id":"E9","quote":"I pay $29 a month"},{"name":"","price":"","id":"","quote":""}]}')!;
+  assert.equal(reply.businessCase.payEvidence[0]!.id, "E9");
+  assert.equal(reply.businessCase.payVerified, false, "verification is the caller's job, not the reply's");
+  assert.deepEqual(reply.paid.map((p) => p.name), ["RepriceIt"]);
+  assert.equal(parseCaseReply("nothing"), null);
+});
+
+// ---- inside a run
+
+const BRAVE_QUOTE = "I pay $29 a month for a repricing app and it saves me hours every single week";
+const braveResults = (url = "https://www.reddit.com/r/Etsy/comments/1/profit/") => [{ url, title: "r/Etsy", content: `${BRAVE_QUOTE}. Posted by a seller, 6 votes and 21 comments.` }];
+const bravePlan = (over = {}) => scoutPlan({ publicSources: true, webScout: false, brave: { perIdea: 4, maxSearches: 60, costPerSearch: 0.003 }, ...over });
+const checksReply = (n = 2, site = "community.shopify.com") => JSON.stringify({ checks: Array.from({ length: n }, (_, i) => ({ purpose: i === 0 ? "pay" : "alternatives", site, query: `paid repricing app price ${i}` })) });
+const caseReply = (user: string, opts: { money?: boolean; paid?: boolean } = {}) => {
+  const id = /^(E\d+) \[/m.exec(user.split("NEW RESEARCH POSTS:")[1] ?? "")?.[1] ?? "E999";
+  return JSON.stringify({
+    businessCase: { buyer: "shop owners who pay for repricing apps", payEvidence: opts.money === false ? [] : [{ id, quote: BRAVE_QUOTE }], reach: "r/Etsy", economics: "assumption: 40 x $9", risks: "free spreadsheets", firstTest: "ask ten sellers" },
+    paidAlternatives: opts.paid === false ? [{ name: "Invented", price: "$5", id, quote: "this quote was never written by anyone anywhere" }] : [{ name: "RepriceIt", price: "$29/month", id, quote: BRAVE_QUOTE }],
+  });
+};
+
+function braveHarness(rounds: Plan["rounds"], opts: { money?: boolean; paid?: boolean; checks?: string; brave?: Deps["brave"] } = {}) {
+  const searches: { query: string; site: string | null }[] = [];
+  const h = harness({ rounds }, { research: withPosts, brave: opts.brave ?? (async (o) => (searches.push(o), braveResults())) });
+  const base = h.deps.ask;
+  const seenSystems: string[] = [];
+  h.deps.ask = async (o) => {
+    if (o.system.includes("direct research")) return (h.calls.push({ role: o.role, reason: o.reason, user: o.user }), opts.checks ?? checksReply());
+    if (o.system.includes("re-write an idea's business case")) return (h.calls.push({ role: o.role, reason: o.reason, user: o.user }), seenSystems.push(o.user), caseReply(o.user, opts));
+    return base(o);
+  };
+  return { ...h, searches, caseCalls: seenSystems };
+}
+
+test("the Planner picks where to check each idea, the Scout searches there, and a verified money quote lets the idea through", async () => {
+  const out = tmp();
+  const { deps, searches, calls } = braveHarness([{ names: ["Fee Eater"], pays: false, scores: [8, 7, 7] }]);
+  const r = await runVenture(options(out, { survivors: 1, research: bravePlan() }), deps);
+  assert.deepEqual(searches.map((s) => s.site), ["community.shopify.com", "community.shopify.com"]);
+  assert.match(searches[0]!.query, /paid repricing app price/);
+  assert.ok(calls.some((c) => c.reason.startsWith("Round 1: where to check Fee Eater")) && calls.some((c) => c.reason.startsWith("Round 1: business case for Fee Eater")));
+  assert.deepEqual(r.built.map((b) => b.idea.name), ["Fee Eater"], "without that research the idea is capped and cannot pass");
+  const idea = r.rounds[0]!.ranked[0]!.idea;
+  assert.equal(idea.businessCase.payVerified, true);
+  assert.ok(idea.alternatives.some((a) => a.name === "RepriceIt" && a.about.includes("$29/month")), "a paid tool shown in the posts, with its price");
+  const pool = JSON.parse(read(r.runDir, "evidence.json")) as { url: string; text: string }[];
+  assert.ok(pool.some((p) => p.text.includes(BRAVE_QUOTE)), "the retrieved text is kept");
+  const summary = read(r.runDir, "SUMMARY.md");
+  assert.match(summary, /Money in the posts: "I pay \$29 a month/);
+  assert.match(summary, /Research the Scout ran: pay: community\.shopify\.com "paid repricing app price 0" -> 1 post/);
+  assert.equal(r.rounds[0]!.braveSearches, 2);
+});
+
+test("research that finds no money leaves the idea unpaid and says so, and a made-up paid tool is not believed", async () => {
+  const out = tmp();
+  const { deps } = braveHarness([{ names: ["Hopeful"], pays: false, scores: [9, 9, 9] }], { money: false, paid: false });
+  const r = await runVenture(options(out, { rounds: 1, research: bravePlan() }), deps);
+  const idea = r.rounds[0]!.ranked[0]!.idea;
+  assert.equal(idea.businessCase.payVerified, false);
+  assert.match(idea.businessCase.risks, /Research found no verifiable sign of anyone paying/);
+  assert.ok(!idea.alternatives.some((a) => a.name === "Invented"));
+  assert.equal(r.built.length, 0);
+});
+
+test("only the money quote's own words count: a quote the research posts do not contain does not verify", async () => {
+  const out = tmp();
+  const { deps } = braveHarness([{ names: ["Stretch"], pays: false, scores: [9, 9, 9] }], { brave: async () => [{ url: "https://www.reddit.com/r/x/1", title: "", content: "Someone asks how to price their candles and says nothing at all about any paid tool or any subscription they use." }] });
+  const r = await runVenture(options(out, { rounds: 1, research: bravePlan() }), deps);
+  assert.equal(r.rounds[0]!.ranked[0]!.idea.businessCase.payVerified, false);
+});
+
+test("Brave searches are capped for the run, counted against the ideas budget, and a site the Planner garbles is searched on the open web", async () => {
+  const out = tmp();
+  const { deps, searches } = braveHarness([{ names: ["A", "B", "C"], scores: [5, 3, 3] }], { checks: checksReply(4, "not a host; rm -rf /") });
+  const r = await runVenture(options(out, { rounds: 1, research: bravePlan({ brave: { perIdea: 4, maxSearches: 5, costPerSearch: 0.01 } }) }), deps);
+  assert.equal(searches.length, 5, "five searches in the whole run, however many the Planner asks for");
+  assert.ok(searches.every((s) => s.site === null), "an unusable site is dropped, not passed on");
+  assert.ok(r.spent >= 0.05, `each search is charged (spent ${r.spent})`);
+});
+
+test("a Brave failure switches the research off for the rest of the run instead of retrying it", async () => {
+  const out = tmp();
+  let tries = 0;
+  const { deps } = braveHarness([{ names: ["A"], scores: [5, 3, 3] }], {
+    brave: async () => {
+      tries++;
+      throw new Error("Brave Search answered 401");
+    },
+  });
+  const r = await runVenture(options(out, { rounds: 3, research: bravePlan() }), deps);
+  assert.equal(tries, 1);
+  assert.equal(r.rounds.length, 3);
+});
+
+test("the research is skipped when the ideas budget could not cover it, and no key reaches anything written", async () => {
+  const out = tmp();
+  process.env.BRAVE_API_KEY = "BRAVE-TEST-KEY-VALUE-1234567890";
+  try {
+    const { deps, searches } = braveHarness([{ names: ["A"], scores: [8, 7, 7] }], { brave: async (o) => (searches2.push(o), braveResults()) });
+    const searches2: { query: string; site: string | null }[] = [];
+    const r = await runVenture(options(out, { budget: 0.12, rounds: 1, research: bravePlan() }), deps);
+    assert.equal(searches.length + searches2.length, 0, "40% of $0.12 is under the amount held back");
+    const leaked = files(out).filter((f) => fs.readFileSync(f, "utf8").includes("BRAVE-TEST-KEY-VALUE"));
+    assert.deepEqual(leaked, []);
+    assert.ok(r.spent <= 0.12);
+  } finally {
+    delete process.env.BRAVE_API_KEY;
+  }
+});
+
+test("Brave is used only when a key is set, can be turned off, is off with an evidence folder alone, and has limited settings", () => {
+  const base = { budget: 5, scoutTurns: 2, domains: [] as string[] };
+  assert.deepEqual(researchPlan(base, true).brave, { perIdea: 4, maxSearches: 60, costPerSearch: 0.003, maxText: 1500 }, "the longer, context-style text is the default");
+  assert.equal(researchPlan({ ...base, braveMode: "search" }, true).brave!.maxText, 700);
+  assert.equal(researchPlan(base, false).brave, undefined);
+  assert.equal(researchPlan({ ...base, noBrave: true }, true).brave, undefined);
+  assert.equal(researchPlan({ ...base, evidenceDir: "/e" }, true).brave, undefined);
+  assert.deepEqual(researchPlan({ ...base, evidenceDir: "/e", webScout: true, braveMax: 10, bravePerIdea: 2, braveCost: 0 }, true).brave, { perIdea: 2, maxSearches: 10, costPerSearch: 0, maxText: 1500 });
+  const ok = parseVentureArgs(["--budget", "5", "--brave-max", "20", "--brave-per-idea", "3", "--brave-cost", "0", "--no-brave"]);
+  assert.ok(typeof ok === "object" && ok.braveMax === 20 && ok.bravePerIdea === 3 && ok.braveCost === 0 && ok.noBrave === true);
+  assert.match(parseVentureArgs(["--budget", "5", "--brave-max", "9999"]) as string, /--brave-max/);
+  assert.match(parseVentureArgs(["--budget", "5", "--brave-per-idea", "0"]) as string, /--brave-per-idea/);
+  assert.match(parseVentureArgs(["--budget", "5", "--brave-cost", "1"]) as string, /--brave-cost/);
+});
+
+test("Brave's LLM Context is read as the relevant passages of each page, asked for with its own limits, and kept at a longer length", async () => {
+  const { toContextResults } = await import("../src/venture/brave.js");
+  const body = { grounding: { generic: [{ url: "https://craftybase.com/etsy/fee-calculator", title: "Fee calculator", snippets: ["# Free Etsy Seller Fee Calculator", "Listing Fee 0.20 per item and a transaction fee of 6.5 percent"] }, { url: "https://x.example/none", title: "no text", snippets: [] }] }, sources: {} };
+  const results = toContextResults(body);
+  assert.deepEqual(results.map((r) => r.url), ["https://craftybase.com/etsy/fee-calculator"]);
+  assert.match(results[0]!.content, /Free Etsy Seller Fee Calculator \.\.\. Listing Fee/);
+  assert.deepEqual(toContextResults({}), []);
+  const asked: string[] = [];
+  const fetcher = async (url: string) => (asked.push(url), { status: 200, headers: { get: () => null }, json: async () => body });
+  const found = await braveSearcher({ key: "k", mode: "context", fetcher: fetcher as never, sleep: async () => {} })("etsy fee calculator", "craftybase.com");
+  assert.equal(found.length, 1);
+  assert.match(asked[0]!, /^https:\/\/api\.search\.brave\.com\/res\/v1\/llm\/context\?q=site%3Acraftybase\.com%20etsy%20fee%20calculator&count=10&maximum_number_of_urls=6&maximum_number_of_tokens=4096&maximum_number_of_tokens_per_url=1024/);
+  const long = "a sentence about fees that goes on and ".repeat(60);
+  assert.equal(braveToEvidence([{ url: "https://a.example/p", title: "", content: long }], 1, new Set(), 12, 1500)[0]!.text.length, 1500);
+  assert.equal(braveToEvidence([{ url: "https://a.example/p", title: "", content: long }], 1)[0]!.text.length, 700);
+  assert.equal(researchPlan({ budget: 5, scoutTurns: 2, domains: [], braveMode: "context" }, true).brave!.maxText, 1500);
+  const parsed = parseVentureArgs(["--budget", "5", "--brave-mode", "search"]);
+  assert.ok(typeof parsed === "object" && parsed.braveMode === "search");
+  const dflt = parseVentureArgs(["--budget", "5"]);
+  assert.ok(typeof dflt === "object" && dflt.braveMode === "context", "context is the default");
+  const noMode = [] as string[];
+  await braveSearcher({ key: "k", fetcher: (async (u: string) => (noMode.push(u), { status: 200, headers: { get: () => null }, json: async () => ({}) })) as never, sleep: async () => {} })("two words");
+  assert.match(noMode[0]!, /\/res\/v1\/llm\/context\?/, "a searcher given no mode uses the context endpoint");
+  assert.match(parseVentureArgs(["--budget", "5", "--brave-mode", "deep"]) as string, /--brave-mode/);
 });
