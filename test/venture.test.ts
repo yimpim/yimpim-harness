@@ -870,3 +870,131 @@ test("Brave's LLM Context is read as the relevant passages of each page, asked f
   assert.match(noMode[0]!, /\/res\/v1\/llm\/context\?/, "a searcher given no mode uses the context endpoint");
   assert.match(parseVentureArgs(["--budget", "5", "--brave-mode", "deep"]) as string, /--brave-mode/);
 });
+
+// ------------------------------------------------------------------------------------------------ unserved wedges, and not going back
+
+import { ANGLES, ANGLE_SYSTEM, GENERATE_SYSTEM, QUERY_SYSTEM, WEB_SCOUT_SYSTEM, WEDGES, blacklistText } from "../src/venture/prompts.js";
+import { addToBlacklist, emptyBlacklist, namesIncumbent, parseAngle, type Ranked } from "../src/venture/funnel.js";
+
+test("the Scout and the Planner are told to reject lighter clones and to look only for the three kinds of wedge", () => {
+  assert.match(WEDGES, /NEVER propose a lighter, cheaper or simpler version of an existing software category/);
+  assert.match(WEDGES, /unserved regional, regulatory or niche-trade workflow/);
+  assert.match(WEDGES, /painful manual glue.*reformatting, reconciling or converting/);
+  assert.match(WEDGES, /pricing cliff or missing feature/);
+  for (const prompt of [QUERY_SYSTEM, GENERATE_SYSTEM, ANGLE_SYSTEM]) assert.ok(prompt.includes(WEDGES), "every prompt that chooses a direction carries the same rule");
+  assert.match(WEB_SCOUT_SYSTEM, /local rules and paperwork for a specific trade/);
+  assert.match(QUERY_SYSTEM, /by hand, manually, every week, reformat, reconcile, convert/);
+  assert.equal(ANGLES.length, 5);
+  assert.ok(ANGLES.every((a) => !/time tracker|invoic|profit calculator/i.test(a)), "the starting angles are wedges, not the crowded categories");
+});
+
+test("judges name the incumbents, and a rejected round becomes a do-not-repeat list without duplicates", () => {
+  const scores = parseScores('{"scores":[{"id":"a","feasibility":8,"willingnessToPay":4,"differentiation":3,"note":"Vanta covers this","incumbents":["Vanta"," Drata ","x","Vanta"]}]}', ["a"]);
+  assert.deepEqual(scores.get("a")!.incumbents, ["Vanta", "Drata", "Vanta"], "names are trimmed and a one-character name is dropped; repeats are removed later, when the list is kept");
+  const r = (name: string, incumbents: string[], alts: { name: string; source: "web" | "github" }[]): Ranked => ({
+    idea: { ...idea(name), oneLiner: `${name} for small teams`, alternatives: alts.map((a) => ({ name: a.name, url: "https://x.example", about: "", source: a.source })) },
+    scores: [{ ...score(8, 4, 3), incumbents }],
+    total: 15,
+    average: score(8, 4, 3),
+    rank: 1,
+    survived: false,
+    killReason: `Below the bar of 6; ${name} is a lighter version of an existing product.`,
+  });
+  const list = emptyBlacklist();
+  addToBlacklist(list, [r("AuditBinder", ["Vanta", "Drata"], [{ name: "Delve", source: "web" }, { name: "someone/auditbinder-clone", source: "github" }])]);
+  addToBlacklist(list, [r("AuditBinder", ["vanta"], []), r("TimeGap", ["Clockify"], [])]);
+  assert.deepEqual(list.incumbents, ["Vanta", "Drata", "Delve", "Clockify"], "judge names and paid tools found in research, once each; a code repository is not an incumbent");
+  assert.equal(list.ideas.length, 2);
+  assert.match(list.critiques[0]!, /lighter version of an existing product/);
+  const text = blacklistText(list);
+  assert.match(text, /DO NOT REPEAT these rejected ideas or their categories:\n- AuditBinder: AuditBinder for small teams/);
+  assert.match(text, /do not compete with these:\n- Vanta\n- Drata\n- Delve\n- Clockify/);
+  assert.equal(blacklistText(emptyBlacklist()), "");
+  assert.equal(namesIncumbent({ name: "Clockify Lite", oneLiner: "", painPoint: "" }, ["Vanta", "Clockify"]), "Clockify");
+  assert.equal(namesIncumbent({ name: "Permit Filer", oneLiner: "files county permits", painPoint: "paper forms" }, ["Vanta", "Clockify", "Ant"]), null);
+  assert.equal(namesIncumbent({ name: "Pantry planner", oneLiner: "", painPoint: "" }, ["Ant"]), null, "a short name does not match inside another word");
+  assert.equal(parseAngle('{"angle":"county septic permit filings for small contractors","pattern":"regional"}')!.pattern, "regional");
+  assert.equal(parseAngle("nothing"), null);
+});
+
+function wedgeHarness(rounds: Plan["rounds"], extra: Partial<{ incumbents: string[]; angle: string }> = {}) {
+  const angles: string[] = [];
+  const h = harness({ rounds }, { research: withPosts });
+  const base = h.deps.ask;
+  h.deps.ask = async (o) => {
+    if (o.system.includes("choose where to look")) {
+      h.calls.push({ role: o.role, reason: o.reason, user: o.user });
+      angles.push(o.user);
+      return JSON.stringify({ angle: extra.angle ?? `county septic permit filings for small contractors, round ${angles.length}`, pattern: "regional" });
+    }
+    const reply = await base(o);
+    if (o.role !== "JUDGE") return reply;
+    const parsed = JSON.parse(reply) as { scores: { incumbents?: string[] }[] };
+    for (const s of parsed.scores) s.incumbents = extra.incumbents ?? ["Vanta", "Clockify"];
+    return JSON.stringify(parsed);
+  };
+  return { ...h, angles };
+}
+
+const weak = (names: string[]): Plan["rounds"][number] => ({ names, scores: [5, 3, 3] });
+
+test("after a rejected round the next one is told what failed, who already covers it, and is sent to a different angle", async () => {
+  const out = tmp();
+  const { deps, calls, angles } = wedgeHarness([weak(["Time Tracker"]), weak(["Permit Filer"]), weak(["Third Idea"])]);
+  const r = await runVenture(options(out, { rounds: 3 }), deps);
+  assert.equal(r.rounds.length, 3);
+  assert.ok(!calls.some((c) => c.reason.startsWith("Round 1") && c.reason.includes("different angle")), "round 1 has nothing to avoid yet");
+  const round1Queries = calls.find((c) => c.reason === "Round 1: what would people search for")!;
+  assert.ok(!round1Queries.user.includes("DO NOT REPEAT"));
+  assert.equal(r.rounds[0]!.area, ANGLES[0], "with no topic, round 1 starts from a built-in wedge angle");
+  // round 2
+  assert.equal(angles.length, 2, "an angle is chosen for rounds 2 and 3");
+  assert.match(angles[0]!, /DO NOT REPEAT[^]*Time Tracker/);
+  assert.match(angles[0]!, /do not compete with these:\n- Vanta\n- Clockify/);
+  assert.match(angles[0]!, /What the judges said was wrong:\n- Below the bar of 6/);
+  assert.equal(r.rounds[1]!.area, "county septic permit filings for small contractors, round 1", "the chosen angle is where round 2 searches");
+  const round2Queries = calls.find((c) => c.reason === "Round 2: what would people search for")!;
+  assert.match(round2Queries.user, /Area: county septic permit filings/);
+  assert.match(round2Queries.user, /DO NOT REPEAT[^]*Time Tracker/);
+  assert.match(round2Queries.user, /Vanta/);
+  const round2Ideas = calls.find((c) => c.reason.startsWith("Round 2: ideas from"))!;
+  assert.match(round2Ideas.user, /Do not propose anything that competes head-on with: Vanta, Clockify\./);
+  // round 3 remembers both
+  assert.match(angles[1]!, /Time Tracker/);
+  assert.match(angles[1]!, /Permit Filer/);
+  assert.equal(r.rounds[2]!.area, "county septic permit filings for small contractors, round 2");
+  assert.equal(r.rejected, true);
+  assert.match(read(r.runDir, "SUMMARY.md"), /Bar to build: 6\/10/, "the bar stays strict");
+});
+
+test("an idea that names a product already ruled out is dropped before any judge sees it", async () => {
+  const out = tmp();
+  const { deps, calls } = wedgeHarness([weak(["Time Tracker"]), weak(["Clockify Lite", "Permit Filer"])]);
+  const r = await runVenture(options(out, { rounds: 2 }), deps);
+  assert.deepEqual(r.rounds[1]!.ungrounded.map((u) => u.name), ["Clockify Lite"]);
+  assert.match(r.rounds[1]!.ungrounded[0]!.reason, /competes with Clockify/);
+  assert.deepEqual(r.rounds[1]!.ranked.map((x) => x.idea.name), ["Permit Filer"]);
+  const judged = calls.filter((c) => c.role === "JUDGE" && c.reason.startsWith("Round 2"));
+  assert.ok(judged.length > 0 && judged.every((c) => !c.user.includes("Clockify Lite")));
+});
+
+test("with a topic, round 1 uses it, and the next angle is told to stay in that world but somewhere new", async () => {
+  const out = tmp();
+  const { deps, angles } = wedgeHarness([weak(["One"]), weak(["Two"])]);
+  const r = await runVenture(options(out, { rounds: 2, topic: "tools for marinas and boat yards" }), deps);
+  assert.equal(r.rounds[0]!.area, "tools for marinas and boat yards");
+  assert.match(angles[0]!, /The person asked for ideas around: tools for marinas and boat yards\. Stay broadly in that world but in a different corner of it\./);
+  assert.notEqual(r.rounds[1]!.area, "tools for marinas and boat yards");
+});
+
+test("a round that passes needs no pivot, and a pivot the Planner cannot answer falls back to the next built-in angle", async () => {
+  const out = tmp();
+  const ok = wedgeHarness([{ names: ["Permit Filer"], scores: [8, 7, 7] }]);
+  const done = await runVenture(options(out, { survivors: 1 }), ok.deps);
+  assert.equal(done.rounds.length, 1);
+  assert.equal(ok.angles.length, 0);
+  const out2 = tmp();
+  const bad = wedgeHarness([weak(["One"]), weak(["Two"])], { angle: "x" });
+  const r = await runVenture(options(out2, { rounds: 2 }), bad.deps);
+  assert.equal(r.rounds[1]!.area, ANGLES[1], "an unusable angle is replaced by the next wedge angle");
+});

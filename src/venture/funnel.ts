@@ -49,6 +49,8 @@ export interface Score {
   willingnessToPay: number;
   differentiation: number;
   note: string;
+  /** Existing products the judge says already cover this idea. */
+  incumbents?: string[];
 }
 
 export interface Ranked {
@@ -182,6 +184,7 @@ export function parseScores(reply: string, ids: readonly string[]): Map<string, 
       willingnessToPay: clamp(r.willingnessToPay ?? r.willingness_to_pay),
       differentiation: clamp(r.differentiation),
       note: str(r.note ?? r.reason, 240),
+      incumbents: (Array.isArray(r.incumbents) ? r.incumbents : []).map((n) => str(n, 40)).filter((n) => n.length >= 2).slice(0, 6),
     };
     if (ids.includes(id) && score.feasibility && score.willingnessToPay && score.differentiation) out.set(id, score);
   }
@@ -189,6 +192,52 @@ export function parseScores(reply: string, ids: readonly string[]): Map<string, 
 }
 
 const mean = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+
+/**
+ * What a failed round teaches the next one. Everything here is a "do not go back" list: ideas already rejected, the products the judges
+ * said already cover them, and what the judges said about each.
+ */
+export interface Blacklist {
+  ideas: string[];
+  incumbents: string[];
+  critiques: string[];
+}
+
+export const emptyBlacklist = (): Blacklist => ({ ideas: [], incumbents: [], critiques: [] });
+
+const known = (list: string[], name: string): boolean => list.some((x) => x.toLowerCase() === name.toLowerCase());
+
+/** Adds a rejected round to the blacklist: each idea, the incumbents named by the judges or found with a price in the research, and the critiques. */
+export function addToBlacklist(list: Blacklist, ranked: readonly Ranked[]): void {
+  for (const r of ranked) {
+    const line = `${r.idea.name}: ${r.idea.oneLiner || r.idea.painPoint}`.slice(0, 200);
+    if (!known(list.ideas, line)) list.ideas.push(line);
+    const names = [...r.scores.flatMap((s) => s.incumbents ?? []), ...r.idea.alternatives.filter((a) => a.source === "web").map((a) => a.name)];
+    for (const n of names) if (n.length >= 3 && n.length <= 40 && !known(list.incumbents, n)) list.incumbents.push(n);
+    const why = (r.killReason ?? r.average.note ?? "").slice(0, 260);
+    if (why && !known(list.critiques, why)) list.critiques.push(why);
+  }
+  list.ideas.splice(0, Math.max(0, list.ideas.length - 12));
+  list.incumbents.splice(0, Math.max(0, list.incumbents.length - 24));
+  list.critiques.splice(0, Math.max(0, list.critiques.length - 8));
+}
+
+/** The first blacklisted product an idea names in its own words, or null. Whole words only, so a short name does not match inside another. */
+export function namesIncumbent(idea: { name: string; oneLiner: string; painPoint: string }, incumbents: readonly string[]): string | null {
+  const text = ` ${[idea.name, idea.oneLiner, idea.painPoint].join(" ").toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  for (const n of incumbents) {
+    const w = n.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (w.length >= 3 && text.includes(` ${w} `)) return n;
+  }
+  return null;
+}
+
+/** A new angle from the Planner, or null when the reply has none. */
+export function parseAngle(reply: string): { angle: string; pattern: string } | null {
+  const j = firstJson(reply) as Record<string, unknown> | null;
+  const angle = str(j?.angle, 300);
+  return angle.length >= 12 ? { angle, pattern: str(j?.pattern, 20) } : null;
+}
 
 /** What an idea must reach to be built: the mean of its three averages, and neither paying nor difference far behind it. */
 export function clearsBar(average: Score, bar: number): boolean {

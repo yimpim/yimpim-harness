@@ -10,9 +10,9 @@ import { redactDeep, redactOutbound } from "../outputRedaction.js";
 import { Budget, BudgetExceeded, type Scope } from "./budget.js";
 import { checkGrounding, keywordQuery, type Alternative, type Evidence } from "./evidence.js";
 import { DEFAULT_DOMAINS, TURN_RESERVE, estimateToolFees, normalizeWeb, scoutTools, topUp, type WebResult } from "./scout.js";
-import { firstJson, numberIdeas, parseCaseReply, parseChecks, parseIdeas, parseQueries, parseScores, rankIdeas, stageLimits, type Idea, type Ranked } from "./funnel.js";
+import { addToBlacklist, emptyBlacklist, namesIncumbent, parseAngle, firstJson, numberIdeas, parseCaseReply, parseChecks, parseIdeas, parseQueries, parseScores, rankIdeas, stageLimits, type Idea, type Ranked } from "./funnel.js";
 import { braveToEvidence, cleanSite } from "./brave.js";
-import { ANGLES, CASE_SYSTEM, DOSSIER_SYSTEM, GENERATE_SYSTEM, RESEARCH_PLAN_SYSTEM, caseInput, researchPlanInput, JUDGE_SYSTEM, LAUNCH_SYSTEM, QUERY_SYSTEM, WEB_SCOUT_SYSTEM, brief, buildTask, critique, generate, judgeInput, launchInput, queryPlan, webScout } from "./prompts.js";
+import { ANGLES, ANGLE_SYSTEM, angleInput, blacklistText, CASE_SYSTEM, DOSSIER_SYSTEM, GENERATE_SYSTEM, RESEARCH_PLAN_SYSTEM, caseInput, researchPlanInput, JUDGE_SYSTEM, LAUNCH_SYSTEM, QUERY_SYSTEM, WEB_SCOUT_SYSTEM, brief, buildTask, critique, generate, judgeInput, launchInput, queryPlan, webScout } from "./prompts.js";
 import type { BuildResult, SweepResult } from "./sandbox.js";
 
 type Role = "PLANNER" | "ADVISOR" | "JUDGE";
@@ -147,18 +147,28 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     const everyone: Ranked[] = [];
     const allPosts: Evidence[] = [];
     let feedback: string | undefined;
+    const blacklist = emptyBlacklist();
     let passed: Ranked[] = [];
     let webFailed = false;
     let braveFailed = false;
     let braveUsed = 0;
     try {
       for (let n = 1; n <= maxRounds && passed.length === 0; n++) {
-        const area = opts.topic ?? ANGLES[(n - 1) % ANGLES.length]!;
+        // Round 1 starts from the person's topic or one of the built-in angles. After a rejected round the Planner is made to pick a different corner, away from everything on the blacklist.
+        let area = opts.topic ?? ANGLES[(n - 1) % ANGLES.length]!;
+        if (n > 1 && blacklist.ideas.length > 0) {
+          try {
+            const next = parseAngle(await ask(find, "PLANNER", opts.models.generator, ANGLE_SYSTEM, angleInput(opts.topic, blacklist), `Round ${n}: a different angle`));
+            if (next) area = next.angle;
+          } catch (err) {
+            if (err instanceof BudgetExceeded) throw err;
+          }
+        }
         const round: RoundLog = { n, area, queries: [], posts: 0, sources: {}, braveSearches: 0, proposed: 0, ungrounded: [], ranked: [] };
         result.rounds.push(round);
         deps.log(`[VENTURE] Round ${n}/${maxRounds}: ${area.slice(0, 80)}`);
 
-        round.queries = parseQueries(await ask(find, "PLANNER", opts.models.generator, QUERY_SYSTEM, queryPlan(area, feedback), `Round ${n}: what would people search for`));
+        round.queries = parseQueries(await ask(find, "PLANNER", opts.models.generator, QUERY_SYSTEM, queryPlan(area, [feedback, blacklistText(blacklist)].filter(Boolean).join("\n\n") || undefined), `Round ${n}: what would people search for`));
         // One pool for the round: the public sources, what the Scout retrieved, and the person's own files, numbered together.
         const gathered: Evidence[] = [];
         if (plan.publicSources && round.queries.length) gathered.push(...(await deps.research(round.queries, 1)));
@@ -202,12 +212,18 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
           continue;
         }
 
-        const reply = await ask(find, "PLANNER", opts.models.generator, GENERATE_SYSTEM, generate(opts.ideas, posts, [...used], feedback), `Round ${n}: ideas from ${posts.length} real posts`);
+        const reply = await ask(find, "PLANNER", opts.models.generator, GENERATE_SYSTEM, generate(opts.ideas, posts, [...used], feedback, blacklist.incumbents), `Round ${n}: ideas from ${posts.length} real posts`);
         const proposed = parseIdeas(reply);
         if (proposed.length === 0) deps.log(`[VENTURE] Round ${n}: no usable ideas in the reply: ${redactOutbound(reply).replace(/s+/g, " ").slice(0, 300)}`);
         round.proposed = proposed.length;
         const grounded: Idea[] = [];
         for (const idea of numberIdeas([proposed], opts.ideas, used)) {
+          const rival = namesIncumbent(idea, blacklist.incumbents);
+          if (rival) {
+            round.ungrounded.push({ name: idea.name, reason: `it competes with ${rival}, which an earlier round already found` });
+            used.add(idea.id);
+            continue;
+          }
           const check = checkGrounding(idea.evidence, posts);
           const pay = checkGrounding(idea.businessCase.payEvidence, posts, 1);
           if (check.ok) grounded.push({ ...idea, sources: check.urls, businessCase: { ...idea.businessCase, payVerified: pay.ok } });
@@ -289,6 +305,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
         passed = round.ranked.filter((r) => r.survived);
         if (passed.length === 0) {
           feedback = critique(round.ranked);
+          addToBlacklist(blacklist, round.ranked);
           deps.log(`[VENTURE] Round ${n}: nothing cleared the bar of ${bar}.${n < maxRounds ? " Going back to the search." : ""}`);
         }
       }
