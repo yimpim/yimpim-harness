@@ -1,0 +1,197 @@
+/**
+ * The shape of a venture run, with no model and no disk: what an idea is, how model replies become ideas and scores, and who survives.
+ */
+import type { Alternative, Cited } from "./evidence.js";
+
+/**
+ * Why it could be a business, in plain claims a judge can check. What the posts show is quoted and verified by code; what is
+ * only reasoned (the arithmetic, the reach) is labelled as an assumption and judged as one.
+ */
+export interface BusinessCase {
+  /** Who pays, and what they pay for today. */
+  buyer: string;
+  /** Verbatim quotes showing money: a person paying, a price they name, a budget, a paid tool they use. */
+  payEvidence: Cited[];
+  /** Set by code: at least one pay quote is really in a post. */
+  payVerified: boolean;
+  /** Where the audience can be found, taken from the posts' own communities. */
+  reach: string;
+  /** Price times a stated, modest number of customers, with every number labelled as an assumption. */
+  economics: string;
+  /** What could make it fail. */
+  risks: string;
+  /** The cheapest test to run before building anything. */
+  firstTest: string;
+}
+
+export interface Idea {
+  id: string;
+  name: string;
+  oneLiner: string;
+  audience: string;
+  painPoint: string;
+  /** Verbatim quotes from fetched posts. Only an idea whose quotes check out is ever judged. */
+  evidence: Cited[];
+  businessCase: BusinessCase;
+  /** The posts those quotes came from, once checked. */
+  sources: string[];
+  /** What already exists, found by searching, shown to the judges. */
+  alternatives: Alternative[];
+  pricing: string;
+  mvpScope: string;
+  demo: string;
+}
+
+export interface Score {
+  feasibility: number;
+  willingnessToPay: number;
+  differentiation: number;
+  note: string;
+}
+
+export interface Ranked {
+  idea: Idea;
+  scores: Score[];
+  total: number;
+  average: Score;
+  rank: number;
+  survived: boolean;
+  killReason?: string;
+}
+
+export const slugify = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40) || "idea";
+
+const str = (v: unknown, max = 400): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+/** The first JSON object or array in a reply, whatever surrounds it. Null when there is none that parses. */
+export function firstJson(text: string): unknown {
+  for (const [open, close] of [["{", "}"], ["[", "]"]] as const) {
+    const a = text.indexOf(open);
+    const b = text.lastIndexOf(close);
+    if (a >= 0 && b > a) {
+      try {
+        return JSON.parse(text.slice(a, b + 1));
+      } catch {
+        // try the other shape
+      }
+    }
+  }
+  return null;
+}
+
+export type RawIdea = Omit<Idea, "id" | "sources" | "alternatives">;
+
+const listOf = (json: unknown, key: string): unknown[] => (Array.isArray(json) ? json : Array.isArray((json as Record<string, unknown> | null)?.[key]) ? ((json as Record<string, unknown[]>)[key] as unknown[]) : []);
+
+/** Search phrases from a scout's reply: how real people would put the problem, not a description of a product. */
+export function parseQueries(reply: string): string[] {
+  const out = listOf(firstJson(reply), "queries").map((q) => str(q, 80)).filter((q) => q.length >= 6);
+  return [...new Set(out)].slice(0, 8);
+}
+
+/** Ideas from one reply. An entry without a name, a pain point, an audience and at least one cited quote is not an idea and is dropped. */
+export function parseIdeas(reply: string): RawIdea[] {
+  const out: RawIdea[] = [];
+  for (const raw of listOf(firstJson(reply), "ideas")) {
+    const r = (raw ?? {}) as Record<string, unknown>;
+    const cites = (v: unknown): Cited[] => (Array.isArray(v) ? v : []).map((c) => ({ id: str((c as Record<string, unknown>)?.id, 12), quote: str((c as Record<string, unknown>)?.quote, 400) })).filter((c) => c.id && c.quote);
+    const evidence = cites(r.evidence);
+    const bc = (r.businessCase ?? r.business_case ?? {}) as Record<string, unknown>;
+    const idea: RawIdea = {
+      name: str(r.name, 60),
+      oneLiner: str(r.oneLiner ?? r.one_liner, 160),
+      audience: str(r.audience ?? r.targetAudience),
+      painPoint: str(r.painPoint ?? r.pain_point ?? r.pain),
+      evidence,
+      businessCase: { buyer: str(bc.buyer, 240), payEvidence: cites(bc.payEvidence ?? bc.pay_evidence), payVerified: false, reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
+      pricing: str(r.pricing ?? r.pricingModel ?? r.pricing_model),
+      mvpScope: str(r.mvpScope ?? r.mvp_scope ?? r.mvp, 600),
+      demo: str(r.demo ?? r.interactiveDemo ?? r.interactive_demo, 400),
+    };
+    if (idea.name && idea.painPoint && idea.audience && idea.evidence.length > 0) out.push(idea);
+  }
+  return out;
+}
+
+/** Each idea gets a folder-safe id. A repeat, or a name already used in an earlier round, is dropped. */
+export function numberIdeas(batches: RawIdea[][], limit: number, used: ReadonlySet<string> = new Set()): Idea[] {
+  const seen = new Set(used);
+  const out: Idea[] = [];
+  for (const idea of batches.flat()) {
+    const slug = slugify(idea.name);
+    if (seen.has(slug)) continue;
+    seen.add(slug);
+    out.push({ ...idea, id: slug, sources: [], alternatives: [] });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+const clamp = (n: unknown): number => (typeof n === "number" && Number.isFinite(n) ? Math.max(1, Math.min(10, n)) : 0);
+
+/** One judge's scores, by idea id. An idea the judge left out, or scored without a usable number, has no entry. */
+export function parseScores(reply: string, ids: readonly string[]): Map<string, Score> {
+  const out = new Map<string, Score>();
+  for (const raw of listOf(firstJson(reply), "scores")) {
+    const r = (raw ?? {}) as Record<string, unknown>;
+    const id = str(r.id, 60);
+    const score: Score = {
+      feasibility: clamp(r.feasibility),
+      willingnessToPay: clamp(r.willingnessToPay ?? r.willingness_to_pay),
+      differentiation: clamp(r.differentiation),
+      note: str(r.note ?? r.reason, 240),
+    };
+    if (ids.includes(id) && score.feasibility && score.willingnessToPay && score.differentiation) out.set(id, score);
+  }
+  return out;
+}
+
+const mean = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+
+/** What an idea must reach to be built: the mean of its three averages, and neither paying nor difference far behind it. */
+export function clearsBar(average: Score, bar: number): boolean {
+  const m = (average.feasibility + average.willingnessToPay + average.differentiation) / 3;
+  return m >= bar && average.willingnessToPay >= bar - 1 && average.differentiation >= bar - 1;
+}
+
+/**
+ * Ranks every idea by the judges' average of the three criteria. At most `keep` survive, and only those that clear the bar. Ties go to
+ * willingness to pay, then to differentiation, then to the name, so the order never depends on how the replies arrived. An idea no judge
+ * scored cannot survive.
+ */
+export function rankIdeas(ideas: readonly Idea[], byJudge: readonly Map<string, Score>[], keep: number, bar = 0): Ranked[] {
+  const rows = ideas.map((idea) => {
+    const scores = byJudge.map((m) => m.get(idea.id)).filter((s): s is Score => !!s);
+    const average: Score = {
+      feasibility: mean(scores.map((s) => s.feasibility)),
+      willingnessToPay: mean(scores.map((s) => s.willingnessToPay)),
+      differentiation: mean(scores.map((s) => s.differentiation)),
+      note: scores.map((s) => s.note).filter(Boolean)[0] ?? "",
+    };
+    // No verified sign of anyone paying: willingness to pay cannot be above 4, whatever the judges said.
+    if (scores.length > 0 && !idea.businessCase.payVerified) average.willingnessToPay = Math.min(average.willingnessToPay, 4);
+    return { idea, scores, average, total: average.feasibility + average.willingnessToPay + average.differentiation };
+  });
+  rows.sort((a, b) => b.total - a.total || b.average.willingnessToPay - a.average.willingnessToPay || b.average.differentiation - a.average.differentiation || a.idea.name.localeCompare(b.idea.name));
+  let kept = 0;
+  return rows.map((r, i) => {
+    const passes = r.scores.length > 0 && clearsBar(r.average, bar);
+    const unpaid = !r.idea.businessCase.payVerified;
+    const survived = passes && kept < keep;
+    if (survived) kept++;
+    const weakest = (["feasibility", "willingnessToPay", "differentiation"] as const).reduce((w, k) => (r.average[k] < r.average[w] ? k : w), "feasibility");
+    const label = { feasibility: "feasibility", willingnessToPay: "willingness to pay", differentiation: "differentiation" }[weakest];
+    const why = r.scores.length === 0 ? "No judge could score it." : !passes && unpaid ? `No verified quote shows anyone paying for this, so willingness to pay is held at 4 (bar ${bar}).` : !passes ? `Below the bar of ${bar}; weakest on ${label} (${r.average[weakest].toFixed(1)}/10).${r.average.note ? ` ${r.average.note}` : ""}` : `Passed, but ${keep} better idea${keep === 1 ? " was" : "s were"} kept.`;
+    return { ...r, rank: i + 1, survived, ...(survived ? {} : { killReason: why }) };
+  });
+}
+
+/** What a stage may spend. The ideas come first because a bad idea makes the rest a waste; building is secondary. */
+export function stageLimits(cap: number): { diverge: number; build: number; launch: number } {
+  return { diverge: cap * 0.4, build: cap * 0.4, launch: cap * 0.2 };
+}

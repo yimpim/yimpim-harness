@@ -1,0 +1,408 @@
+/**
+ * The venture runner: a budget-capped tournament of small software ideas. It sits beside the harness and shares none of its task
+ * state. Ideas are found from real posts and judged here, in rounds that go back to the search when the judges say no; the survivors
+ * are built by running the normal harness in their own folders, and launch material is written for a person to review. Nothing is
+ * ever posted or sent.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { redactDeep, redactOutbound } from "../outputRedaction.js";
+import { Budget, BudgetExceeded, type Scope } from "./budget.js";
+import { checkGrounding, keywordQuery, type Alternative, type Evidence } from "./evidence.js";
+import { firstJson, numberIdeas, parseIdeas, parseQueries, parseScores, rankIdeas, stageLimits, type Idea, type Ranked } from "./funnel.js";
+import { ANGLES, DOSSIER_SYSTEM, GENERATE_SYSTEM, JUDGE_SYSTEM, LAUNCH_SYSTEM, SCOUT_SYSTEM, brief, buildTask, critique, generate, judgeInput, launchInput, scout } from "./prompts.js";
+import type { BuildResult, SweepResult } from "./sandbox.js";
+
+type Role = "PLANNER" | "ADVISOR" | "JUDGE";
+
+export interface RunOptions {
+  budget: number;
+  /** Most ideas asked for in a round. */
+  ideas: number;
+  survivors: number;
+  topic?: string;
+  /** Stop after the ideas are found and judged: nothing is built, and the whole budget may go to this stage. */
+  ideasOnly?: boolean;
+  /** How many times the search starts over when the judges reject everything. */
+  rounds?: number;
+  /** The lowest average (out of 10) an idea may have to be built. */
+  bar?: number;
+  /** When every round is rejected: stop, or spend what is left of the ideas budget on a research note about the best of them. */
+  onFail?: "cancel" | "dossier";
+  outDir: string;
+  runId: string;
+  /** Model chains of the harness's own roles. The generator is the Planner's: finding the idea is the part that decides everything. */
+  models: { generator: string[]; advisor: string[]; judges: string[] };
+}
+
+export interface Deps {
+  /** One call to a role's models. The cost reaches the run through `subscribeCost`, as it does for every model call in the harness. */
+  ask(o: { role: Role; models: string[]; system: string; user: string; reason: string }): Promise<string>;
+  /** Told the price of each call as it is recorded. Returns a function that stops listening. */
+  subscribeCost(cb: (usd: number) => void): () => void;
+  /** Real posts for each search phrase, numbered from `startAt`. */
+  research(queries: string[], startAt: number): Promise<Evidence[]>;
+  /** What already exists for a short description. */
+  alternatives(query: string): Promise<Alternative[]>;
+  build(o: { dir: string; brief: string; task: string; limitUsd: number; shouldStop: (spentHere: number) => string | undefined; onLine: (line: string) => void }): Promise<BuildResult>;
+  sweep(dir: string): SweepResult;
+  log(line: string): void;
+}
+
+interface Built {
+  idea: Idea;
+  dir: string;
+  build?: BuildResult;
+  sweep?: SweepResult;
+  launchSpent: number;
+  launch: "written" | "skipped" | "budget";
+  note?: string;
+}
+
+export interface RoundLog {
+  n: number;
+  area: string;
+  queries: string[];
+  posts: number;
+  proposed: number;
+  ungrounded: { name: string; reason: string }[];
+  ranked: Ranked[];
+}
+
+export interface RunResult {
+  runDir: string;
+  ranked: Ranked[];
+  rounds: RoundLog[];
+  built: Built[];
+  spent: number;
+  stoppedBy?: string;
+  /** Set when the ideas stage ended without an idea worth building. */
+  rejected?: boolean;
+}
+
+type Ask = (scope: Scope, role: Role, models: string[], system: string, user: string, reason: string) => Promise<string>;
+
+const usd = (n: number): string => `$${n.toFixed(2)}`;
+
+/** Every file the runner writes goes through here: nothing that looks like a credential reaches the disk. */
+export function writeSafe(file: string, content: string | unknown): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof content === "string" ? redactOutbound(content) : JSON.stringify(redactDeep(content), null, 2));
+}
+
+export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResult> {
+  const budget = new Budget(opts.budget);
+  const limits = opts.ideasOnly ? { diverge: opts.budget, build: 0, launch: 0 } : stageLimits(opts.budget);
+  const runDir = path.join(opts.outDir, opts.runId);
+  fs.mkdirSync(runDir, { recursive: true });
+  const result: RunResult = { runDir, ranked: [], rounds: [], built: [], spent: 0 };
+  let active: Scope | undefined;
+  const stop = deps.subscribeCost((c) => active?.add(c));
+  const bar = opts.bar ?? 6;
+  const maxRounds = Math.max(1, opts.rounds ?? 3);
+
+  /** A guarded call: refused before it is made when it could pass the cap. */
+  const ask: Ask = async (scope, role, models, system, user, reason) => {
+    scope.enter();
+    try {
+      return await deps.ask({ role, models, system, user, reason });
+    } finally {
+      scope.leave();
+    }
+  };
+
+  try {
+    // ------------------------------------------------------------------ stage 1: real problems, ideas that rest on them, judges who can say no
+    const find = budget.scope("diverge", limits.diverge);
+    active = find;
+    deps.log(`[VENTURE] Stage 1: finding ideas from real posts, up to ${maxRounds} rounds, judged against a bar of ${bar}/10 (up to ${usd(limits.diverge)}).`);
+    const used = new Set<string>();
+    const everyone: Ranked[] = [];
+    const allPosts: Evidence[] = [];
+    let feedback: string | undefined;
+    let passed: Ranked[] = [];
+    try {
+      for (let n = 1; n <= maxRounds && passed.length === 0; n++) {
+        const area = opts.topic ?? ANGLES[(n - 1) % ANGLES.length]!;
+        const round: RoundLog = { n, area, queries: [], posts: 0, proposed: 0, ungrounded: [], ranked: [] };
+        result.rounds.push(round);
+        deps.log(`[VENTURE] Round ${n}/${maxRounds}: ${area.slice(0, 80)}`);
+
+        round.queries = parseQueries(await ask(find, "PLANNER", opts.models.generator, SCOUT_SYSTEM, scout(area, feedback), `Round ${n}: what would people search for`));
+        const posts = round.queries.length ? await deps.research(round.queries, allPosts.length + 1) : [];
+        round.posts = posts.length;
+        allPosts.push(...posts);
+        if (posts.length < 4) {
+          deps.log(`[VENTURE] Round ${n}: only ${posts.length} real post(s) found, so no idea can be grounded.`);
+          feedback = "The search found almost no real posts. Use plainer, more common phrases.";
+          continue;
+        }
+
+        const reply = await ask(find, "PLANNER", opts.models.generator, GENERATE_SYSTEM, generate(opts.ideas, posts, [...used], feedback), `Round ${n}: ideas from ${posts.length} real posts`);
+        const proposed = parseIdeas(reply);
+        if (proposed.length === 0) deps.log(`[VENTURE] Round ${n}: no usable ideas in the reply: ${redactOutbound(reply).replace(/s+/g, " ").slice(0, 300)}`);
+        round.proposed = proposed.length;
+        const grounded: Idea[] = [];
+        for (const idea of numberIdeas([proposed], opts.ideas, used)) {
+          const check = checkGrounding(idea.evidence, posts);
+          const pay = checkGrounding(idea.businessCase.payEvidence, posts, 1);
+          if (check.ok) grounded.push({ ...idea, sources: check.urls, businessCase: { ...idea.businessCase, payVerified: pay.ok } });
+          else round.ungrounded.push({ name: idea.name, reason: check.reason ?? "not grounded" });
+          used.add(idea.id);
+        }
+        deps.log(`[VENTURE] Round ${n}: ${posts.length} posts, ${proposed.length} ideas proposed, ${grounded.length} grounded${round.ungrounded.length ? ` (${round.ungrounded.length} thrown out: not supported by the posts)` : ""}.`);
+        if (grounded.length === 0) {
+          feedback = `Every idea was thrown out because its quotes were not in the posts. Quote word for word.${round.ungrounded.length ? ` Rejected: ${round.ungrounded.map((u) => u.name).join(", ")}.` : ""}`;
+          continue;
+        }
+
+        await Promise.all(
+          grounded.map(async (idea) => {
+            try {
+              idea.alternatives = await deps.alternatives(keywordQuery(`${idea.name} ${idea.oneLiner}`));
+            } catch {
+              idea.alternatives = [];
+            }
+          })
+        );
+        const scored = await Promise.all(
+          opts.models.judges.map(async (model) => {
+            try {
+              return parseScores(await ask(find, "JUDGE", [model], JUDGE_SYSTEM, judgeInput(grounded), `Round ${n}: scoring ${grounded.length} ideas`), grounded.map((g) => g.id));
+            } catch (err) {
+              if (err instanceof BudgetExceeded) result.stoppedBy = err.message;
+              else deps.log(`[VENTURE] A judge failed: ${String((err as Error).message).slice(0, 120)}`);
+              return new Map();
+            }
+          })
+        );
+        round.ranked = rankIdeas(grounded, scored, opts.survivors, bar);
+        everyone.push(...round.ranked);
+        writeSafe(path.join(runDir, `round-${n}.json`), { area, queries: round.queries, posts: posts.map((p) => ({ id: p.id, url: p.url, date: p.date })), ungrounded: round.ungrounded, ranked: round.ranked.map((r) => ({ id: r.idea.id, name: r.idea.name, survived: r.survived, average: r.average, killReason: r.killReason, sources: r.idea.sources })) });
+        deps.log(table({ ranked: round.ranked, built: [] }, budget));
+        passed = round.ranked.filter((r) => r.survived);
+        if (passed.length === 0) {
+          feedback = critique(round.ranked);
+          deps.log(`[VENTURE] Round ${n}: nothing cleared the bar of ${bar}.${n < maxRounds ? " Going back to the search." : ""}`);
+        }
+      }
+    } catch (err) {
+      if (!(err instanceof BudgetExceeded)) throw err;
+      result.stoppedBy = err.message;
+    }
+    writeSafe(path.join(runDir, "evidence.json"), allPosts);
+    result.ranked = passed.length ? result.rounds.at(-1)!.ranked : [...everyone].sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
+
+    if (passed.length === 0) {
+      result.rejected = true;
+      if (opts.onFail === "dossier" && everyone.length > 0) await dossier(result, runDir, find, opts, ask, deps);
+      return finish(result, runDir, opts, budget, deps, `No idea cleared the bar of ${bar}/10 in ${result.rounds.length} round${result.rounds.length === 1 ? "" : "s"}. Nothing was built.${opts.onFail === "dossier" ? " A research note on the best of them was written (DOSSIER.md)." : " The run was cancelled so the rest of the budget is kept."}`);
+    }
+    if (opts.ideasOnly) return finish(result, runDir, opts, budget, deps, "Ideas only: nothing was built. The ones marked survived are the ones that would have been.");
+
+    // ------------------------------------------------------------------ stage 2: build each survivor in its own folder
+    active = undefined;
+    const survivors = passed.map((p) => p.idea);
+    const buildLimit = Math.min(budget.remaining - limits.launch, limits.build);
+    if (buildLimit < 0.5) return finish(result, runDir, opts, budget, deps, "Not enough budget is left to build anything.");
+    const share = buildLimit / survivors.length;
+    deps.log(`[VENTURE] Stage 2: building ${survivors.length} prototype(s), up to ${usd(share)} each.`);
+    const live = new Map<string, number>();
+    const total = (): number => [...live.values()].reduce((a, b) => a + b, 0);
+    result.built = await Promise.all(
+      survivors.map(async (idea): Promise<Built> => {
+        const dir = path.join(runDir, idea.id);
+        const log: string[] = [];
+        const built = await deps.build({
+          dir,
+          brief: brief(idea),
+          task: buildTask(idea),
+          limitUsd: share,
+          shouldStop: (spentHere) => {
+            live.set(idea.id, spentHere);
+            return budget.spent + total() >= opts.budget - limits.launch ? "the part of the budget set aside for building is used up" : undefined;
+          },
+          onLine: (line) => {
+            log.push(line);
+            if (log.length > 4000) log.splice(0, 1000);
+          },
+        });
+        budget.add(built.spent, `build:${idea.id}`);
+        live.delete(idea.id);
+        writeSafe(path.join(dir, ".venture", "build.log"), log.join("\n"));
+        const sweep = deps.sweep(dir);
+        deps.log(`[VENTURE] ${idea.name}: ${built.ok ? "built" : `stopped (${built.stopped ?? `exit ${built.exitCode}`})`} for ${usd(built.spent)}.`);
+        return { idea, dir, build: built, sweep, launchSpent: 0, launch: "skipped" };
+      })
+    );
+    deps.log(table(result, budget));
+
+    // ------------------------------------------------------------------ stage 3: launch material, one idea at a time so each cost is its own
+    const launchEach = Math.min(limits.launch, budget.remaining) / result.built.length;
+    deps.log(`[VENTURE] Stage 3: writing launch kits (up to ${usd(launchEach)} each). Nothing is posted or sent.`);
+    for (const b of result.built) {
+      if (!b.build?.ok) {
+        b.note = "Not written: the build did not finish.";
+        continue;
+      }
+      const scope = budget.scope(`launch:${b.idea.id}`, launchEach);
+      active = scope;
+      try {
+        const reply = await ask(scope, "ADVISOR", opts.models.advisor, LAUNCH_SYSTEM, launchInput(b.idea), `Launch kit for ${b.idea.name}`);
+        const kit = parseKit(reply);
+        if (!kit) {
+          b.launch = "skipped";
+          b.note = "The launch kit reply could not be read.";
+        } else {
+          writeSafe(path.join(b.dir, "LAUNCH_KIT.md"), kitMarkdown(b.idea, kit));
+          writeSafe(path.join(b.dir, "actions.json"), actions(b.idea, kit, new Date().toISOString()));
+          b.launch = "written";
+        }
+      } catch (err) {
+        if (err instanceof BudgetExceeded) {
+          b.launch = "budget";
+          b.note = "Not written: the budget ran out.";
+          result.stoppedBy ??= err.message;
+        } else {
+          b.note = `Not written: ${String((err as Error).message).slice(0, 100)}`;
+        }
+      } finally {
+        b.launchSpent = scope.spent;
+        active = undefined;
+      }
+    }
+    return finish(result, runDir, opts, budget, deps);
+  } finally {
+    stop();
+  }
+}
+
+/** A short research note on the best rejected ideas, so a failed run still leaves something to act on. */
+async function dossier(result: RunResult, runDir: string, scope: Scope, opts: RunOptions, ask: Ask, deps: Deps): Promise<void> {
+  const notes: string[] = ["# What was found, and why it was rejected", ""];
+  for (const r of result.ranked.slice(0, 2)) {
+    try {
+      const data = JSON.stringify({ idea: r.idea.name, oneLiner: r.idea.oneLiner, audience: r.idea.audience, pain: r.idea.painPoint, posts: r.idea.sources, alternatives: r.idea.alternatives.slice(0, 5).map((a) => a.name), judges: r.scores.map((s) => s.note), average: r.average });
+      const body = await ask(scope, "PLANNER", opts.models.generator, DOSSIER_SYSTEM, data, `Research note on ${r.idea.name}`);
+      notes.push(`## ${r.idea.name}`, "", body.trim(), "", `Posts: ${r.idea.sources.join(", ") || "none"}`, "");
+    } catch (err) {
+      if (err instanceof BudgetExceeded) {
+        result.stoppedBy ??= err.message;
+        break;
+      }
+      deps.log(`[VENTURE] A research note failed: ${String((err as Error).message).slice(0, 100)}`);
+    }
+  }
+  if (notes.length > 2) writeSafe(path.join(runDir, "DOSSIER.md"), notes.join("\n"));
+}
+
+function finish(result: RunResult, runDir: string, opts: RunOptions, budget: Budget, deps: Deps, reason?: string): RunResult {
+  result.spent = budget.spent;
+  writeSafe(path.join(runDir, "SUMMARY.md"), summary(result, opts, budget, reason));
+  deps.log(`[VENTURE] Done. ${usd(budget.spent)} of ${usd(opts.budget)} spent. Read ${path.join(runDir, "SUMMARY.md")}`);
+  return result;
+}
+
+// ---------------------------------------------------------------------------------------------------------------- reading a launch kit
+
+interface Kit {
+  posts: { community: string; title: string; body: string; checkRules: string }[];
+  emails: { subject: string; body: string; sendAfterDays: number }[];
+  checklist: string[];
+}
+
+const text = (v: unknown, max = 3000): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+export function parseKit(reply: string): Kit | null {
+  const json = firstJson(reply) as Record<string, unknown> | null;
+  if (!json || typeof json !== "object") return null;
+  const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : []);
+  const kit: Kit = {
+    posts: list(json.posts).map((p) => ({ community: text(p.community, 80), title: text(p.title, 200), body: text(p.body), checkRules: text(p.checkRules, 300) })).filter((p) => p.community && p.body),
+    emails: list(json.emails).map((e, i) => ({ subject: text(e.subject, 200), body: text(e.body), sendAfterDays: typeof e.sendAfterDays === "number" ? e.sendAfterDays : i * 3 })).filter((e) => e.subject && e.body),
+    checklist: Array.isArray(json.checklist) ? json.checklist.map((c) => text(c, 300)).filter(Boolean) : [],
+  };
+  return kit.posts.length + kit.emails.length > 0 ? kit : null;
+}
+
+function kitMarkdown(idea: Idea, kit: Kit): string {
+  return [
+    `# Launch kit: ${idea.name}`,
+    "",
+    "Nothing here has been posted or sent. Read each piece, change it to sound like you, check each community's rules, and send it yourself.",
+    "",
+    "## Community posts",
+    ...kit.posts.flatMap((p, i) => ["", `### ${i + 1}. ${p.community}`, `**Title:** ${p.title}`, "", p.body, "", `_Before posting:_ ${p.checkRules || "read the community's rules on self-promotion and links."}`]),
+    "",
+    "## Email sequence",
+    ...kit.emails.flatMap((e, i) => ["", `### Email ${i + 1} (after ${e.sendAfterDays} day${e.sendAfterDays === 1 ? "" : "s"})`, `**Subject:** ${e.subject}`, "", e.body]),
+    "",
+    "## Questions to ask people who try it",
+    ...kit.checklist.map((c) => `- ${c}`),
+    "",
+  ].join("\n");
+}
+
+/** Items for a person's approval queue. Every one needs a human: nothing in here is ever done by the runner. */
+export function actions(idea: Idea, kit: Kit, at: string): unknown {
+  let n = 0;
+  const item = (kind: string, channel: string, title: string, body: string, extra: Record<string, unknown> = {}) => ({
+    id: `${idea.id}-${++n}`,
+    idea: idea.id,
+    kind,
+    channel,
+    title,
+    body,
+    status: "needs_approval",
+    requiresHuman: true,
+    createdAt: at,
+    ...extra,
+  });
+  return {
+    idea: idea.id,
+    actions: [
+      ...kit.posts.map((p) => item("post", p.community, p.title, p.body, { checkRules: p.checkRules })),
+      ...kit.emails.map((e) => item("email", "email", e.subject, e.body, { sendAfterDays: e.sendAfterDays })),
+      ...kit.checklist.map((c) => item("review", "feedback", "Ask people who try it", c)),
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------- what is shown
+
+function table(r: Pick<RunResult, "ranked" | "built">, budget: Budget): string {
+  const rows = r.ranked.map((x) => {
+    const b = r.built.find((y) => y.idea.id === x.idea.id);
+    const state = !x.survived ? "killed" : !b ? "to build" : b.build?.ok ? (b.launch === "written" ? "built + kit" : "built") : "build stopped";
+    const spend = b ? usd(budget.spentOn(`build:${x.idea.id}`) + b.launchSpent) : "-";
+    return `  ${String(x.rank).padStart(2)}  ${x.idea.name.slice(0, 28).padEnd(28)}  F${x.average.feasibility.toFixed(1)} W${x.average.willingnessToPay.toFixed(1)} D${x.average.differentiation.toFixed(1)}  ${state.padEnd(13)}  ${spend}`;
+  });
+  return [`  #   idea                          scores            state          spend`, ...rows, `  total ${usd(budget.spent)}`].join("\n");
+}
+
+function summary(r: RunResult, opts: RunOptions, budget: Budget, reason?: string): string {
+  const lines: string[] = [`# Venture run ${opts.runId}`, "", `Spent ${usd(budget.spent)} of ${usd(opts.budget)}. Bar to build: ${opts.bar ?? 6}/10.${opts.topic ? ` Seed: ${opts.topic}` : ""}`];
+  if (reason) lines.push("", `**Result:** ${reason}`);
+  if (r.stoppedBy) lines.push("", `**Budget stop:** ${r.stoppedBy}`);
+  lines.push("", `Research and judging cost ${usd(budget.spentOn("diverge"))}.`, "", "## Rounds", "", "| Round | Searched | Real posts | Proposed | Thrown out | Judged | Cleared the bar |", "|---|---|---|---|---|---|---|");
+  for (const x of r.rounds) lines.push(`| ${x.n} | ${x.area.slice(0, 50).replace(/\|/g, "/")} | ${x.posts} | ${x.proposed} | ${x.ungrounded.length} | ${x.ranked.length} | ${x.ranked.filter((q) => q.survived).length} |`);
+  for (const x of r.rounds) if (x.ungrounded.length) lines.push("", `Round ${x.n} thrown out as not supported by the posts: ${x.ungrounded.map((u) => `${u.name} (${u.reason})`).join("; ")}`);
+  lines.push("", "## Ideas", "", "| # | Idea | Feasibility | Pay | Different | Result | Spend |", "|---|---|---|---|---|---|---|");
+  for (const x of r.ranked) {
+    const b = r.built.find((y) => y.idea.id === x.idea.id);
+    const result = x.survived ? (b?.build?.ok ? "built" : b ? `build stopped${b.build?.stopped ? `: ${b.build.stopped}` : ""}` : "survived") : `killed: ${x.killReason ?? ""}`;
+    lines.push(`| ${x.rank} | ${x.idea.name} | ${x.average.feasibility.toFixed(1)} | ${x.average.willingnessToPay.toFixed(1)} | ${x.average.differentiation.toFixed(1)} | ${result.replace(/\|/g, "/")} | ${b ? usd(budget.spentOn(`build:${x.idea.id}`) + b.launchSpent) : "-"} |`);
+  }
+  lines.push("", "## Every idea");
+  for (const x of r.ranked)
+    lines.push("", `### ${x.rank}. ${x.idea.name}${x.survived ? " (survived)" : ""}`, x.idea.oneLiner, "", `- Audience: ${x.idea.audience}`, `- Pain: ${x.idea.painPoint}`, `- Real posts it rests on: ${x.idea.sources.join(", ") || "none"}`, ...x.idea.evidence.slice(0, 3).map((e) => `  - "${e.quote}"`), `- Already exists: ${x.idea.alternatives.slice(0, 4).map((a) => a.name).join("; ") || "nothing found by search (not proof there is nothing)"}`, `- Business case:`, `  - Who pays: ${x.idea.businessCase.buyer || "not given"}`, `  - Money in the posts: ${x.idea.businessCase.payVerified ? x.idea.businessCase.payEvidence.map((e) => `"${e.quote}"`).slice(0, 2).join(" / ") : "none verified (willingness to pay is capped at 4)"}`, `  - Reach: ${x.idea.businessCase.reach || "not given"}`, `  - Economics (assumptions): ${x.idea.businessCase.economics || "not given"}`, `  - Risks: ${x.idea.businessCase.risks || "not given"}`, `  - Cheapest first test: ${x.idea.businessCase.firstTest || "not given"}`, `- Pricing: ${x.idea.pricing}`, `- Day one: ${x.idea.mvpScope}`, `- Demo: ${x.idea.demo}`, `- Judges (${x.scores.length}): ${x.scores.map((s) => s.note).filter(Boolean).join(" / ") || "no notes"}`);
+  for (const b of r.built) {
+    lines.push("", `## Built: ${b.idea.name}`, "", `- Folder: ${b.dir}`);
+    if (b.sweep?.previews.length) lines.push("- See it:", ...b.sweep.previews.map((p) => `  - \`${p}\``));
+    if (b.sweep?.removed.length) lines.push(`- Removed from the folder: ${b.sweep.removed.join(", ")}`);
+    if (b.sweep?.findings.length) lines.push(`- **Check these files for a key:** ${[...new Set(b.sweep.findings.map((f) => f.file))].join(", ")}`);
+    lines.push(`- Launch kit: ${b.launch === "written" ? "LAUNCH_KIT.md and actions.json (nothing posted)" : (b.note ?? "not written")}`);
+  }
+  lines.push("", "## Read this first", "", "- Every idea rests on real posts that this program fetched and checked word for word. That shows people complain about the problem. It does not show they would pay.", "- 'Already exists' comes from searching GitHub and Hacker News launches. It misses paid products, so the judges also use what they know.", "- A judge's score is a model's opinion. Real people trying the prototype is the test.", "- Nothing has been posted, emailed or published.");
+  return lines.join("\n") + "\n";
+}

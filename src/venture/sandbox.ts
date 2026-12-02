@@ -1,0 +1,189 @@
+/**
+ * One idea's isolated workspace: its own folder, its own git history, and its own usage file, so the cost of a build is read from
+ * that file alone. The build is the normal yimpim run in a child process, stopped when it has spent its share.
+ */
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { auditText } from "../securityLint.js";
+import { scrubbedEnv } from "../sandboxRunTest.js";
+
+const KILL_AT = 0.9;
+const POLL_MS = 3000;
+
+export interface BuildResult {
+  ok: boolean;
+  /** Dollars the child spent, from its own usage file. */
+  spent: number;
+  exitCode: number | null;
+  /** Why the build was stopped by the runner, when it was. */
+  stopped?: string;
+}
+
+/** The harness entry the child runs: the compiled file when this is compiled code, else the source through tsx. */
+export function harnessEntry(here = fileURLToPath(import.meta.url)): { args: string[] } {
+  const dir = path.dirname(here);
+  const built = path.join(dir, "..", "index.js");
+  if (here.endsWith(".js") && fs.existsSync(built)) return { args: [built] };
+  return { args: ["--import", "tsx", path.join(dir, "..", "index.ts")] };
+}
+
+/** Everything in the file that would be read as spend: the lifetime total the child's own ledger keeps. */
+export function spentIn(usageFile: string): number {
+  try {
+    const cost = JSON.parse(fs.readFileSync(usageFile, "utf8"))?.totals?.cost;
+    return typeof cost === "number" && Number.isFinite(cost) ? cost : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** The child's environment: no keys but the one the harness itself needs, and nothing shared with the person's own history or approvals. */
+export function childEnv(dir: string, source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env = scrubbedEnv(source);
+  delete env.YIMPIM_AGENT_CONTEXT;
+  if (source.OPENROUTER_API_KEY) env.OPENROUTER_API_KEY = source.OPENROUTER_API_KEY;
+  env.YIMPIM_USAGE_FILE = path.join(dir, ".venture", "usage.json");
+  env.YIMPIM_HISTORY_DB = path.join(dir, ".venture", "history.db");
+  env.YIMPIM_APPROVALS_FILE = path.join(dir, ".venture", "approvals.json");
+  return env;
+}
+
+const git = (dir: string, ...args: string[]): void => {
+  spawnSync("git", args, { cwd: dir, stdio: "ignore", windowsHide: true });
+};
+
+/** The workspace: a folder with a brief, its own git history, and the state folder kept out of it. */
+export function prepareWorkspace(dir: string, brief: string): void {
+  fs.mkdirSync(path.join(dir, ".venture"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "BRIEF.md"), brief);
+  fs.writeFileSync(path.join(dir, ".gitignore"), "node_modules/\n.env\n.env.*\n!.env.example\n.venture/\n");
+  git(dir, "init", "-q");
+  git(dir, "-c", "user.name=venture", "-c", "user.email=venture@localhost", "add", "-A");
+  git(dir, "-c", "user.name=venture", "-c", "user.email=venture@localhost", "commit", "-q", "-m", "brief");
+}
+
+function killTree(pid: number | undefined): void {
+  if (!pid) return;
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  else {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // already gone
+      }
+    }
+  }
+}
+
+/** Runs the harness in the workspace until it finishes, spends 90% of its share, or `shouldStop` says the whole run must. */
+export function buildPrototype(o: {
+  dir: string;
+  task: string;
+  limitUsd: number;
+  shouldStop: (spentHere: number) => string | undefined;
+  onLine?: (line: string) => void;
+  entry?: { args: string[] };
+  env?: NodeJS.ProcessEnv;
+  pollMs?: number;
+}): Promise<BuildResult> {
+  const usageFile = path.join(o.dir, ".venture", "usage.json");
+  const entry = o.entry ?? harnessEntry();
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [...entry.args, "run", "--repo", o.dir, "--yes", "--set", "interaction.autonomous=true", "--task", o.task], {
+      cwd: o.dir,
+      env: o.env ?? childEnv(o.dir),
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+      detached: process.platform !== "win32",
+    });
+    let stopped: string | undefined;
+    let buffer = "";
+    const feed = (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? "";
+      for (const l of lines) o.onLine?.(l);
+    };
+    child.stdout?.on("data", feed);
+    child.stderr?.on("data", feed);
+    const timer = setInterval(() => {
+      const spent = spentIn(usageFile);
+      const why = spent >= o.limitUsd * KILL_AT ? `its $${o.limitUsd.toFixed(2)} share was nearly used ($${spent.toFixed(2)})` : o.shouldStop(spent);
+      if (why && !stopped) {
+        stopped = why;
+        killTree(child.pid);
+      }
+    }, o.pollMs ?? POLL_MS);
+    child.on("close", (code) => {
+      clearInterval(timer);
+      if (buffer) o.onLine?.(buffer);
+      resolve({ ok: code === 0 && !stopped, spent: spentIn(usageFile), exitCode: code, ...(stopped ? { stopped } : {}) });
+    });
+    child.on("error", () => {
+      clearInterval(timer);
+      resolve({ ok: false, spent: spentIn(usageFile), exitCode: null, stopped: "the harness could not be started" });
+    });
+  });
+}
+
+const TEXT = /\.(js|jsx|ts|tsx|mjs|cjs|html?|css|json|md|txt|svg|env|ya?ml)$/i;
+
+export interface SweepResult {
+  removed: string[];
+  findings: { file: string; id: string }[];
+  previews: string[];
+}
+
+/**
+ * After a build: a real .env is taken out of the workspace, every text file is checked for a key, and the ways to look at the result are found.
+ * Files are never rewritten here, so a prototype is not damaged; a finding is reported for the person to fix.
+ */
+export function sweepWorkspace(dir: string): SweepResult {
+  const out: SweepResult = { removed: [], findings: [], previews: [] };
+  const walk = (d: string, depth: number): void => {
+    if (depth > 6) return;
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.name === "node_modules" || e.name === ".git" || e.name === ".venture") continue;
+      const full = path.join(d, e.name);
+      const rel = path.relative(dir, full).split(path.sep).join("/");
+      if (e.isDirectory()) walk(full, depth + 1);
+      else if (/^\.env(\..+)?$/i.test(e.name) && !/\.(example|sample|template)$/i.test(e.name)) {
+        try {
+          fs.rmSync(full);
+          out.removed.push(rel);
+        } catch {
+          // left in place; reported by the finding below
+        }
+      } else if (TEXT.test(e.name)) {
+        try {
+          const stat = fs.statSync(full);
+          if (stat.size > 400_000) continue;
+          for (const hit of auditText(rel, fs.readFileSync(full, "utf8"))) if (hit.id.startsWith("secret-") || hit.id === "db-url-password") out.findings.push({ file: rel, id: hit.id });
+        } catch {
+          // unreadable: nothing to say about it
+        }
+      }
+    }
+  };
+  walk(dir, 0);
+  const pkg = path.join(dir, "package.json");
+  try {
+    const scripts = JSON.parse(fs.readFileSync(pkg, "utf8"))?.scripts ?? {};
+    for (const name of ["dev", "start", "preview"]) if (scripts[name]) out.previews.push(`cd "${dir}" && npm run ${name}`);
+  } catch {
+    // no package.json: a plain page
+  }
+  if (fs.existsSync(path.join(dir, "index.html"))) out.previews.push(`Open "${path.join(dir, "index.html")}" in a browser`);
+  return out;
+}

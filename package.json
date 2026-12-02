@@ -15,6 +15,7 @@
     "check:test": "tsc -p tsconfig.test.json",
     "test": "node scripts/test.mjs",
     "doctor": "node dist/index.js doctor",
+    "venture": "node --env-file-if-exists=.env --import tsx src/venture/cli.ts",
     "prepare": "npm run build"
   },
   "dependencies": {

@@ -7,6 +7,9 @@ dist/
 # Agent runtime state (per-target-repo)
 .agent/
 
+# Experimental venture runner output (sandboxes, logs, launch kits)
+.ventures/
+
 # Environment / secrets
 .env
 .env.*
