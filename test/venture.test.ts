@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { Budget, BudgetExceeded, costOf } from "../src/venture/budget.js";
 import { checkGrounding, findAlternatives, gatherEvidence, plain, type Evidence } from "../src/venture/evidence.js";
-import { clearsBar, numberIdeas, parseIdeas, parseQueries, parseScores, rankIdeas, stageLimits, type Idea, type Score } from "../src/venture/funnel.js";
+import { clearsBar, usersForGoal, numberIdeas, parseIdeas, parseQueries, parseScores, rankIdeas, stageLimits, type Idea, type Score } from "../src/venture/funnel.js";
 import { parseVentureArgs } from "../src/venture/cli.js";
 import { runVenture, type Deps } from "../src/venture/runner.js";
 import { buildPrototype, childEnv, prepareWorkspace, spentIn, sweepWorkspace } from "../src/venture/sandbox.js";
@@ -115,12 +115,13 @@ test("scores are the judges' mean and held to 1 to 10, and an unreadable reply s
   assert.equal(rankIdeas([idea("A")], [new Map([["a", score(4, 4, 4)]]), new Map([["a", score(8, 8, 8)]])], 1, 0)[0]!.average.feasibility, 6);
 });
 
-test("ideas and search phrases are read from a reply; an idea with no cited quote is dropped; a repeat or an earlier name is not kept", () => {
+test("ideas and search phrases are read from a reply; an idea may have no quotes; a repeat or an earlier name is not kept", () => {
   const cite = [{ id: "E1", quote: "a quote long enough to check" }];
-  const reply = JSON.stringify({ ideas: [{ name: "Quote Maker", painPoint: "slow quotes", audience: "plumbers", evidence: cite }, { name: "No evidence", painPoint: "p", audience: "x" }, { name: "quote maker", painPoint: "again", audience: "y", evidence: cite }, { name: "Old One", painPoint: "p", audience: "z", evidence: cite }] });
+  const reply = JSON.stringify({ ideas: [{ name: "Quote Maker", painPoint: "slow quotes", audience: "plumbers", evidence: cite }, { name: "Permit Filer", painPoint: "forms by hand", audience: "septic contractors" }, { name: "quote maker", painPoint: "again", audience: "y", evidence: cite }, { name: "Old One", painPoint: "p", audience: "z", evidence: cite }, { name: "No pain", audience: "x" }] });
   const found = parseIdeas(reply);
-  assert.equal(found.length, 3);
-  assert.deepEqual(numberIdeas([found], 5, new Set(["old-one"])).map((i) => i.id), ["quote-maker"]);
+  assert.equal(found.length, 4, "an idea with no quotes is kept (it rests on reasoning); one with no pain point or audience is not");
+  assert.deepEqual(numberIdeas([found], 5, new Set(["old-one"])).map((i) => i.id), ["quote-maker", "permit-filer"]);
+  assert.equal(numberIdeas([found], 5)[1]!.grounding, "reasoned", "until quotes are checked an idea counts as reasoned");
   assert.deepEqual(parseQueries('{"queries":["how do you track supplier price rises","ok","how do you track supplier price rises"]}'), ["how do you track supplier price rises"]);
 });
 
@@ -401,11 +402,24 @@ test("a post is on topic only when most of the search's words are in it, and an 
   assert.equal(keywordQuery("Free-shipping threshold and net margin simulator for independent sellers"), "free shipping threshold margin");
 });
 
-test("an idea with no verified quote of anyone paying is held to 4 on willingness to pay and cannot be built, however high the judges score it", () => {
-  const unpaid = rankIdeas([idea("Hopeful", false), idea("Paid", true)], [new Map([["hopeful", score(9, 9, 9)], ["paid", score(8, 8, 8)]])], 2, 6);
-  assert.deepEqual(unpaid.map((r) => [r.idea.name, r.survived]), [["Paid", true], ["Hopeful", false]]);
-  assert.equal(unpaid[1]!.average.willingnessToPay, 4);
-  assert.match(unpaid[1]!.killReason!, /No verified quote shows anyone paying/);
+test("an idea with no verified quote of anyone paying can still pass on reasoning, but willingness to pay is held at 6", () => {
+  const ranked = rankIdeas([idea("Hopeful", false), idea("Paid", true), idea("Shaky", false)], [new Map([["hopeful", score(9, 9, 9)], ["paid", score(8, 8, 8)], ["shaky", score(9, 9, 4)]])], 3, 6);
+  const by = (n: string) => ranked.find((r) => r.idea.name === n)!;
+  assert.equal(by("Hopeful").average.willingnessToPay, 6, "capped, not blocked");
+  assert.equal(by("Hopeful").survived, true, "reasoning can carry an idea to the bar");
+  assert.equal(by("Paid").average.willingnessToPay, 8, "a verified money quote lifts the cap");
+  assert.equal(by("Shaky").survived, false);
+  assert.match(by("Shaky").killReason!, /Below the bar of 6; weakest on differentiation/);
+});
+
+test("the paying users needed for about 500 dollars a month are read from the price, and a one-off or unreadable price gives none", () => {
+  assert.equal(usersForGoal("$9/month"), 56);
+  assert.equal(usersForGoal("$29 per month for the whole shop"), 18);
+  assert.equal(usersForGoal("$99 a year"), 61);
+  assert.equal(usersForGoal("12 USD monthly"), null, "only a dollar sign is read");
+  assert.equal(usersForGoal("$49 one-time"), null);
+  assert.equal(usersForGoal("free with ads"), null);
+  assert.equal(usersForGoal("$1/month"), 500);
 });
 
 test("the business case is read, its pay quotes are checked against the posts, and it is shown to the judges and in the summary", async () => {
@@ -421,13 +435,14 @@ test("the business case is read, its pay quotes are checked against the posts, a
   assert.match(summary, /Cheapest first test: ask ten shop owners/);
 });
 
-test("a business case whose money quote is not in any post is not trusted, and the idea cannot pass", async () => {
+test("a business case whose money quote is not in any post is not trusted, and willingness to pay stays capped", async () => {
   const out = tmp();
   const { deps } = harness({ rounds: [{ names: ["Wishful"], pays: false, scores: [9, 9, 9] }] });
   const r = await runVenture(options(out, { rounds: 1 }), deps);
-  assert.equal(r.rounds[0]!.ranked[0]!.idea.businessCase.payVerified, false);
-  assert.equal(r.built.length, 0);
-  assert.match(read(r.runDir, "SUMMARY.md"), /none verified \(willingness to pay is capped at 4\)/);
+  const ranked = r.rounds[0]!.ranked[0]!;
+  assert.equal(ranked.idea.businessCase.payVerified, false);
+  assert.equal(ranked.average.willingnessToPay, 6);
+  assert.match(read(r.runDir, "SUMMARY.md"), /none verified \(willingness to pay is capped at 6\)/);
 });
 
 // ------------------------------------------------------------------------------------------------ the scout
@@ -731,7 +746,7 @@ test("the Planner's research checks and rewritten business case are read from th
 
 const BRAVE_QUOTE = "I pay $29 a month for a repricing app and it saves me hours every single week";
 const braveResults = (url = "https://www.reddit.com/r/Etsy/comments/1/profit/") => [{ url, title: "r/Etsy", content: `${BRAVE_QUOTE}. Posted by a seller, 6 votes and 21 comments.` }];
-const bravePlan = (over = {}) => scoutPlan({ publicSources: true, webScout: false, brave: { perIdea: 4, maxSearches: 60, costPerSearch: 0.003 }, ...over });
+const bravePlan = (over = {}) => scoutPlan({ publicSources: true, webScout: false, brave: { perIdea: 4, maxSearches: 60, costPerSearch: 0.003, poolSearches: 0 }, ...over });
 const checksReply = (n = 2, site = "community.shopify.com") => JSON.stringify({ checks: Array.from({ length: n }, (_, i) => ({ purpose: i === 0 ? "pay" : "alternatives", site, query: `paid repricing app price ${i}` })) });
 const caseReply = (user: string, opts: { money?: boolean; paid?: boolean } = {}) => {
   const id = /^(E\d+) \[/m.exec(user.split("NEW RESEARCH POSTS:")[1] ?? "")?.[1] ?? "E999";
@@ -761,7 +776,8 @@ test("the Planner picks where to check each idea, the Scout searches there, and 
   assert.deepEqual(searches.map((s) => s.site), ["community.shopify.com", "community.shopify.com"]);
   assert.match(searches[0]!.query, /paid repricing app price/);
   assert.ok(calls.some((c) => c.reason.startsWith("Round 1: where to check Fee Eater")) && calls.some((c) => c.reason.startsWith("Round 1: business case for Fee Eater")));
-  assert.deepEqual(r.built.map((b) => b.idea.name), ["Fee Eater"], "without that research the idea is capped and cannot pass");
+  assert.deepEqual(r.built.map((b) => b.idea.name), ["Fee Eater"]);
+  assert.equal(r.rounds[0]!.ranked[0]!.average.willingnessToPay, 7, "with a verified money quote the cap is lifted");
   const idea = r.rounds[0]!.ranked[0]!.idea;
   assert.equal(idea.businessCase.payVerified, true);
   assert.ok(idea.alternatives.some((a) => a.name === "RepriceIt" && a.about.includes("$29/month")), "a paid tool shown in the posts, with its price");
@@ -781,7 +797,7 @@ test("research that finds no money leaves the idea unpaid and says so, and a mad
   assert.equal(idea.businessCase.payVerified, false);
   assert.match(idea.businessCase.risks, /Research found no verifiable sign of anyone paying/);
   assert.ok(!idea.alternatives.some((a) => a.name === "Invented"));
-  assert.equal(r.built.length, 0);
+  assert.equal(r.rounds[0]!.ranked[0]!.average.willingnessToPay, 6, "still capped without a verified money quote");
 });
 
 test("only the money quote's own words count: a quote the research posts do not contain does not verify", async () => {
@@ -832,12 +848,12 @@ test("the research is skipped when the ideas budget could not cover it, and no k
 
 test("Brave is used only when a key is set, can be turned off, is off with an evidence folder alone, and has limited settings", () => {
   const base = { budget: 5, scoutTurns: 2, domains: [] as string[] };
-  assert.deepEqual(researchPlan(base, true).brave, { perIdea: 4, maxSearches: 60, costPerSearch: 0.003, maxText: 1500 }, "the longer, context-style text is the default");
+  assert.deepEqual(researchPlan(base, true).brave, { perIdea: 4, maxSearches: 60, costPerSearch: 0.003, poolSearches: 4, maxText: 1500 }, "the longer, context-style text is the default");
   assert.equal(researchPlan({ ...base, braveMode: "search" }, true).brave!.maxText, 700);
   assert.equal(researchPlan(base, false).brave, undefined);
   assert.equal(researchPlan({ ...base, noBrave: true }, true).brave, undefined);
   assert.equal(researchPlan({ ...base, evidenceDir: "/e" }, true).brave, undefined);
-  assert.deepEqual(researchPlan({ ...base, evidenceDir: "/e", webScout: true, braveMax: 10, bravePerIdea: 2, braveCost: 0 }, true).brave, { perIdea: 2, maxSearches: 10, costPerSearch: 0, maxText: 1500 });
+  assert.deepEqual(researchPlan({ ...base, evidenceDir: "/e", webScout: true, braveMax: 10, bravePerIdea: 2, braveCost: 0 }, true).brave, { perIdea: 2, maxSearches: 10, costPerSearch: 0, poolSearches: 4, maxText: 1500 });
   const ok = parseVentureArgs(["--budget", "5", "--brave-max", "20", "--brave-per-idea", "3", "--brave-cost", "0", "--no-brave"]);
   assert.ok(typeof ok === "object" && ok.braveMax === 20 && ok.bravePerIdea === 3 && ok.braveCost === 0 && ok.noBrave === true);
   assert.match(parseVentureArgs(["--budget", "5", "--brave-max", "9999"]) as string, /--brave-max/);
@@ -876,8 +892,10 @@ test("Brave's LLM Context is read as the relevant passages of each page, asked f
 import { ANGLES, ANGLE_SYSTEM, GENERATE_SYSTEM, QUERY_SYSTEM, WEB_SCOUT_SYSTEM, WEDGES, blacklistText } from "../src/venture/prompts.js";
 import { addToBlacklist, emptyBlacklist, namesIncumbent, parseAngle, type Ranked } from "../src/venture/funnel.js";
 
-test("the Scout and the Planner are told to reject lighter clones and to look only for the three kinds of wedge", () => {
-  assert.match(WEDGES, /NEVER propose a lighter, cheaper or simpler version of an existing software category/);
+test("the Scout and the Planner are told to look for the three kinds of wedge, in a small niche, and not for generic lighter clones", () => {
+  assert.match(WEDGES, /A GENERIC lighter, cheaper or simpler version of a big software category for everyone/);
+  assert.match(WEDGES, /ONE specific small group that the big tools serve badly[^]*exactly what to look for/);
+  assert.match(WEDGES, /100 to 1,000 dollars a month from 10 to 100 paying users/);
   assert.match(WEDGES, /unserved regional, regulatory or niche-trade workflow/);
   assert.match(WEDGES, /painful manual glue.*reformatting, reconciling or converting/);
   assert.match(WEDGES, /pricing cliff or missing feature/);
@@ -997,4 +1015,140 @@ test("a round that passes needs no pivot, and a pivot the Planner cannot answer 
   const bad = wedgeHarness([weak(["One"]), weak(["Two"])], { angle: "x" });
   const r = await runVenture(options(out2, { rounds: 2 }), bad.deps);
   assert.equal(r.rounds[1]!.area, ANGLES[1], "an unusable angle is replaced by the next wedge angle");
+});
+
+
+// ------------------------------------------------------------------------------------------------ small niches: reasoning, not only quotes
+
+import { GENERATE_SYSTEM as GEN, JUDGE_SYSTEM as JUDGE_PROMPT, SCALE } from "../src/venture/prompts.js";
+import { MAX_USERS_FOR_GOAL } from "../src/venture/funnel.js";
+
+test("the prompts aim at a few hundred dollars a month from a small number of paying users, and allow reasoning where no posts exist", () => {
+  assert.match(SCALE, /NOT a big market or a million-dollar company/);
+  assert.match(SCALE, /100 to 1,000 dollars a month from 10 to 100 paying users/);
+  assert.match(SCALE, /Supabase, PostHog[^]*Stripe or PayPal/);
+  assert.match(SCALE, /A tiny, specific niche is a feature, not a flaw/);
+  assert.match(GEN, /Niche problems often have no posts at all/);
+  assert.match(GEN, /nearest tools[^]*scenario with its arithmetic/);
+  assert.match(GEN, /never invent a quote, a statistic or a market size/);
+  assert.match(JUDGE_PROMPT, /do not mark an idea down for having a small audience/);
+  assert.match(JUDGE_PROMPT, /reasoned means none[^]*do not mark it down just because no posts exist/);
+  assert.match(JUDGE_PROMPT, /basis to what your willingnessToPay score really rests on: evidence, analogy or scenario/);
+  assert.equal(MAX_USERS_FOR_GOAL, 150);
+});
+
+/** A harness whose Planner writes exactly the ideas given, whatever the posts are. */
+function nicheHarness(ideas: Record<string, unknown>[], extra: Partial<Deps> = {}, scores: [number, number, number] = [7, 7, 7]) {
+  const h = harness({ rounds: [{ names: ["x"], scores }], queries: 8 }, { research: withPosts, ...extra });
+  const base = h.deps.ask;
+  const judged: string[] = [];
+  const generated: string[] = [];
+  h.deps.ask = async (o) => {
+    if (o.system.includes("find small software businesses")) {
+      generated.push(o.user);
+      await base(o); // keeps the fake judges in step with the round
+      return JSON.stringify({ ideas });
+    }
+    if (o.role === "JUDGE") judged.push(o.user);
+    return base(o);
+  };
+  return { ...h, judged, generated };
+}
+const niche = (name: string, over: Record<string, unknown> = {}) => ({
+  name,
+  oneLiner: `${name} for one trade`,
+  audience: "county septic contractors",
+  painPoint: "they file permit forms by hand",
+  evidence: [],
+  businessCase: { buyer: "a one-truck septic contractor", payEvidence: [], adjacent: "Generic permit software costs $40 a month for offices", scenario: "assumption: 30 filings a year at 25 minutes each", reach: "state septic association forum", economics: "assumption: 25 users x $20 = $500", risks: "small", firstTest: "call ten contractors" },
+  pricing: "$20/month",
+  mvpScope: "a form",
+  demo: "fill in and print",
+  ...over,
+});
+
+test("a niche idea with no posts is judged on its reasoning, labelled as reasoned, and shown with the users it needs", async () => {
+  const out = tmp();
+  const { deps, judged } = nicheHarness([niche("Permit Filer")], {}, [7, 7, 7]);
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1 }), deps);
+  const idea = r.rounds[0]!.ranked[0]!.idea;
+  assert.equal(idea.grounding, "reasoned");
+  assert.equal(idea.usersFor500, 25);
+  assert.deepEqual(r.built.map((b) => b.idea.name), ["Permit Filer"], "reasoning can carry an idea to the bar");
+  assert.match(judged[0]!, /"grounding":"reasoned"/);
+  assert.match(judged[0]!, /"usersNeededFor500":25/);
+  assert.match(judged[0]!, /"adjacentTools":"Generic permit software costs \$40 a month/);
+  assert.match(judged[0]!, /"scenario":"assumption: 30 filings a year/);
+  const summary = read(r.runDir, "SUMMARY.md");
+  assert.match(summary, /How well it is grounded: reasoned \(no verified post: adjacent tools and a scenario, not evidence\)/);
+  assert.match(summary, /Paying users needed for about \$500 a month: 25/);
+  assert.match(summary, /Nearest paid tools \(reasoning\): Generic permit software/);
+  assert.match(summary, /Scenario \(assumptions\): assumption: 30 filings/);
+});
+
+test("grounding is direct with two verified posts, partial with one, and an idea needs quotes or reasoning, a small price-to-users ratio, and honest quotes", async () => {
+  const out = tmp();
+  const q = (i: number) => ({ id: `E${i}`, quote: [QUOTE_A, QUOTE_B][i - 1] });
+  const { deps } = nicheHarness([
+    niche("Direct One", { evidence: [q(1), q(2)] }),
+    niche("Partial One", { evidence: [q(1)] }),
+    niche("Empty One", { businessCase: { buyer: "b", payEvidence: [], adjacent: "", scenario: "", reach: "", economics: "", risks: "", firstTest: "" } }),
+    niche("Too Cheap", { pricing: "$2/month" }),
+    niche("Invented One", { evidence: [{ id: "E1", quote: "words nobody ever wrote about anything at all here" }, { id: "E2", quote: "another sentence that is not in any post whatsoever" }, q(1)] }),
+  ]);
+  const r = await runVenture(options(out, { rounds: 1, ideas: 8 }), deps);
+  const level = Object.fromEntries(r.rounds[0]!.ranked.map((x) => [x.idea.name, x.idea.grounding]));
+  assert.deepEqual(level, { "Direct One": "direct", "Partial One": "partial" });
+  const out2 = Object.fromEntries(r.rounds[0]!.ungrounded.map((u) => [u.name, u.reason]));
+  assert.match(out2["Empty One"]!, /no verified quote and no reasoning/);
+  assert.match(out2["Too Cheap"]!, /needs 250 paying users to reach about \$500 a month/);
+  assert.match(out2["Invented One"]!, /most of its quotes are not in the posts \(2 of 3\)/);
+});
+
+test("a round with almost no posts still goes on, and the Planner is told the area has none", async () => {
+  const out = tmp();
+  const { deps, generated } = nicheHarness([niche("Permit Filer")], { research: async () => [] });
+  const r = await runVenture(options(out, { rounds: 1 }), deps);
+  assert.equal(r.rounds[0]!.posts, 0);
+  assert.match(generated[0]!, /No posts were found for this area\. Reason from adjacent tools and scenarios/);
+  assert.equal(r.rounds[0]!.ranked.length, 1);
+});
+
+test("judges say what their willingness-to-pay score rests on, and the summary shows it", async () => {
+  const out = tmp();
+  const { deps } = nicheHarness([niche("Permit Filer")]);
+  const base = deps.ask;
+  deps.ask = async (o) => {
+    const reply = await base(o);
+    if (o.role !== "JUDGE") return reply;
+    const j = JSON.parse(reply) as { scores: Record<string, unknown>[] };
+    for (const x of j.scores) x.basis = "scenario";
+    return JSON.stringify(j);
+  };
+  const r = await runVenture(options(out, { rounds: 1 }), deps);
+  assert.equal(r.rounds[0]!.ranked[0]!.scores[0]!.basis, "scenario");
+  assert.match(read(r.runDir, "SUMMARY.md"), /Judges \(2\): \[scenario\]/);
+  assert.deepEqual([...parseScores('{"scores":[{"id":"a","feasibility":5,"willingnessToPay":5,"differentiation":5,"basis":"vibes"}]}', ["a"]).values()].map((x) => x.basis), [undefined]);
+});
+
+test("Brave fills each round's pool of posts before any idea is written, and the OpenRouter web scout stays off when Brave is on", async () => {
+  const out = tmp();
+  const searches: { query: string; site: string | null }[] = [];
+  const { deps, generated } = nicheHarness([niche("Permit Filer")], {
+    research: async () => [],
+    brave: async (o) => (searches.push(o), [{ url: `https://www.reddit.com/r/septic/comments/${searches.length}/`, title: "", content: `${QUOTE_A} and some more words here to make it long enough to keep as a post about permits ${searches.length}` }]),
+  });
+  const r = await runVenture(options(out, { rounds: 1, research: { publicSources: true, webScout: false, scoutTurns: 2, domains: DEFAULT_DOMAINS, local: [], brave: { perIdea: 4, maxSearches: 60, costPerSearch: 0.003, poolSearches: 3 } } }), deps);
+  const beforeIdeas = searches.filter((s) => s.site === null);
+  assert.ok(beforeIdeas.length >= 3, "the planner's searches went to Brave first");
+  assert.match(generated[0]!, /E1 \[web/);
+  assert.ok(r.rounds[0]!.sources.web >= 3);
+  assert.equal(researchPlan({ budget: 5, scoutTurns: 2, domains: [] }, true).webScout, false, "with a Brave key, the OpenRouter scout is off by default");
+  assert.match(researchPlan({ budget: 5, scoutTurns: 2, domains: [] }, true).note ?? "", /off because Brave Search is on/);
+  assert.equal(researchPlan({ budget: 5, scoutTurns: 2, domains: [] }, false).webScout, true, "without Brave it is still on by default");
+  assert.equal(researchPlan({ budget: 5, webScout: true, scoutTurns: 2, domains: [] }, true).webScout, true, "and --web-scout forces both");
+  assert.equal(researchPlan({ budget: 5, scoutTurns: 2, domains: [], bravePool: 2 }, true).brave!.poolSearches, 2);
+  const flags = parseVentureArgs(["--budget", "5", "--brave-pool", "6"]);
+  assert.ok(typeof flags === "object" && flags.bravePool === 6);
+  assert.match(parseVentureArgs(["--budget", "5", "--brave-pool", "9"]) as string, /--brave-pool/);
 });

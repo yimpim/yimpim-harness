@@ -14,7 +14,11 @@ export interface BusinessCase {
   payEvidence: Cited[];
   /** Set by code: at least one pay quote is really in a post. */
   payVerified: boolean;
-  /** Where the audience can be found, taken from the posts' own communities. */
+  /** The nearest paid tools and what they charge, and what that suggests here. Reasoning, not a quote. */
+  adjacent: string;
+  /** One concrete working month of the buyer, with the arithmetic, every number an assumption. */
+  scenario: string;
+  /** Where this small audience can be found. */
   reach: string;
   /** Price times a stated, modest number of customers, with every number labelled as an assumption. */
   economics: string;
@@ -30,11 +34,15 @@ export interface Idea {
   oneLiner: string;
   audience: string;
   painPoint: string;
-  /** Verbatim quotes from fetched posts. Only an idea whose quotes check out is ever judged. */
+  /** Verbatim quotes from fetched posts, kept only when verified. An idea may have none and rest on reasoning, and says so. */
   evidence: Cited[];
   businessCase: BusinessCase;
   /** The posts those quotes came from, once checked. */
   sources: string[];
+  /** direct: two or more quotes verified in different posts; partial: one; reasoned: none, so the case rests on adjacent tools and a scenario. */
+  grounding: "direct" | "partial" | "reasoned";
+  /** Paying users needed to earn about 500 dollars a month at the stated price, or null when the price cannot be read. */
+  usersFor500: number | null;
   /** What already exists, found by searching, shown to the judges. */
   alternatives: Alternative[];
   /** What the Scout was sent to check for this idea, and how many posts each check brought back. */
@@ -51,6 +59,8 @@ export interface Score {
   note: string;
   /** Existing products the judge says already cover this idea. */
   incumbents?: string[];
+  /** What the willingness-to-pay score rests on. */
+  basis?: "evidence" | "analogy" | "scenario";
 }
 
 export interface Ranked {
@@ -118,12 +128,12 @@ export function parseCaseReply(reply: string): { businessCase: BusinessCase; pai
     .map((p) => ({ name: str((p as Record<string, unknown>)?.name, 80), price: str((p as Record<string, unknown>)?.price, 60), id: str((p as Record<string, unknown>)?.id, 12), quote: str((p as Record<string, unknown>)?.quote, 400) }))
     .filter((p) => p.name && p.id && p.quote);
   return {
-    businessCase: { buyer: str(bc.buyer, 240), payEvidence: citesOf(bc.payEvidence ?? bc.pay_evidence), payVerified: false, reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
+    businessCase: { buyer: str(bc.buyer, 240), payEvidence: citesOf(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
     paid,
   };
 }
 
-export type RawIdea = Omit<Idea, "id" | "sources" | "alternatives">;
+export type RawIdea = Omit<Idea, "id" | "sources" | "alternatives" | "grounding" | "usersFor500">;
 
 const listOf = (json: unknown, key: string): unknown[] => (Array.isArray(json) ? json : Array.isArray((json as Record<string, unknown> | null)?.[key]) ? ((json as Record<string, unknown[]>)[key] as unknown[]) : []);
 
@@ -147,12 +157,12 @@ export function parseIdeas(reply: string): RawIdea[] {
       audience: str(r.audience ?? r.targetAudience),
       painPoint: str(r.painPoint ?? r.pain_point ?? r.pain),
       evidence,
-      businessCase: { buyer: str(bc.buyer, 240), payEvidence: cites(bc.payEvidence ?? bc.pay_evidence), payVerified: false, reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
+      businessCase: { buyer: str(bc.buyer, 240), payEvidence: cites(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
       pricing: str(r.pricing ?? r.pricingModel ?? r.pricing_model),
       mvpScope: str(r.mvpScope ?? r.mvp_scope ?? r.mvp, 600),
       demo: str(r.demo ?? r.interactiveDemo ?? r.interactive_demo, 400),
     };
-    if (idea.name && idea.painPoint && idea.audience && idea.evidence.length > 0) out.push(idea);
+    if (idea.name && idea.painPoint && idea.audience) out.push(idea);
   }
   return out;
 }
@@ -165,7 +175,7 @@ export function numberIdeas(batches: RawIdea[][], limit: number, used: ReadonlyS
     const slug = slugify(idea.name);
     if (seen.has(slug)) continue;
     seen.add(slug);
-    out.push({ ...idea, id: slug, sources: [], alternatives: [] });
+    out.push({ ...idea, id: slug, sources: [], alternatives: [], grounding: "reasoned", usersFor500: null });
     if (out.length >= limit) break;
   }
   return out;
@@ -184,6 +194,7 @@ export function parseScores(reply: string, ids: readonly string[]): Map<string, 
       willingnessToPay: clamp(r.willingnessToPay ?? r.willingness_to_pay),
       differentiation: clamp(r.differentiation),
       note: str(r.note ?? r.reason, 240),
+      basis: r.basis === "evidence" || r.basis === "analogy" || r.basis === "scenario" ? r.basis : undefined,
       incumbents: (Array.isArray(r.incumbents) ? r.incumbents : []).map((n) => str(n, 40)).filter((n) => n.length >= 2).slice(0, 6),
     };
     if (ids.includes(id) && score.feasibility && score.willingnessToPay && score.differentiation) out.set(id, score);
@@ -239,6 +250,25 @@ export function parseAngle(reply: string): { angle: string; pattern: string } | 
   return angle.length >= 12 ? { angle, pattern: str(j?.pattern, 20) } : null;
 }
 
+/** The monthly income aimed at: a few hundred dollars, from a small number of paying users. */
+export const GOAL_PER_MONTH = 500;
+/** An idea that needs more paying users than this to reach the goal is a different kind of business, and is not what is being looked for. */
+export const MAX_USERS_FOR_GOAL = 150;
+/** Without a verified quote showing money, willingness to pay cannot score above this. Reasoning can carry an idea to the bar, but not beyond it. */
+export const UNPROVEN_WTP_CAP = 6;
+
+/**
+ * Paying users needed to earn the goal each month at a price like "$9/month" or "$99 a year". Null when no monthly or yearly price can be read
+ * (a one-off price says nothing about how many customers there will be each month).
+ */
+export function usersForGoal(pricing: string, goal = GOAL_PER_MONTH): number | null {
+  const m = /\$\s?(\d+(?:\.\d+)?)\s*(?:usd)?\s*(?:\/|per|a|each)?\s*(month|mo\b|monthly|year|yr\b|annual|yearly)/i.exec(pricing);
+  if (!m) return null;
+  const amount = Number(m[1]);
+  const monthly = /^(year|yr|annual|yearly)/i.test(m[2]!) ? amount / 12 : amount;
+  return monthly > 0 ? Math.ceil(goal / monthly) : null;
+}
+
 /** What an idea must reach to be built: the mean of its three averages, and neither paying nor difference far behind it. */
 export function clearsBar(average: Score, bar: number): boolean {
   const m = (average.feasibility + average.willingnessToPay + average.differentiation) / 3;
@@ -259,8 +289,8 @@ export function rankIdeas(ideas: readonly Idea[], byJudge: readonly Map<string, 
       differentiation: mean(scores.map((s) => s.differentiation)),
       note: scores.map((s) => s.note).filter(Boolean)[0] ?? "",
     };
-    // No verified sign of anyone paying: willingness to pay cannot be above 4, whatever the judges said.
-    if (scores.length > 0 && !idea.businessCase.payVerified) average.willingnessToPay = Math.min(average.willingnessToPay, 4);
+    // No verified quote showing money: reasoning can get an idea to the bar, but willingness to pay cannot score above the cap.
+    if (scores.length > 0 && !idea.businessCase.payVerified) average.willingnessToPay = Math.min(average.willingnessToPay, UNPROVEN_WTP_CAP);
     return { idea, scores, average, total: average.feasibility + average.willingnessToPay + average.differentiation };
   });
   rows.sort((a, b) => b.total - a.total || b.average.willingnessToPay - a.average.willingnessToPay || b.average.differentiation - a.average.differentiation || a.idea.name.localeCompare(b.idea.name));
@@ -272,7 +302,7 @@ export function rankIdeas(ideas: readonly Idea[], byJudge: readonly Map<string, 
     if (survived) kept++;
     const weakest = (["feasibility", "willingnessToPay", "differentiation"] as const).reduce((w, k) => (r.average[k] < r.average[w] ? k : w), "feasibility");
     const label = { feasibility: "feasibility", willingnessToPay: "willingness to pay", differentiation: "differentiation" }[weakest];
-    const why = r.scores.length === 0 ? "No judge could score it." : !passes && unpaid ? `No verified quote shows anyone paying for this, so willingness to pay is held at 4 (bar ${bar}).` : !passes ? `Below the bar of ${bar}; weakest on ${label} (${r.average[weakest].toFixed(1)}/10).${r.average.note ? ` ${r.average.note}` : ""}` : `Passed, but ${keep} better idea${keep === 1 ? " was" : "s were"} kept.`;
+    const why = r.scores.length === 0 ? "No judge could score it." : !passes ? `Below the bar of ${bar}; weakest on ${label} (${r.average[weakest].toFixed(1)}/10).${r.average.note ? ` ${r.average.note}` : ""}${unpaid ? ` No verified quote shows anyone paying, so willingness to pay is held at ${UNPROVEN_WTP_CAP}.` : ""}` : `Passed, but ${keep} better idea${keep === 1 ? " was" : "s were"} kept.`;
     return { ...r, rank: i + 1, survived, ...(survived ? {} : { killReason: why }) };
   });
 }

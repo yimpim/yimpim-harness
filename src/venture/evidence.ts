@@ -156,6 +156,23 @@ export interface Cited {
   quote: string;
 }
 
+/** Which quotes are really in the posts they name, and how many are not. A quote that is not there is simply not counted. */
+export function verifyQuotes(cites: readonly Cited[], evidence: readonly Evidence[]): { verified: Cited[]; invalid: number; urls: string[] } {
+  const byId = new Map(evidence.map((e) => [e.id, e]));
+  const verified: Cited[] = [];
+  const urls = new Set<string>();
+  let invalid = 0;
+  for (const c of cites) {
+    const post = byId.get(String(c.id).trim());
+    const quote = squash(String(c.quote ?? ""));
+    if (post && quote.length >= 25 && squash(post.text).includes(quote)) {
+      verified.push(c);
+      urls.add(post.url);
+    } else invalid++;
+  }
+  return { verified, invalid, urls: [...urls] };
+}
+
 /**
  * Whether an idea really rests on the evidence. It needs at least `min` citations from different posts, and each quote must be
  * words that are in that post (ignoring case, spacing and punctuation) and long enough to mean something. This is the whole test of

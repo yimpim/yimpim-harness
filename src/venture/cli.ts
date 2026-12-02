@@ -32,6 +32,7 @@ export interface VentureArgs {
   /** --no-brave was typed. */
   noBrave: boolean;
   braveMode: BraveMode;
+  bravePool: number;
   braveMax: number;
   bravePerIdea: number;
   braveCost: number;
@@ -47,12 +48,13 @@ export const WEB_SCOUT_MIN_BUDGET = 1;
  * Where the posts come from. The web scout is on by default when the budget allows, and off with --no-web-scout. A folder of the
  * person's own files given alone (--evidence without --web-scout) is the whole evidence: no web scout and no public sources.
  */
-export function researchPlan(a: Pick<VentureArgs, "budget" | "webScout" | "evidenceDir" | "scoutTurns" | "domains"> & Partial<Pick<VentureArgs, "noBrave" | "braveMode" | "braveMax" | "bravePerIdea" | "braveCost">>, braveKey = false): Omit<ResearchPlan, "local"> & { note?: string } {
+export function researchPlan(a: Pick<VentureArgs, "budget" | "webScout" | "evidenceDir" | "scoutTurns" | "domains"> & Partial<Pick<VentureArgs, "noBrave" | "braveMode" | "bravePool" | "braveMax" | "bravePerIdea" | "braveCost">>, braveKey = false): Omit<ResearchPlan, "local"> & { note?: string } {
   const folderAlone = !!a.evidenceDir && a.webScout !== true;
   if (folderAlone) return { publicSources: false, webScout: false, scoutTurns: a.scoutTurns, domains: a.domains, note: "Using only the files in your evidence folder." };
-  const web = a.webScout ?? a.budget >= WEB_SCOUT_MIN_BUDGET;
-  const brave = braveKey && !a.noBrave ? { brave: { perIdea: a.bravePerIdea ?? 4, maxSearches: a.braveMax ?? 60, costPerSearch: a.braveCost ?? 0.003, maxText: a.braveMode === "search" ? 700 : 1500 } } : {};
-  return { publicSources: true, webScout: web, scoutTurns: a.scoutTurns, domains: a.domains, ...brave, ...(a.webScout === undefined && !web ? { note: `The web scout is off: a budget under $${WEB_SCOUT_MIN_BUDGET} is too small for paid searches. Add --web-scout to force it.` } : {}) };
+  // Brave is cheaper and does the same job, so the OpenRouter web scout only runs by default when there is no Brave key.
+  const web = a.webScout ?? (a.budget >= WEB_SCOUT_MIN_BUDGET && !(braveKey && !a.noBrave));
+  const brave = braveKey && !a.noBrave ? { brave: { perIdea: a.bravePerIdea ?? 4, maxSearches: a.braveMax ?? 60, costPerSearch: a.braveCost ?? 0.003, poolSearches: a.bravePool ?? 4, maxText: a.braveMode === "search" ? 700 : 1500 } } : {};
+  return { publicSources: true, webScout: web, scoutTurns: a.scoutTurns, domains: a.domains, ...brave, ...(a.webScout === undefined && !web ? { note: braveKey && !a.noBrave ? "The OpenRouter web scout is off because Brave Search is on. Add --web-scout to use both." : `The web scout is off: a budget under $${WEB_SCOUT_MIN_BUDGET} is too small for paid searches. Add --web-scout to force it.` } : {}) };
 }
 
 const HELP = `Usage: npm run venture -- --budget <dollars> [--ideas 6] [--survivors 2] [--topic "seed"] [--rounds 3] [--bar 6] [--on-fail cancel|dossier] [--evidence folder] [--web-scout|--no-web-scout] [--no-brave] [--out .ventures]
@@ -69,6 +71,7 @@ const HELP = `Usage: npm run venture -- --budget <dollars> [--ideas 6] [--surviv
   --scout-domains  Sites the scout may search, comma separated.
   --no-brave   Do not use Brave Search. With BRAVE_API_KEY set in the environment, the Planner tells the Scout where to check each idea's business case (a seller forum, a trade forum, an app store, a competitor's pricing page) and Brave searches there.
   --brave-mode  context (default: Brave's LLM Context, the relevant passages of each page, longer text) or search (results with short snippets, cheaper but thinner).
+  --brave-pool  Brave searches per round that fill the pool of real posts before any idea is written (0 to 8, default 4).
   --brave-max  Most Brave searches in the whole run (default 60).
   --brave-per-idea  Most searches for one idea (1 to 6, default 4).
   --brave-cost  Dollars counted against the budget for each Brave search (default 0.003, a paid-plan price; 0 on a free plan).
@@ -104,10 +107,12 @@ export function parseVentureArgs(argv: string[]): VentureArgs | string {
   const braveCost = get("brave-cost") === undefined ? 0.003 : Number(get("brave-cost"));
   const braveMode = get("brave-mode") ?? "context";
   if (braveMode !== "search" && braveMode !== "context") return "--brave-mode must be search or context.";
+  const bravePool = get("brave-pool") === undefined ? 4 : Math.floor(Number(get("brave-pool")));
+  if (!(bravePool >= 0 && bravePool <= 8)) return "--brave-pool must be from 0 to 8.";
   if (!(braveMax >= 0 && braveMax <= 500)) return "--brave-max must be from 0 to 500.";
   if (!(bravePerIdea >= 1 && bravePerIdea <= 6)) return "--brave-per-idea must be from 1 to 6.";
   if (!(braveCost >= 0 && braveCost <= 0.05)) return "--brave-cost must be from 0 to 0.05 dollars.";
-  return { noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic"), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
+  return { noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, bravePool, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic"), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
 }
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
