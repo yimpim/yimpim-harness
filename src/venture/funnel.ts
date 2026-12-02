@@ -141,7 +141,7 @@ export function parseCaseReply(reply: string): { businessCase: BusinessCase; pai
     .map((p) => ({ name: str((p as Record<string, unknown>)?.name, 80), price: str((p as Record<string, unknown>)?.price, 60), id: str((p as Record<string, unknown>)?.id, 12), quote: str((p as Record<string, unknown>)?.quote, 400) }))
     .filter((p) => p.name && p.id && p.quote);
   return {
-    businessCase: { buyer: str(bc.buyer, 240), payEvidence: citesOf(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), adjacentEvidence: citesOf(bc.adjacentEvidence ?? bc.adjacent_evidence), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
+    businessCase: { buyer: str(bc.buyer, 240), payEvidence: citesOf(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), adjacentEvidence: citesOf(bc.adjacentEvidence ?? bc.adjacent_evidence), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 900), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
     paid,
   };
 }
@@ -170,7 +170,7 @@ export function parseIdeas(reply: string): RawIdea[] {
       audience: str(r.audience ?? r.targetAudience),
       painPoint: str(r.painPoint ?? r.pain_point ?? r.pain),
       evidence,
-      businessCase: { buyer: str(bc.buyer, 240), payEvidence: cites(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), adjacentEvidence: cites(bc.adjacentEvidence ?? bc.adjacent_evidence), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 500), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
+      businessCase: { buyer: str(bc.buyer, 240), payEvidence: cites(bc.payEvidence ?? bc.pay_evidence), payVerified: false, adjacent: str(bc.adjacent, 400), adjacentEvidence: cites(bc.adjacentEvidence ?? bc.adjacent_evidence), scenario: str(bc.scenario, 500), reach: str(bc.reach, 300), economics: str(bc.economics, 900), risks: str(bc.risks, 300), firstTest: str(bc.firstTest ?? bc.first_test, 300) },
       pricing: str(r.pricing ?? r.pricingModel ?? r.pricing_model),
       mvpScope: str(r.mvpScope ?? r.mvp_scope ?? r.mvp, 600),
       demo: str(r.demo ?? r.interactiveDemo ?? r.interactive_demo, 400),

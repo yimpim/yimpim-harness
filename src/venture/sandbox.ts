@@ -5,6 +5,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { auditText } from "../securityLint.js";
 import { scrubbedEnv } from "../sandboxRunTest.js";
@@ -29,8 +30,29 @@ export function harnessEntry(here = fileURLToPath(import.meta.url)): { args: str
   return { args: ["--import", "tsx", path.join(dir, "..", "index.ts")] };
 }
 
-/** Everything in the file that would be read as spend: the lifetime total the child's own ledger keeps. */
+/**
+ * What the child has spent, from its own usage ledger. The ledger keeps its totals in a SQLite file beside the path it was given
+ * (usage.json -> usage.json.sqlite); a plain JSON ledger is read too. Read-only, so the child is never blocked. Anything unreadable is 0.
+ */
 export function spentIn(usageFile: string): number {
+  const db = usageFile.endsWith(".db") || usageFile.endsWith(".sqlite") ? usageFile : `${usageFile}.sqlite`;
+  if (fs.existsSync(db)) {
+    let handle: DatabaseSync | undefined;
+    try {
+      handle = new DatabaseSync(db, { readOnly: true });
+      const row = handle.prepare("SELECT totals_json FROM usage_meta WHERE id = 1").get() as { totals_json?: string } | undefined;
+      const cost = row?.totals_json ? JSON.parse(row.totals_json)?.cost : undefined;
+      if (typeof cost === "number" && Number.isFinite(cost)) return cost;
+    } catch {
+      // fall through to the JSON file
+    } finally {
+      try {
+        handle?.close();
+      } catch {
+        // already closed
+      }
+    }
+  }
   try {
     const cost = JSON.parse(fs.readFileSync(usageFile, "utf8"))?.totals?.cost;
     return typeof cost === "number" && Number.isFinite(cost) ? cost : 0;

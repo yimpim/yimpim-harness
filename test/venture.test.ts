@@ -1215,3 +1215,28 @@ test("an idea with direct evidence is not sent to look at like tools, and a like
   assert.match(idea.businessCase.risks, /the case rests on like tools/);
   assert.equal(r.rounds[0]!.ranked[0]!.average.willingnessToPay, 6, "no verified money quote: still held at 6");
 });
+
+test("spend is read from the ledger the harness really writes, not only from a JSON file", async () => {
+  const { UsageLedger } = await import("../src/usageLedger.js");
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, ".venture"), { recursive: true });
+  const file = path.join(dir, ".venture", "usage.json");
+  const ledger = new UsageLedger(file);
+  ledger.recordCall({ role: "EDITOR", model: "m/x", prompt: 100, completion: 50, total: 150, cost: 0.4 });
+  ledger.recordCall({ role: "QA", model: "m/x", prompt: 100, completion: 50, total: 150, cost: 0.35 });
+  ledger.flush();
+  assert.ok(fs.existsSync(`${file}.sqlite`), "the ledger keeps its totals in a SQLite file beside the given path");
+  assert.ok(!fs.existsSync(file), "and no JSON file, which is why reading only JSON saw $0");
+  assert.ok(Math.abs(spentIn(file) - 0.75) < 1e-9, `got ${spentIn(file)}`);
+  assert.equal(spentIn(path.join(dir, "missing.json")), 0);
+});
+
+test("the Planner prices running costs from what it knows when search finds none, cheapest plan first, ignoring the AI that builds it", async () => {
+  const { RUNNING_COSTS, CASE_SYSTEM, GENERATE_SYSTEM, JUDGE_SYSTEM } = await import("../src/venture/prompts.js");
+  for (const p of [CASE_SYSTEM, GENERATE_SYSTEM]) assert.ok(p.includes(RUNNING_COSTS), "the Planner is given the running-cost rules where it writes economics");
+  assert.match(RUNNING_COSTS, /from memory, not checked/);
+  assert.match(RUNNING_COSTS, /free tier first, then pay-as-you-go/);
+  assert.match(RUNNING_COSTS, /Ignore the cost of the AI that writes the code/);
+  assert.match(RUNNING_COSTS, /payment fees/);
+  assert.match(JUDGE_SYSTEM, /from memory, not checked' are fine and need no post/);
+});
