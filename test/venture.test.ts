@@ -1272,3 +1272,32 @@ test("with a build allowance, the build stage gets all of it and the ideas stage
   assert.equal(r.built.length, 1);
   assert.deepEqual(limits, [5]);
 });
+
+test("the launch-kit writer may not invent anecdotes and must frame unverified rules as a draft to be corrected", async () => {
+  const { LAUNCH_SYSTEM } = await import("../src/venture/prompts.js");
+  assert.match(LAUNCH_SYSTEM, /Never invent a personal story, a customer story, or something the author saw or did first-hand/);
+  assert.match(LAUNCH_SYSTEM, /watching a two-person yard/);
+  assert.match(LAUNCH_SYSTEM, /the author's only claim is that they built the tool/);
+  assert.match(LAUNCH_SYSTEM, /unverified draft approximation/);
+  assert.match(LAUNCH_SYSTEM, /ask people who file to correct it/);
+  assert.match(LAUNCH_SYSTEM, /Never state it as settled law/);
+});
+
+test("the build task starts with the domain, because the design step reads only its first 1,500 characters", async () => {
+  const { buildTask } = await import("../src/venture/prompts.js");
+  const i = { ...idea("ScrapFiler Daily"), oneLiner: "Validates scale tickets for state scrap-metal theft registries.", audience: "Independent scrap yards and catalytic converter recyclers", painPoint: "Yards retype every ticket into a police portal each night." };
+  const t = buildTask(i);
+  const head = t.slice(0, 1500);
+  assert.ok(head.includes(i.oneLiner) && head.includes(i.audience) && head.includes(i.painPoint), "the domain is inside what the design step sees");
+  assert.ok(t.indexOf(i.audience) < t.indexOf("Plain HTML"), "and it comes before the build rules");
+  assert.match(t, /not to a generic notes, to-do or productivity app/);
+  const long = buildTask({ ...i, oneLiner: "x".repeat(900), audience: "y".repeat(900), painPoint: "z".repeat(900) });
+  assert.ok(long.slice(0, 1500).includes("The look and the wording must belong"), "a very long brief still leaves the domain rule inside the window");
+});
+
+test("the builder must check that a fixed list in index.html matches the one app.js validates against", async () => {
+  const { buildTask } = await import("../src/venture/prompts.js");
+  const t = buildTask(idea("X"));
+  assert.match(t, /every fixed list or lookup table that appears both in index\.html[^]*and in app\.js[^]*entry for entry/);
+  assert.match(t, /fill the page's list from the app\.js table when it loads/);
+});
