@@ -15,10 +15,12 @@ import { buildPrototype, prepareWorkspace, sweepWorkspace } from "./sandbox.js";
 import { findAlternatives, gatherEvidence } from "./evidence.js";
 import { DEFAULT_DOMAINS, extractResults, loadLocalEvidence } from "./scout.js";
 import { braveSearcher, type BraveMode } from "./brave.js";
+import { DEFAULT_BUILD_BUDGET, DEFAULT_RUN_BUDGET, MIN_OUTSIDE_BUILD } from "./funnel.js";
 import { runVenture, type Deps, type ResearchPlan } from "./runner.js";
 
 export interface VentureArgs {
   budget: number;
+  buildBudget?: number;
   ideas: number;
   survivors: number;
   topic?: string;
@@ -57,8 +59,9 @@ export function researchPlan(a: Pick<VentureArgs, "budget" | "webScout" | "evide
   return { publicSources: true, webScout: web, scoutTurns: a.scoutTurns, domains: a.domains, ...brave, ...(a.webScout === undefined && !web ? { note: braveKey && !a.noBrave ? "The OpenRouter web scout is off because Brave Search is on. Add --web-scout to use both." : `The web scout is off: a budget under $${WEB_SCOUT_MIN_BUDGET} is too small for paid searches. Add --web-scout to force it.` } : {}) };
 }
 
-const HELP = `Usage: npm run venture -- --budget <dollars> [--ideas 6] [--survivors 2] [--topic "seed"] [--rounds 3] [--bar 6] [--on-fail cancel|dossier] [--evidence folder] [--web-scout|--no-web-scout] [--no-brave] [--out .ventures]
-  --budget     Hard dollar cap for the whole run (required). No model call is made that could pass it.
+const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas 6] [--survivors 2] [--topic "seed"] [--rounds 3] [--bar 6] [--on-fail cancel|dossier] [--evidence folder] [--web-scout|--no-web-scout] [--no-brave] [--out .ventures]
+  --budget     Hard dollar cap for the whole run (default 6). No model call is made that could pass it.
+  --build-budget  Dollars kept for building, apart from research and judging (default 5 when the budget is 6 or more; a smaller budget splits 40/40/20). The budget must exceed it by at least 1.
   --ideas      Most ideas to look for in a round (default 6, at most 20).
   --survivors  How many get built (default 2, at most 4).
   --topic      An optional seed to follow loosely.
@@ -84,8 +87,14 @@ export function parseVentureArgs(argv: string[]): VentureArgs | string {
     return i >= 0 ? argv[i + 1] : undefined;
   };
   if (argv.includes("--help") || argv.includes("-h")) return HELP;
-  const budget = Number(get("budget"));
-  if (!Number.isFinite(budget) || budget <= 0) return `A budget is required, in dollars (for example --budget 20).\n\n${HELP}`;
+  const budget = get("budget") === undefined ? DEFAULT_RUN_BUDGET : Number(get("budget"));
+  if (!Number.isFinite(budget) || budget <= 0) return `--budget must be a number of dollars (for example --budget 20).
+
+${HELP}`;
+  const buildGiven = get("build-budget") !== undefined;
+  const buildBudget = buildGiven ? Number(get("build-budget")) : budget >= DEFAULT_RUN_BUDGET ? DEFAULT_BUILD_BUDGET : undefined;
+  if (buildGiven && !(buildBudget! > 0)) return "--build-budget must be a number of dollars above 0.";
+  if (buildGiven && budget - buildBudget! < MIN_OUTSIDE_BUILD) return `--budget must be at least ${MIN_OUTSIDE_BUILD} dollar more than --build-budget, so research and judging do not use the build allowance.`;
   const ideas = get("ideas") === undefined ? 6 : Math.floor(Number(get("ideas")));
   const survivors = get("survivors") === undefined ? 2 : Math.floor(Number(get("survivors")));
   if (!(ideas >= 2 && ideas <= 20)) return "--ideas must be from 2 to 20.";
@@ -112,7 +121,7 @@ export function parseVentureArgs(argv: string[]): VentureArgs | string {
   if (!(braveMax >= 0 && braveMax <= 500)) return "--brave-max must be from 0 to 500.";
   if (!(bravePerIdea >= 1 && bravePerIdea <= 6)) return "--brave-per-idea must be from 1 to 6.";
   if (!(braveCost >= 0 && braveCost <= 0.05)) return "--brave-cost must be from 0 to 0.05 dollars.";
-  return { noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, bravePool, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic"), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
+  return { ...(buildBudget !== undefined ? { buildBudget } : {}), noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, bravePool, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic"), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
 }
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
@@ -175,7 +184,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     log: (line) => console.log(line),
   };
   const runId = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  console.log(`[VENTURE] Run ${runId}. Budget ${args.budget.toFixed(2)} dollars, up to ${args.ideas} ideas a round, ${args.rounds} rounds, ${args.survivors} to build. Nothing will be posted or sent.`);
+  console.log(`[VENTURE] Run ${runId}. Budget ${args.budget.toFixed(2)} dollars${args.buildBudget ? ` (${args.buildBudget.toFixed(2)} of it for building)` : ""}, up to ${args.ideas} ideas a round, ${args.rounds} rounds, ${args.survivors} to build. Nothing will be posted or sent.`);
   const plan = researchPlan(args, !!process.env.BRAVE_API_KEY);
   if (plan.brave) console.log(`[VENTURE] Brave Search is on: up to ${plan.brave.maxSearches} searches, ${plan.brave.perIdea} per idea.`);
   else if (!args.noBrave && !process.env.BRAVE_API_KEY) console.log("[VENTURE] Brave Search is off: set BRAVE_API_KEY to let the Planner send the Scout to check each idea's business case.");

@@ -319,9 +319,8 @@ test("ideas-only uses the whole budget for the search and judging, and builds no
 
 // ------------------------------------------------------------------------------------------------ the command line and isolation
 
-test("the command line needs a budget and keeps its numbers in range", () => {
-  assert.match(parseVentureArgs([]) as string, /budget is required/);
-  assert.match(parseVentureArgs(["--budget", "0"]) as string, /budget is required/);
+test("the command line keeps its numbers in range", () => {
+  assert.match(parseVentureArgs(["--budget", "0"]) as string, /--budget must be a number/);
   assert.match(parseVentureArgs(["--budget", "20", "--ideas", "1"]) as string, /--ideas/);
   assert.match(parseVentureArgs(["--budget", "20", "--ideas", "3", "--survivors", "4"]) as string, /--survivors/);
   assert.match(parseVentureArgs(["--budget", "20", "--rounds", "9"]) as string, /--rounds/);
@@ -1239,4 +1238,37 @@ test("the Planner prices running costs from what it knows when search finds none
   assert.match(RUNNING_COSTS, /Ignore the cost of the AI that writes the code/);
   assert.match(RUNNING_COSTS, /payment fees/);
   assert.match(JUDGE_SYSTEM, /from memory, not checked' are fine and need no post/);
+});
+
+test("by default the run may spend 6 dollars and 5 of them are kept for building; a smaller budget splits by proportion", async () => {
+  const { DEFAULT_RUN_BUDGET, DEFAULT_BUILD_BUDGET } = await import("../src/venture/funnel.js");
+  assert.ok(DEFAULT_RUN_BUDGET >= 6 && DEFAULT_BUILD_BUDGET === 5);
+  const d = parseVentureArgs([]);
+  assert.ok(typeof d === "object" && d.budget === 6 && d.buildBudget === 5);
+  const small = parseVentureArgs(["--budget", "3"]);
+  assert.ok(typeof small === "object" && small.budget === 3 && small.buildBudget === undefined, "a 3 dollar budget cannot hold a 5 dollar build");
+  const big = parseVentureArgs(["--budget", "20"]);
+  assert.ok(typeof big === "object" && big.buildBudget === 5);
+  assert.match(parseVentureArgs(["--budget", "5.5", "--build-budget", "5"]) as string, /at least 1 dollar more than --build-budget/);
+  const own = parseVentureArgs(["--budget", "8", "--build-budget", "6.5"]);
+  assert.ok(typeof own === "object" && own.buildBudget === 6.5);
+});
+
+test("a fixed build allowance is never touched by research and judging", () => {
+  const l = stageLimits(6, 5);
+  assert.equal(l.build, 5);
+  assert.ok(Math.abs(l.diverge + l.launch - 1) < 1e-9 && l.diverge > l.launch, "the dollar left over goes to ideas first, then the launch kit");
+  assert.ok(stageLimits(30, 5).launch <= 0.6);
+  assert.deepEqual(stageLimits(3, 5), stageLimits(3), "too small for the allowance: the proportional split");
+});
+
+test("with a build allowance, the build stage gets all of it and the ideas stage gets only what is left", async () => {
+  const out = tmp();
+  const limits: number[] = [];
+  const h = harness({ rounds: [{ names: ["Fee Eater"], scores: [8, 8, 8] }] });
+  const real = h.deps.build;
+  h.deps.build = async (o) => (limits.push(o.limitUsd), real(o));
+  const r = await runVenture(options(out, { budget: 6, buildBudget: 5, rounds: 1, survivors: 1 }), h.deps);
+  assert.equal(r.built.length, 1);
+  assert.deepEqual(limits, [5]);
 });

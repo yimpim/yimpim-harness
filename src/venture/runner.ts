@@ -19,6 +19,8 @@ type Role = "PLANNER" | "ADVISOR" | "JUDGE";
 
 export interface RunOptions {
   budget: number;
+  /** A fixed dollar allowance for building, kept apart from research and judging. Without it the budget is split by proportion. */
+  buildBudget?: number;
   /** Most ideas asked for in a round. */
   ideas: number;
   survivors: number;
@@ -118,7 +120,7 @@ export function writeSafe(file: string, content: string | unknown): void {
 
 export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResult> {
   const budget = new Budget(opts.budget);
-  const limits = opts.ideasOnly ? { diverge: opts.budget, build: 0, launch: 0 } : stageLimits(opts.budget);
+  const limits = opts.ideasOnly ? { diverge: opts.budget, build: 0, launch: 0 } : stageLimits(opts.budget, opts.buildBudget);
   const runDir = path.join(opts.outDir, opts.runId);
   fs.mkdirSync(runDir, { recursive: true });
   const result: RunResult = { runDir, ranked: [], rounds: [], built: [], spent: 0 };

@@ -321,6 +321,21 @@ export function rankIdeas(ideas: readonly Idea[], byJudge: readonly Map<string, 
 }
 
 /** What a stage may spend. The ideas come first because a bad idea makes the rest a waste; building is secondary. */
-export function stageLimits(cap: number): { diverge: number; build: number; launch: number } {
+export const DEFAULT_BUILD_BUDGET = 5;
+/** The default whole-run cap: the build allowance plus a dollar for research, judging and the launch kit. */
+export const DEFAULT_RUN_BUDGET = DEFAULT_BUILD_BUDGET + 1;
+/** Research, judging and the launch kit always keep at least this much beside a fixed build allowance. */
+export const MIN_OUTSIDE_BUILD = 1;
+
+/**
+ * With a fixed build allowance, building gets exactly that and research and judging never eat into it: what is left over is split
+ * between the ideas (three quarters) and the launch kit (a quarter, at most 60 cents). Without one, the split is proportional.
+ */
+export function stageLimits(cap: number, buildBudget?: number): { diverge: number; build: number; launch: number } {
+  if (buildBudget !== undefined && buildBudget > 0 && cap - buildBudget >= MIN_OUTSIDE_BUILD) {
+    const rest = cap - buildBudget;
+    const launch = Math.min(0.6, rest * 0.25);
+    return { diverge: rest - launch, build: buildBudget, launch };
+  }
   return { diverge: cap * 0.4, build: cap * 0.4, launch: cap * 0.2 };
 }
