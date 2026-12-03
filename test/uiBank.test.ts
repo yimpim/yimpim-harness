@@ -449,3 +449,11 @@ describe("the general code review notices a pinned look that was not followed", 
     assert.equal(deterministicSignals(change(project().dir, ["styles.css", "index.html"])).filter((x) => /pinned look/i.test(x.message)).length, 0);
   });
 });
+
+describe("overlays start closed", () => {
+  test("the reference notes and the binding section both say a drawer, sheet or dialog is not left open on the page", () => {
+    const pin = pinOf(bank, selectLook(bank, { seed: "overlay", productId: "saas-general", model: "saas" })!)!;
+    assert.match(pinFiles(bank, pin)["reference/PATTERNS.md"]!, /start closed and open from a control/);
+    assert.match(masterSection(bank, pin), /start closed and open from a control/);
+  });
+});

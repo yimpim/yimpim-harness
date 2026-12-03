@@ -223,7 +223,7 @@ export function slotsFor(surface: Surface, model: BankModel, groups: ReadonlySet
   const out: SlotSpec[] = [];
   if (surface === "mobile") {
     out.push(s("shell"), s("nav"), s("drawer"));
-    if (model !== "general") out.push(s("pricing"));
+    if (model === "saas") out.push(s("pricing"));
     if (model === "licensed_tool") out.push(s("license", ["form", "pricing"], (c) => c.tags.includes("licence")));
     return out.slice(0, 7);
   }
@@ -235,7 +235,7 @@ export function slotsFor(surface: Surface, model: BankModel, groups: ReadonlySet
   out.push(s("nav"), s("hero"));
   if (["saas", "fin", "dev", "creative", "commerce", "media"].some((g) => groups.has(g))) out.push(s("proof"));
   out.push(s("features"));
-  if (model !== "general") out.push(s("pricing"));
+  if (model === "saas") out.push(s("pricing"));
   if (model === "licensed_tool") out.push(s("license", ["form", "pricing"], (c) => c.tags.includes("licence")));
   if (groups.has("data") || (groups.has("dev") && model === "saas")) out.push(s("tool", ["table", "dashboard"]));
   if (surface === "responsive") out.push(s("drawer"));
@@ -418,7 +418,9 @@ export function pinFiles(bank: Bank, pin: Pin): Record<string, string> {
   out["reference/PATTERNS.md"] =
     `# Section patterns for this look\n\nThese are structural starting points, not templates. Read the HTML and CSS for the ones you use, then **adapt** them: change proportions, ` +
     `rewrite every word, and use this project's own tokens. Put \`data-pattern="<id>"\` on each section you build from one. \`_kit.css\` holds the small shared helpers they use ` +
-    `(copy what you need into your own CSS; do not link to this folder from the site).\n\n${index.join("\n")}\n`;
+    `(copy what you need into your own CSS; do not link to this folder from the site).\n\n` +
+    `Drawers, sheets, dialogs, menus and toasts are overlays: they start closed and open from a control (a button, a link to a :target, or a checkbox). ` +
+    `Never leave one visible on the page, and keep it reachable by keyboard and closable with Escape.\n\n${index.join("\n")}\n`;
   return out;
 }
 
@@ -451,7 +453,7 @@ export function masterSection(bank: Bank, pin: Pin): string {
     `| role | value |\n|---|---|\n${rows}\n\n` +
     `Type: **${pin.pairing.heading}** for headings, **${pin.pairing.body}** for text${pal ? `; display weight ${pal.type.displayWeight}, tracking ${pal.type.displayTracking}, line height ${pal.type.displayLineHeight}` : ""}.\n\n` +
     `Sections: adapt these structures (files in \`design-system/reference/\`, index in \`reference/PATTERNS.md\`); do not copy them, change the proportions and rewrite every word. ` +
-    `Mark each section built from one with \`data-pattern="<id>"\`.\n${patterns}\n\n`
+    `Mark each section built from one with \`data-pattern="<id>"\`. Drawers, sheets, dialogs and menus start closed and open from a control; never leave one open on the page.\n${patterns}\n\n`
   );
 }
 
