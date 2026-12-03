@@ -249,6 +249,21 @@ export interface LookInput {
   domain?: string;
   /** Looks chosen lately, newest first. */
   recent?: readonly Look[];
+  /** Hard limits for choosing a look that must differ from others (used for the three directions). */
+  avoid?: {
+    /** Palettes that may not be used. */
+    palettes?: readonly string[];
+    /** Pattern ids that may not fill a nav, hero or shell slot. */
+    structure?: readonly string[];
+    /** Heading typefaces that may not be used. */
+    headings?: readonly string[];
+    /** Accent hues (degrees) the palette should keep well away from. */
+    hues?: readonly number[];
+    /** Only palettes of this mode. */
+    mode?: "dark" | "light";
+    /** Patterns used elsewhere: scored down in every slot so the structure differs, not only the hero. */
+    patterns?: readonly string[];
+  };
 }
 
 function hash(s: string): number {
@@ -389,7 +404,9 @@ export function selectLook(bank: Bank, input: LookInput): Look | null {
 
   // palette
   const lastAccents = recent.slice(0, 3).map((l) => bank.palettes.find((p) => p.id === l.palette)?.roles.accent).filter((x): x is string => !!x).map((h) => hexToOklch(h).h);
+  const av = input.avoid ?? {};
   const palette = best(bank.palettes, (p) => {
+    if (av.palettes?.includes(p.id) || (av.mode && p.mode !== av.mode)) return -Infinity;
     const fit = p.fit.reduce((n, k) => n + (W.get(k) ?? 0), 0);
     const hue = hexToOklch(p.roles.accent).h;
     const near = lastAccents.some((h) => Math.min(Math.abs(h - hue), 360 - Math.abs(h - hue)) < 30);
@@ -397,14 +414,17 @@ export function selectLook(bank: Bank, input: LookInput): Look | null {
     const mood = Math.min(2.5, traitDefs.reduce((n, { t, weight }) => n + 0.4 * weight * t.moods.flatMap(tokens).filter((m) => pm.has(m)).length, 0));
     const mode = (stated ? (p.mode === stated ? 2.2 : -2.5) : 0) + lean(p.mode);
     const affinity = Math.min(2.0, (fit > 0 ? 0.6 + 0.4 * fit : 0) + mood);
-    return affinity + mode - 2.2 * age((l) => l.palette === p.id) - (near ? 1.2 : 0) + rng() * 2.2;
-  })!;
+    const apart = (av.hues ?? []).reduce((n, h) => n + (Math.min(Math.abs(h - hue), 360 - Math.abs(h - hue)) < 45 ? 3 : 0), 0);
+    return affinity + mode - 2.2 * age((l) => l.palette === p.id) - (near ? 1.2 : 0) - apart + rng() * 2.2;
+  });
+  if (!palette) return null;
 
   // type pairing
   const pairings = allPairings();
   const recentHeads = recent.slice(0, 4).map((l) => pairings.find((p) => p.id === l.pairing)?.heading);
   const moodWords = new Set(palette.mood.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3));
   const pairing = best(pairings, (p) => {
+    if (av.headings?.includes(p.heading)) return -Infinity;
     const kind = fontKind(p.heading);
     let sc = serifOk ? (kind === "serif" ? 0.35 : kind === "sans" ? 0.2 : -2) : kind === "sans" ? 1 : kind === "serif" ? -3 : (W.get("software") ?? 0) >= 1 || W.has("data") ? 0.5 : -2;
     if (palette.typeKinds.includes(kind) && !(serifOk && kind === "sans")) sc += 1;
@@ -419,12 +439,13 @@ export function selectLook(bank: Bank, input: LookInput): Look | null {
   const chosen: PatternCard[] = [];
   for (const slot of slotsFor(surface, model, kinds)) {
     const pick = best(
-      bank.patterns.filter((c) => slot.from.includes(c.slot) && (SURFACE_OK[surface].includes(c.surface) || (slot.name === "drawer" && c.surface === "mobile" && surface !== "web")) && (c.models.includes(model) || c.models.includes("general")) && (!slot.need || slot.need(c)) && !chosen.some((x) => x.id === c.id)),
+      bank.patterns.filter((c) => slot.from.includes(c.slot) && (SURFACE_OK[surface].includes(c.surface) || (slot.name === "drawer" && c.surface === "mobile" && surface !== "web")) && (c.models.includes(model) || c.models.includes("general")) && (!slot.need || slot.need(c)) && !chosen.some((x) => x.id === c.id) && !(av.structure?.includes(c.id) && STRUCTURE_SLOTS.includes(c.slot))),
       (c) => {
         let sc = Math.min(3, 1.5 * c.kinds.reduce((n, k) => n + (W.get(k) ?? 0), 0));
         sc += Math.min(1.8, traitDefs.reduce((n, { t, weight }) => n + 0.45 * weight * t.tags.filter((g) => c.tags.includes(g)).length, 0));
         sc = Math.min(2.4, sc);
         sc -= 3 * age((l) => l.patterns.includes(c.id));
+        if (av.patterns?.includes(c.id)) sc -= 2.5;
         if (c.serif && !serifOk) sc -= 3;
         const overlap = Math.max(0, ...chosen.map((x) => x.tags.filter((t) => c.tags.includes(t)).length));
         sc -= overlap > 1 ? overlap - 1 : 0;
@@ -435,6 +456,8 @@ export function selectLook(bank: Bank, input: LookInput): Look | null {
   }
   return { version: 1, traits: [...TW.keys()].slice(0, 6), kinds: [...W.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k).slice(0, 3), seed: input.seed, at: new Date().toISOString(), palette: palette.id, pairing: pairing.id, patterns: chosen.map((c) => c.id), surface, model, productId: input.productId ?? null, allowSerif: serifOk };
 }
+
+const STRUCTURE_SLOTS = ["nav", "hero", "shell"];
 
 function best<T>(items: readonly T[], score: (t: T) => number): T | undefined {
   let top: T | undefined;
@@ -447,6 +470,110 @@ function best<T>(items: readonly T[], score: (t: T) => number): T | undefined {
     }
   }
   return top;
+}
+
+// ---------------------------------------------------------------------------------------------------------------- three directions
+
+export type DirectionRole = "primary" | "contrast" | "wildcard";
+
+export interface BankDirection {
+  n: number;
+  role: DirectionRole;
+  look: Look;
+  card: DirectionCard;
+}
+
+/** What the person (or an automated judge) sees for one direction: concise, and says why it fits. */
+export interface DirectionCard {
+  n: number;
+  role: DirectionRole;
+  title: string;
+  mode: "dark" | "light";
+  swatches: { bg: string; surface: string; text: string; accent: string };
+  fonts: { heading: string; body: string };
+  /** One line per nav, hero and shell section chosen: the geometry of the page. */
+  recipe: string[];
+  why: string;
+}
+
+const ROLE_TITLE: Record<DirectionRole, string> = { primary: "Best fit", contrast: "Different structure and mood", wildcard: "Bold alternative" };
+
+const structureOf = (bank: Bank, l: Look): PatternCard[] => l.patterns.flatMap((id) => bank.patterns.filter((c) => c.id === id && STRUCTURE_SLOTS.includes(c.slot)));
+const accentHue = (bank: Bank, l: Look): number => hexToOklch(bank.palettes.find((p) => p.id === l.palette)!.roles.accent).h;
+const modeOfLook = (bank: Bank, l: Look): "dark" | "light" => bank.palettes.find((p) => p.id === l.palette)!.mode;
+
+/**
+ * Three looks for one request that differ in substance. The first is the best fit. The second takes a different palette family (accent hue well
+ * apart, another heading face) and different nav, hero and shell sections, so the page is built differently. The third is the bold one: the opposite
+ * mode when the person has not fixed one, otherwise the next kind the request matches, with yet another structure and typeface. No two share a
+ * palette, a heading face or a nav, hero or shell section. Deterministic for a seed; null if the bank is too small to offer three.
+ */
+export function selectDirections(bank: Bank, input: LookInput): BankDirection[] | null {
+  const first = selectLook(bank, input);
+  if (!first) return null;
+  const TW = traitWeights(bank, input);
+  const stated = TW.has("dark") && !TW.has("light") ? "dark" : TW.has("light") && !TW.has("dark") ? "light" : null;
+  const headingOf = (l: Look): string => allPairings().find((p) => p.id === l.pairing)?.heading ?? "";
+  const picked: Look[] = [first];
+  const against = (): NonNullable<LookInput["avoid"]> => ({
+    palettes: picked.map((l) => l.palette),
+    structure: picked.flatMap((l) => structureOf(bank, l).map((c) => c.id)),
+    headings: picked.map(headingOf).filter(Boolean),
+    hues: picked.map((l) => accentHue(bank, l)),
+    patterns: picked.flatMap((l) => l.patterns),
+  });
+  const recentWith = (): Look[] => [...picked, ...(input.recent ?? [])];
+
+  // 2: a different family and structure, in the mode the request allows
+  const second = selectLook(bank, { ...input, seed: input.seed + "|contrast", recent: recentWith(), avoid: { ...against(), ...(stated ? { mode: stated } : {}) } });
+  if (!second) return null;
+  picked.push(second);
+
+  // 3: the wildcard. Opposite mode when it is free; otherwise the next kind the request matches
+  const W = kindWeights(bank, { ...input, model: input.model ?? "general" });
+  const ranked = [...W.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  const nextKind = ranked[1] ?? bank.kinds.map((k) => k.id).find((k) => k !== ranked[0]);
+  const flip = stated ? undefined : modeOfLook(bank, first) === "dark" ? "light" : "dark";
+  const base: LookInput = { ...input, seed: input.seed + "|wildcard", recent: recentWith() };
+  const freeOpposite = !!flip && bank.palettes.some((p) => p.mode === flip && !picked.some((l) => l.palette === p.id));
+  const mode = freeOpposite ? flip : stated ?? undefined;
+  const kinds = stated && nextKind ? [nextKind, ...(ranked[0] ? [ranked[0]] : [])] : undefined;
+  const third =
+    selectLook(bank, { ...base, ...(kinds ? { kinds } : {}), avoid: { ...against(), ...(mode ? { mode } : {}) } }) ?? selectLook(bank, { ...base, avoid: against() });
+  if (!third) return null;
+  picked.push(third);
+
+  // The diversity check: nothing shared, or no directions
+  const structures = picked.map((l) => structureOf(bank, l).map((c) => c.id));
+  const distinct = (xs: string[]): boolean => new Set(xs).size === xs.length;
+  if (!distinct(picked.map((l) => l.palette)) || !distinct(picked.map(headingOf)) || !distinct(structures.flat())) return null;
+
+  const roles: DirectionRole[] = ["primary", "contrast", "wildcard"];
+  return picked.map((look, i) => ({ n: i + 1, role: roles[i]!, look, card: directionCard(bank, look, roles[i]!, i + 1, input, i === 2 && freeOpposite ? "the opposite mode" : i === 2 ? `the ${nextKind ?? "next"} reading of the request` : "") }));
+}
+
+/** The card for one look: swatches, fonts, the page's geometry and the reason, from the traits that were found. */
+export function directionCard(bank: Bank, look: Look, role: DirectionRole, n: number, input: { traits?: readonly string[]; domain?: string }, twist = ""): DirectionCard {
+  const p = bank.palettes.find((x) => x.id === look.palette)!;
+  const pair = allPairings().find((x) => x.id === look.pairing);
+  const tw = [...traitWeights(bank, input).keys()].map((id) => bank.traits.find((t) => t.id === id)).filter((t): t is TraitDef => !!t);
+  const pm = new Set(p.mood.toLowerCase().split(/[^a-z]+/).filter(Boolean));
+  const moods = [...new Set(tw.flatMap((t) => t.moods).filter((m) => m.split(/[^a-z]+/).every((w) => pm.has(w))))].slice(0, 3);
+  const about = tw.filter((t) => t.id !== "dark" && t.id !== "light").slice(0, 3).map((t) => t.label.toLowerCase());
+  const why =
+    ROLE_TITLE[role] + ": " + p.name + " (" + p.mode + "), " + p.mood.split(",").slice(0, 3).join(",").trim() + "." +
+    (about.length ? ` Fits a request about ${about.join(", ")}` + (moods.length ? `, and reads ${moods.join(", ")}.` : ".") : "") +
+    (twist ? ` Chosen for ${twist}.` : "");
+  return {
+    n,
+    role,
+    title: ROLE_TITLE[role],
+    mode: p.mode,
+    swatches: { bg: p.roles.bg, surface: p.roles.surface, text: p.roles.text, accent: p.roles.accent },
+    fonts: { heading: pair?.heading ?? "", body: pair?.body ?? "" },
+    recipe: structureOf(bank, look).map((c) => `${c.slot}: ${c.name}`.slice(0, 120)),
+    why,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------- history

@@ -17,6 +17,7 @@ import { directionSystem, parseDirection, buildDesignSystem, type Direction, typ
 import type { Playbook } from "./uiKnowledge.js";
 import type { ProductRow } from "./uiData.js";
 import type { BrandFacts } from "./identity.js";
+import { selectDirections, type Bank, type BankDirection, type Look, type LookInput } from "./uiBank.js";
 
 export interface VisualIntake {
   /** Asks the person (free text allowed). Absent when nobody can answer. */
@@ -464,4 +465,75 @@ export function referencesSection(reads: ReferenceRead[]): string {
       )
       .join("\n")
   );
+}
+
+// ----------------------------------------------------------------------------------------------- three directions from the bank
+
+const escHtml = (t: string): string => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** The direction cards drawn side by side: swatches, the two typefaces set in their own faces, the page's geometry and why it fits. */
+export function bankDirectionsSheetHtml(dirs: BankDirection[]): string {
+  const families = [...new Set(dirs.flatMap((d) => [d.card.fonts.heading, d.card.fonts.body]).filter(Boolean))];
+  const gf = families.map((f) => `family=${encodeURIComponent(f).replace(/%20/g, "+")}:wght@400;700`).join("&");
+  const cols = dirs
+    .map((d) => {
+      const c = d.card;
+      const w = c.swatches;
+      return (
+        `<div class="col"><div class="label"><b>${c.n}. ${escHtml(c.title)}</b></div>` +
+        `<div class="screen" style="background:${w.bg};color:${w.text};font-family:'${escHtml(c.fonts.body)}',system-ui,sans-serif">` +
+        `<div style="font-family:'${escHtml(c.fonts.heading)}',system-ui,sans-serif;font-weight:700;font-size:26px;line-height:1.15">Your headline, set in ${escHtml(c.fonts.heading)}</div>` +
+        `<p style="opacity:.75;margin:10px 0 14px">Body copy in ${escHtml(c.fonts.body)}, readable at a glance.</p>` +
+        `<span style="background:${w.accent};color:${w.bg};padding:9px 16px;border-radius:8px;font-weight:700">Get started</span>` +
+        `<div style="background:${w.surface};border-radius:10px;padding:12px;margin-top:16px;font-size:13px">A card on the surface colour</div></div>` +
+        `<div class="sw">${[w.bg, w.surface, w.text, w.accent].map((x) => `<i style="background:${x}"></i>`).join("")}</div>` +
+        `<ul>${c.recipe.map((r) => `<li>${escHtml(r)}</li>`).join("")}</ul><p class="why">${escHtml(c.why)}</p></div>`
+      );
+    })
+    .join("");
+  return (
+    `<!doctype html><html><head><meta charset="utf-8">` +
+    (gf ? `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?${gf}&display=swap">` : "") +
+    `<style>body{margin:0;padding:24px;background:#eceef2;font:14px system-ui,sans-serif;color:#16181d}.row{display:flex;gap:20px;align-items:flex-start}.col{width:360px}` +
+    `.label{margin-bottom:10px}.screen{padding:20px;border-radius:12px;box-shadow:0 1px 3px rgb(0 0 0/.12)}.sw{display:flex;gap:6px;margin:10px 0}.sw i{width:28px;height:28px;border-radius:6px;border:1px solid rgb(0 0 0/.15)}` +
+    `ul{margin:8px 0;padding-left:18px;font-size:13px}.why{color:#5d6370;font-size:13px;line-height:1.4}</style></head><body><div class="row">${cols}</div></body></html>`
+  );
+}
+
+export interface BankDirectionContext {
+  bank: Bank;
+  input: LookInput;
+  repoRoot: string;
+  log: (line: string) => void;
+}
+
+/**
+ * Three looks from the bank for this request (see selectDirections), drawn on one sheet and offered by number. Nobody to ask, or the answer is "decide for me":
+ * the first (best fit) is used. Null when the bank cannot offer three distinct looks, and the caller falls back to the model's own directions.
+ */
+export async function chooseFromBank(intake: VisualIntake, c: BankDirectionContext): Promise<{ look: Look; note: string; directions: BankDirection[] } | null> {
+  const dirs = selectDirections(c.bank, c.input);
+  if (!dirs) return null;
+  fs.mkdirSync(path.join(c.repoRoot, "design-system"), { recursive: true });
+  fs.writeFileSync(path.join(c.repoRoot, "design-system", "directions.json"), JSON.stringify({ source: "bank", directions: dirs.map((d) => ({ n: d.n, role: d.role, look: d.look, card: d.card })), recommended: 1 }, null, 2));
+  const renderer = intake.openRenderer ? await intake.openRenderer().catch(() => null) : null;
+  try {
+    if (renderer) {
+      const file = path.join(c.repoRoot, "design-system", "directions.png");
+      fs.writeFileSync(file, await renderer.page(bankDirectionsSheetHtml(dirs), 48 + dirs.length * 360 + (dirs.length - 1) * 20, 700));
+      intake.show?.("Three directions for the look", file);
+    }
+  } catch {
+    // the choice can still be made from the descriptions
+  } finally {
+    await renderer?.close();
+  }
+  for (const d of dirs) c.log(`   ${d.n}. ${d.card.why} (${d.card.fonts.heading} / ${d.card.fonts.body})`);
+  const labels = dirs.map((d) => `${d.n} — ${d.card.why}`.slice(0, 110));
+  let pick = 0;
+  if (intake.ask && !intake.autonomous) pick = parseDirectionChoice(await intake.ask("Which look should the app have? (recommended: 1)", [...labels, DECIDE_LOOK], labels[0]), labels, 0);
+  const chosen = dirs[pick]!;
+  c.log(`[DESIGN] Using direction ${chosen.n}: ${chosen.card.title}`);
+  const others = dirs.filter((d) => d !== chosen).map((d) => `${d.n}. ${d.card.why}`);
+  return { look: chosen.look, directions: dirs, note: `Chosen from three directions (design-system/directions.png): ${chosen.n}. ${chosen.card.why} Not chosen: ${others.join(" ")}` };
 }

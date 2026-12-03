@@ -720,3 +720,159 @@ describe("the design step names traits for the request", () => {
     assert.ok(readRecent(file)[0]!.traits?.includes("animal"));
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------- three directions
+
+import { selectDirections } from "../src/uiBank.js";
+import { chooseFromBank, bankDirectionsSheetHtml, SHOW_DIRECTIONS, type VisualIntake } from "../src/uiDirections.js";
+
+const STRUCT = ["nav", "hero", "shell"];
+const structureIds = (d: ReturnType<typeof selectDirections> & {}, i: number): string[] => d[i]!.look.patterns.filter((id) => STRUCT.includes(bank.patterns.find((c) => c.id === id)!.slot));
+const modes = (d: NonNullable<ReturnType<typeof selectDirections>>): string[] => d.map((x) => x.card.mode);
+
+describe("three distinct directions", () => {
+  const prompts: [string, Parameters<typeof selectDirections>[1]][] = [
+    ["dark snail breeder", { seed: "x", domain: "dark snail breeder" }],
+    ["dog groomer", { seed: "x", domain: "a website for a dog groomer" }],
+    ["wedding photographer", { seed: "x", domain: "wedding photographer" }],
+    ["tattoo studio, dark moody", { seed: "x", domain: "dark moody site for a tattoo studio" }],
+    ["invoicing saas", { seed: "x", domain: "invoicing tool for plumbers", model: "saas" }],
+    ["licensed tool", { seed: "x", domain: "a desktop tool for photographers", model: "licensed_tool" }],
+    ["native app", { seed: "x", domain: "habit tracker", surface: "mobile" }],
+    ["words nobody knows", { seed: "x", domain: "zxqv blorp" }],
+    ["nothing at all", { seed: "x" }],
+  ];
+
+  test("always three, with no shared palette, heading face or nav, hero or shell section, over many seeds", () => {
+    for (const [label, input] of prompts) {
+      for (let i = 0; i < 60; i++) {
+        const d = selectDirections(bank, { ...input, seed: `${input.seed}${i}` });
+        assert.ok(d && d.length === 3, `${label} #${i}: ${d?.length}`);
+        assert.equal(new Set(d.map((x) => x.look.palette)).size, 3, `${label} #${i}: palettes`);
+        const heads = d.map((x) => allPairings().find((p) => p.id === x.look.pairing)!.heading);
+        assert.equal(new Set(heads).size, 3, `${label} #${i}: headings ${heads}`);
+        const all = [0, 1, 2].flatMap((n) => structureIds(d, n));
+        assert.equal(new Set(all).size, all.length, `${label} #${i}: structure shared`);
+        assert.deepEqual(d.map((x) => x.role), ["primary", "contrast", "wildcard"]);
+        assert.deepEqual(d.map((x) => x.n), [1, 2, 3]);
+      }
+    }
+  });
+
+  test("the second takes a different colour family, not a shade of the first", () => {
+    for (let i = 0; i < 40; i++) {
+      const d = selectDirections(bank, { seed: `h${i}`, domain: "a website for a dog groomer" })!;
+      const hue = (n: number): number => hexToOklch(bank.palettes.find((p) => p.id === d[n]!.look.palette)!.roles.accent).h;
+      const gap = (a: number, b: number): number => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+      assert.ok(gap(hue(0), hue(1)) >= 30, `#${i}: ${gap(hue(0), hue(1))} degrees`);
+    }
+  });
+
+  test("a stated dark or light look holds for all three; a free one makes the wildcard the opposite mode", () => {
+    for (let i = 0; i < 40; i++) {
+      assert.deepEqual(new Set(modes(selectDirections(bank, { seed: `d${i}`, domain: "dark snail breeder" })!)), new Set(["dark"]));
+      assert.deepEqual(new Set(modes(selectDirections(bank, { seed: `l${i}`, domain: "bakery", traits: ["light"] })!)), new Set(["light"]));
+      const free = selectDirections(bank, { seed: `f${i}`, domain: "a website for a dog groomer" })!;
+      assert.notEqual(free[2]!.card.mode, free[0]!.card.mode, "wildcard flips the mode when it is free");
+    }
+  });
+
+  test("when the mode is fixed the wildcard reads the request as its next kind", () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const d = selectDirections(bank, { seed: `k${i}`, domain: "dark snail breeder", traits: ["animal", "sales", "shopping"] })!;
+      assert.match(d[2]!.card.why, /reading of the request/);
+      seen.add(d[2]!.look.kinds![0]!);
+    }
+    assert.ok(seen.size >= 1);
+  });
+
+  test("the cards carry swatches that are real colours, the fonts, the geometry and the reason", () => {
+    const d = selectDirections(bank, { seed: "c", domain: "a website for a dog groomer" })!;
+    for (const x of d) {
+      for (const hex of Object.values(x.card.swatches)) assert.match(hex, /^#[0-9a-f]{6}$/i);
+      assert.ok(x.card.fonts.heading && x.card.fonts.body);
+      assert.ok(x.card.recipe.some((r) => r.startsWith("hero:")) || x.card.recipe.some((r) => r.startsWith("shell:")));
+      assert.ok(x.card.why.length > 20 && x.card.why.length < 400);
+    }
+    assert.match(d[0]!.card.why, /animals and pets/);
+    const html = bankDirectionsSheetHtml(d);
+    for (const x of d) assert.ok(html.includes(x.card.swatches.accent) && html.includes(x.card.fonts.heading));
+    assert.equal((html.match(/class="col"/g) ?? []).length, 3);
+  });
+
+  test("deterministic for a seed, different for another, and steered away from recent looks", () => {
+    const a = selectDirections(bank, { seed: "same", domain: "snail breeder" })!;
+    const b = selectDirections(bank, { seed: "same", domain: "snail breeder" })!;
+    assert.deepEqual(a.map((x) => x.look.palette), b.map((x) => x.look.palette));
+    const c = selectDirections(bank, { seed: "other", domain: "snail breeder" })!;
+    assert.notDeepEqual(a.map((x) => x.look.patterns), c.map((x) => x.look.patterns));
+    let again = 0;
+    for (let i = 0; i < 30; i++) {
+      const first = selectDirections(bank, { seed: `r${i}`, domain: "bakery" })!;
+      const next = selectDirections(bank, { seed: `r${i}`, domain: "bakery", recent: [first[0]!.look] })!;
+      if (next[0]!.look.palette === first[0]!.look.palette) again++;
+    }
+    assert.ok(again < 15, `${again} of 30 repeated the recent palette`);
+  });
+
+  test("with a bank too small to offer three, none are offered", () => {
+    const small = { ...bank, palettes: bank.palettes.slice(0, 2) };
+    assert.equal(selectDirections(small, { seed: "s", domain: "x" }), null);
+  });
+});
+
+describe("choosing between the bank's directions", () => {
+  const intake = (o: Partial<VisualIntake> = {}): VisualIntake => ({ visionModels: [], autonomous: false, newProject: true, ...o });
+  const input = { seed: "pick", domain: "a website for a dog groomer" };
+
+  test("the number picked is the look used; nobody to ask, or autonomous, takes the best fit", async () => {
+    const root = emptyRepo();
+    const asked: string[][] = [];
+    const r = await chooseFromBank(intake({ ask: async (_p, c) => (asked.push(c), "2") }), { bank, input, repoRoot: root, log: () => {} });
+    assert.equal(asked[0]!.length, 4, "three directions and decide-for-me");
+    assert.equal(r!.look.palette, r!.directions[1]!.look.palette);
+    assert.match(r!.note, /^Chosen from three directions .*: 2\./);
+    const auto = await chooseFromBank(intake({ ask: async () => "3", autonomous: true }), { bank, input, repoRoot: emptyRepo(), log: () => {} });
+    assert.equal(auto!.look.palette, auto!.directions[0]!.look.palette);
+    const none = await chooseFromBank(intake(), { bank, input, repoRoot: emptyRepo(), log: () => {} });
+    assert.equal(none!.look.palette, none!.directions[0]!.look.palette);
+    const saved = JSON.parse(fs.readFileSync(path.join(root, "design-system", "directions.json"), "utf8"));
+    assert.equal(saved.source, "bank");
+    assert.equal(saved.directions.length, 3);
+  });
+
+  test("the sheet is drawn and shown when a renderer exists, and a broken renderer does not stop the choice", async () => {
+    const shown: string[] = [];
+    const ok = await chooseFromBank(intake({ openRenderer: async () => ({ page: async () => Buffer.from("png"), close: async () => {} }) as any, show: (_l, f) => shown.push(f) }), { bank, input, repoRoot: emptyRepo(), log: () => {} });
+    assert.ok(ok && shown.length === 1 && shown[0]!.endsWith("directions.png"));
+    const broken = await chooseFromBank(intake({ openRenderer: async () => ({ page: async () => { throw new Error("no browser"); }, close: async () => {} }) as any }), { bank, input, repoRoot: emptyRepo(), log: () => {} });
+    assert.ok(broken);
+  });
+
+  test("the whole journey: asked to show directions, the chosen bank look is pinned, recorded alone, and the others are not", async () => {
+    const file = path.join(tmp(), HISTORY_FILE);
+    const d = emptyRepo();
+    let sheets = 0;
+    const call = async (_m: string[], msgs: any[], label: string) => {
+      if (label === "design decision") return JSON.stringify({ ui: "new", platform: "web", playbook: "saas", product: "saas-general", why: "a new site", traits: ["animal", "sales", "shipping"] });
+      if (label === "design direction") return JSON.stringify({ name: "Ledger", style: "swiss", pairing: "news-editorial", signature: "#2f5d3a", ground: "warm", neutralHue: 90, memorableMove: "x", iconLibrary: "inline-svg" });
+      if (label === "three design directions") assert.fail("the model's own directions are not used when the bank is on");
+      return "{}";
+    };
+    const visual = intake({ ask: async (p) => (/Which look/.test(p) ? "3" : SHOW_DIRECTIONS), openRenderer: async () => ({ page: async () => { sheets++; return Buffer.from("png"); }, close: async () => {} }) as any });
+    await ensureDesignSystem({ call, models: ["a/x"], repoRoot: d, request: "build a site for a snail breeder", log: () => {}, fetchIcon: async () => null, visual, looks: { historyFile: file } } as any);
+    const sheet = JSON.parse(fs.readFileSync(path.join(d, "design-system", "directions.json"), "utf8"));
+    const pin = readPin(path.join(d, "design-system"))!;
+    assert.equal(sheets, 1);
+    assert.equal(pin.look.palette, sheet.directions[2].look.palette, "direction 3 was picked");
+    assert.deepEqual(pin.look.patterns, sheet.directions[2].look.patterns);
+    const recorded = readRecent(file);
+    assert.equal(recorded.length, 1, "only the chosen look enters the history");
+    assert.equal(recorded[0]!.palette, pin.look.palette);
+    assert.match(fs.readFileSync(path.join(d, "design-system", "MASTER.md"), "utf8"), /How this direction was chosen/);
+    // and it flows to the build: the pin carries the palette and sections that a builder is told to use
+    const files = pinFiles(bank, pin);
+    assert.ok(files[PIN_FILE] && Object.keys(files).some((k) => k.startsWith("reference/")));
+  });
+});

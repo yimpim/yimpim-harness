@@ -134,7 +134,7 @@ describe("choosing", () => {
 
 test("the design step uses the pick and records how it was chosen in MASTER.md", () => {
   const src = fs.readFileSync("src/uiDesign.ts", "utf8").replace(/\r\n/g, "\n");
-  assert.match(src, /if \(look\.mode === "directions" && ctx\.visual\) \{\n\s+try \{\n\s+const \{ chooseFromDirections \} = await import\("\.\/uiDirections\.js"\);/);
+  assert.match(src, /if \(look\.mode === "directions" && ctx\.visual && !chosenLook\) \{\n\s+try \{\n\s+const \{ chooseFromDirections \} = await import\("\.\/uiDirections\.js"\);/);
   assert.match(src, /if \(!direction\) try \{\n\s+direction = parseDirection\(/);
   assert.match(src, /## How this direction was chosen/);
 });

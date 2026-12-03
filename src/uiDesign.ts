@@ -731,7 +731,28 @@ export async function ensureDesignSystem(ctx: EnsureContext): Promise<EnsureResu
   let direction: Direction | null = null;
   // Asked to choose: three clearly different directions, each drawn in its own tokens, and the person picks one.
   let chosenNote = "";
-  if (look.mode === "directions" && ctx.visual) {
+  let chosenLook: import("./uiBank.js").Look | null = null;
+  const brandKit = findBrandKit(ctx.repoRoot);
+  if (look.mode === "directions" && ctx.visual && ctx.looks && !brandKit) {
+    // With the bank on, the three directions come from it: different palettes, typefaces and page structure, chosen by kind and trait.
+    try {
+      const { chooseFromBank } = await import("./uiDirections.js");
+      const file = ctx.looks.historyFile ?? defaultLookHistory();
+      const picked = await chooseFromBank(ctx.visual, {
+        bank: ctx.looks.bank ?? loadBank(),
+        repoRoot: ctx.repoRoot,
+        log: ctx.log,
+        input: { seed: `${path.basename(ctx.repoRoot)}|${ctx.request.slice(0, 240)}`, productId: product?.id ?? null, surface: platform === "native" ? "mobile" : "responsive", model: "general", domain: ctx.request.slice(0, 400), recent: readRecent(file), ...(decision.traits ? { traits: decision.traits } : {}) },
+      });
+      if (picked) {
+        chosenLook = picked.look;
+        chosenNote = picked.note;
+      }
+    } catch (err: any) {
+      ctx.log("[DESIGN] The bank's directions could not be shown (" + String(err?.message ?? err).slice(0, 120) + "); the model's own directions are used.");
+    }
+  }
+  if (look.mode === "directions" && ctx.visual && !chosenLook) {
     try {
       const { chooseFromDirections } = await import("./uiDirections.js");
       const picked = await chooseFromDirections(ctx.visual, { call: ctx.call, models: ctx.models, repoRoot: ctx.repoRoot, log: ctx.log, playbook, stack, platform, product, brand, userText: `The request:\n${request}` });
@@ -782,6 +803,10 @@ export async function ensureDesignSystem(ctx: EnsureContext): Promise<EnsureResu
   if (ctx.looks && !brand) {
     bank = ctx.looks.bank ?? loadBank();
     pin = readPin(dir);
+    if (!pin && chosenLook) {
+      pin = pinOf(bank, chosenLook);
+      if (pin) recordLook(ctx.looks.historyFile ?? defaultLookHistory(), chosenLook);
+    }
     if (!pin && look.mode === "decide" && !chosenNote && !referencesMd && !inspiration && !brief) {
       const file = ctx.looks.historyFile ?? defaultLookHistory();
       const seed = `${path.basename(ctx.repoRoot)}|${ctx.request.slice(0, 240)}`;
