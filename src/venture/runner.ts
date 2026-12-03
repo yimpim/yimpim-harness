@@ -10,7 +10,7 @@ import { redactDeep, redactOutbound } from "../outputRedaction.js";
 import { Budget, BudgetExceeded, type Scope } from "./budget.js";
 import { readRollup, RunLedger, stageOfScope, type Rollup } from "./ledger.js";
 import { candidatesOf, CANDIDATES_FILE, markBuilt, readCandidates, type Candidate, type CandidatesFile } from "./candidates.js";
-import { Feed } from "./feed.js";
+import { Feed, type FeedEvent } from "./feed.js";
 import { BuildPool, MIN_FURTHER_BUILD } from "./pool.js";
 import { writeHandoff } from "./handoff.js";
 import { checkGrounding, keywordQuery, verifyQuotes, type Alternative, type Evidence } from "./evidence.js";
@@ -69,6 +69,8 @@ export interface ResearchPlan {
 }
 
 export interface Deps {
+  /** Told each line the run adds to events.jsonl, as it is written (a live link to a phone uses this). */
+  onFeed?(e: FeedEvent & { at: string }): void;
   /** The gate before a build: what the person answers about this candidate, with the others they could pick instead. */
   confirm?(o: { candidate: Candidate; others: Candidate[] }): Promise<"yes" | "no" | { pick: string }>;
   /** One call to a role's models. The cost reaches the run through `subscribeCost`, as it does for every model call in the harness. */
@@ -141,7 +143,8 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
   const result: RunResult = { runDir, ranked: [], rounds: [], built: [], spent: 0 };
   let active: Scope | undefined;
   const ledger = RunLedger.forRun(runDir);
-  const feed = new Feed(runDir);
+  const feed = new Feed(runDir, deps.onFeed);
+  deps = instrument(deps, feed);
   feed.emit({ type: "run_started", budget: opts.budget, ...(opts.buildBudget ? { buildBudget: opts.buildBudget } : {}), mode: "discovery" });
   feed.emit({ type: "stage", stage: "discovery" });
   /** Spend that reaches the run from a model call: counted against the scope in force and written to the ledger under its stage. */
@@ -165,10 +168,13 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
   /** A guarded call: refused before it is made when it could pass the cap. */
   const ask: Ask = async (scope, role, models, system, user, reason) => {
     scope.enter();
+    const at = roleOf(role, scope.name);
+    feed.emit({ type: "role", ...at, state: "start" });
     try {
       return await deps.ask({ role, models, system, user, reason });
     } finally {
       scope.leave();
+      feed.emit({ type: "role", ...at, state: "end" });
     }
   };
 
@@ -357,10 +363,14 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
             }
           })
         );
+        scored.forEach((byIdea, j) => {
+          for (const [id, sc] of byIdea) feed.emit({ type: "judge_scored", round: n, judge: `Judge ${j + 1}`, idea: id, feasibility: sc.feasibility, willingnessToPay: sc.willingnessToPay, differentiation: sc.differentiation });
+        });
         round.ranked = rankIdeas(grounded, scored, opts.survivors, bar);
         everyone.push(...round.ranked);
         writeSafe(path.join(runDir, `round-${n}.json`), { area, queries: round.queries, posts: posts.map((p) => ({ id: p.id, url: p.url, date: p.date })), ungrounded: round.ungrounded, ranked: round.ranked.map((r) => ({ id: r.idea.id, name: r.idea.name, survived: r.survived, average: r.average, killReason: r.killReason, sources: r.idea.sources })) });
         deps.log(table({ ranked: round.ranked, built: [] }, budget));
+        emitCost(feed, runDir);
         passed = round.ranked.filter((r) => r.survived);
         if (passed.length === 0) {
           feedback = critique(round.ranked);
@@ -392,6 +402,27 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     stop();
     ledger.close();
   }
+}
+
+/** Which role in the feed a model call belongs to: the Planner finding ideas is the Inventor, a judge is a judge, the Advisor writes a launch kit. */
+export function roleOf(role: Role, scope: string): { role: "inventor" | "judge" | "launch_writer"; idea?: string } {
+  if (role === "JUDGE") return { role: "judge" };
+  const launch = /^launch:(.+)$/.exec(scope);
+  if (role === "ADVISOR" || launch) return { role: "launch_writer", ...(launch ? { idea: launch[1]! } : {}) };
+  return { role: "inventor" };
+}
+
+/** The search and the Scout's web turns are the Scout at work: each is reported to the feed as it starts and ends. */
+function instrument(deps: Deps, feed: Feed): Deps {
+  const around = <A extends unknown[], R>(fn: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => {
+    feed.emit({ type: "role", role: "scout", state: "start" });
+    try {
+      return await fn(...a);
+    } finally {
+      feed.emit({ type: "role", role: "scout", state: "end" });
+    }
+  };
+  return { ...deps, ...(deps.brave ? { brave: around(deps.brave) } : {}), ...(deps.scout ? { scout: around(deps.scout) } : {}) } as Deps;
 }
 
 /** A finished build's spend, by the role that spent it; one row when only the total is known. */
@@ -627,6 +658,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       const dir = path.join(runDir, c.slug);
       const log: string[] = [];
       feed.emit({ type: "build_started", idea: c.slug, floor, allowance: cap });
+      feed.emit({ type: "role", role: "builder", state: "start", idea: c.slug });
       const built = await deps.build({
         dir,
         brief: brief(idea),
@@ -643,14 +675,14 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       });
       budget.add(built.spent, `build:${idea.id}`);
       writeBuildToLedger(ledger, idea.id, built);
+      feed.emit({ type: "role", role: "builder", state: "end", idea: c.slug });
       live.delete(idea.id);
       pool.finish(cap, built.spent);
       writeSafe(path.join(dir, ".venture", "build.log"), log.join("\n"));
       const sweep = deps.sweep(dir);
       deps.log(`[VENTURE] ${idea.name}: ${built.ok ? "built" : `stopped (${built.stopped ?? `exit ${built.exitCode}`})`} for ${usd(built.spent)}.`);
       feed.emit({ type: "build_finished", idea: c.slug, floor, ok: built.ok, cost: built.spent });
-      const roll = readRollup(runDir);
-      if (roll) feed.emit({ type: "cost", discovery: roll.discovery, build: roll.build });
+      emitCost(feed, runDir);
       markBuilt(runDir, c.slug, { folder: dir, ok: built.ok });
       done.push({ order, built: { idea, dir, build: built, sweep, launchSpent: 0, launch: "skipped" } });
     }
@@ -704,12 +736,19 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
     try {
       const file = await writeHandoff({ candidate: cand, dir: b.dir, rollup: readRollup(runDir), runId: path.basename(runDir), screenshot: opts.screenshot, write: writeSafe });
       deps.log(`[VENTURE] ${b.idea.name}: hand-off page written: ${file}`);
-      feed.emit({ type: "package_ready", idea: b.idea.id, file });
+      feed.emit({ type: "handoff_ready", idea: b.idea.id, file, bytes: fs.statSync(file).size });
     } catch (err) {
       deps.log(`[VENTURE] The hand-off page for ${b.idea.name} could not be written: ${String((err as Error).message).slice(0, 100)}`);
     }
   }
+  emitCost(feed, runDir);
   return finish(result, runDir, opts, budget, deps, reason, summaryName);
+}
+
+/** The ledger's two totals, written to the feed. */
+function emitCost(feed: Feed, runDir: string): void {
+  const roll = readRollup(runDir);
+  if (roll) feed.emit({ type: "cost", discovery: roll.discovery, build: roll.build });
 }
 
 /**
@@ -726,7 +765,8 @@ export async function buildFromCandidate(opts: RunOptions & { buildFrom: { runId
   const budget = new Budget(opts.budget);
   const limits = stageLimits(opts.budget, opts.buildBudget);
   const ledger = RunLedger.forRun(runDir);
-  const feed = new Feed(runDir);
+  const feed = new Feed(runDir, deps.onFeed);
+  deps = instrument(deps, feed);
   const result: RunResult = { runDir, ranked: [], rounds: [], built: [], spent: 0 };
   let active: Scope | undefined;
   const stop = deps.subscribeCost((c, who) => {
@@ -738,10 +778,13 @@ export async function buildFromCandidate(opts: RunOptions & { buildFrom: { runId
   });
   const ask: Ask = async (scope, role, models, system, user, why) => {
     scope.enter();
+    const at = roleOf(role, scope.name);
+    feed.emit({ type: "role", ...at, state: "start" });
     try {
       return await deps.ask({ role, models, system, user, reason: why });
     } finally {
       scope.leave();
+      feed.emit({ type: "role", ...at, state: "end" });
     }
   };
   try {

@@ -151,12 +151,18 @@ export type RemoteVerb =
    * either surface displays; safe while idle or while genuinely paused on a
    * pending question (RemoteStatus.state "awaiting-input").
    */
-  | { verb: "set_model"; role: Persona; chain: string[] };
+  | { verb: "set_model"; role: Persona; chain: string[] }
+  /**
+   * Tier 1 — asks a venture run for the hand-off page of one finished build, answered with `venture.handoff.chunk` events (or
+   * `venture.handoff.unavailable`). Pure read of a file the run already wrote; it can only name a run this terminal is itself
+   * running and a build inside it, never a path.
+   */
+  | { verb: "venture.fetch_handoff"; runId: string; idea: string };
 
 export type VerbName = RemoteVerb["verb"];
 
 /** Verbs that can never be disabled: stopping (and viewing something already produced) is always safe. */
-export const ALWAYS_ALLOWED: VerbName[] = ["abort", "ping", "hold_question", "fetch_diff", "fetch_history", "history_replay", "fetch_screenshot", "get_model_config", "get_roadmap", "get_usage", "list_models", "history.list"];
+export const ALWAYS_ALLOWED: VerbName[] = ["abort", "ping", "hold_question", "fetch_diff", "fetch_history", "history_replay", "fetch_screenshot", "get_model_config", "get_roadmap", "get_usage", "list_models", "history.list", "venture.fetch_handoff"];
 
 export interface RemoteCommand {
   id: string;
@@ -426,7 +432,7 @@ export type RemoteEvent =
    * Who this terminal is, for a phone that has several: sent sealed at the start of a session and again when the phone pairs, so
    * the relay never sees a project or host name. `hostname` is left out when `remote.shareHostname` is off.
    */
-  | { kind: "session.hello"; repoName: string; projectName?: string; cwd?: string; branch?: string; hostname?: string; platform: string; cliVersion?: string; startedAt: string }
+  | { kind: "session.hello"; repoName: string; projectName?: string; cwd?: string; branch?: string; hostname?: string; platform: string; cliVersion?: string; startedAt: string; /** Set when this terminal is running the venture runner rather than a coding task. */ purpose?: "venture" }
   /** Emitted exactly once, the moment `taskId` is minted (right after the
    *  prompt is captured, before Discovery) — the explicit task-boundary
    *  counterpart to `status.state` transitions, which a client previously had
@@ -592,7 +598,38 @@ export type RemoteEvent =
   /** One roadmap unit finished (its task ended). `state` is the unit task's: done only when it passed. */
   | { kind: "unit.end"; jobId?: string; roadmapId: string; roadmapUnitId: string; taskId: string; state: "done" | "failed" | "aborted"; tokensUsed?: number; costUsd?: number }
   /** The roadmap is over: every unit is done, or it was thrown away (`discarded`). */
-  | { kind: "roadmap.end"; jobId?: string; roadmapId: string; state: "done" | "discarded"; unitsDone: number; unitsTotal: number };
+  | { kind: "roadmap.end"; jobId?: string; roadmapId: string; state: "done" | "discarded"; unitsDone: number; unitsTotal: number }
+  /**
+   * The venture runner (a terminal with `session.hello.purpose: "venture"`) reports its progress with these events. They are the
+   * structured lines the run also writes to its own events.jsonl, and nothing else: no paths, no quotes, no prompts. `runId` names the run.
+   * A run is in discovery (finding and judging ideas), then build (one folder per idea that cleared the bar, each with its own `floor`
+   * number counted from 1), then launch (the launch kits), then done.
+   */
+  | { kind: "venture.run_started"; runId: string; budget: number; buildBudget?: number; mode: "discovery" | "build" }
+  /** The run moved to the next stage. */
+  | { kind: "venture.stage"; runId: string; stage: "discovery" | "build" | "launch" | "done" }
+  /**
+   * A role began or finished a piece of work. `scout` checks the evidence, `inventor` finds the ideas, `judge` scores them,
+   * `builder` builds one idea (`idea` says which), `launch_writer` writes its launch kit. More than one of a role can be working at
+   * once, so a start is matched by its own end.
+   */
+  | { kind: "venture.role"; runId: string; role: "scout" | "inventor" | "judge" | "builder" | "launch_writer"; state: "start" | "end"; idea?: string }
+  /** One judge's scores for one idea in one round, each out of 10. */
+  | { kind: "venture.judge_scored"; runId: string; round: number; judge: string; idea: string; feasibility: number; willingnessToPay: number; differentiation: number }
+  /** An idea reached the bar and is worth building. `idea` is its slug. */
+  | { kind: "venture.idea_cleared_bar"; runId: string; idea: string; name: string; round: number }
+  /** A build began on its own `floor` with this many dollars to spend. */
+  | { kind: "venture.build_started"; runId: string; idea: string; floor: number; allowance: number }
+  /** A build ended: `ok` when it finished inside its allowance, `cost` what it spent in dollars. */
+  | { kind: "venture.build_finished"; runId: string; idea: string; floor: number; ok: boolean; cost: number }
+  /** The money spent so far, kept apart: `discovery` is finding and judging ideas for the whole run, `build` is each idea's own build by slug. */
+  | { kind: "venture.cost"; runId: string; discovery: number; build: Record<string, number> }
+  /** A finished build's hand-off page can now be fetched with `venture.fetch_handoff`. `bytes` is its size. */
+  | { kind: "venture.handoff_ready"; runId: string; idea: string; bytes: number }
+  /** One chunk of a hand-off page requested with `venture.fetch_handoff`, reassembled the way `diff.chunk` is: `data` is base64 of a slice of the UTF-8 file. */
+  | { kind: "venture.handoff.chunk"; runId: string; idea: string; seq: number; total: number; data: string }
+  /** Sent instead of the chunks when the hand-off page cannot be served: not a run of this terminal, no such build, no page yet, or too large. */
+  | { kind: "venture.handoff.unavailable"; runId: string; idea: string; reason: string };
 
 /** One candidate model as shown to a device picking a primary/backup for a role — the wire shape of what `/model`'s own picker already computes from the OpenRouter catalog (see models.ts's `CatalogModel`/`formatModel`). */
 export interface ModelCatalogEntry {

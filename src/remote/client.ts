@@ -74,6 +74,8 @@ export interface SessionHello {
   platform: string;
   cliVersion?: string;
   startedAt: string;
+  /** Set when this terminal is running the venture runner rather than a coding task. */
+  purpose?: "venture";
 }
 
 export interface RemoteOptions {
@@ -131,12 +133,18 @@ export interface RemoteHandlers {
   onListModels(role: Persona, exclude: string[] | undefined): void;
   /** The phone submitted a new chain for one role. */
   onSetModel(role: Persona, chain: string[]): void;
+  /** A phone asked a venture run for one build's hand-off page. */
+  onFetchHandoff?(runId: string, idea: string): void;
+  /** A phone has just paired (once per pairing, not on every poll). */
+  onPhonePaired?(): void;
 }
 
 /** Event kinds push() never durably persists — see its own doc comment for why each one. */
 const NOT_PERSISTED_KINDS = new Set([
   "screenshot.chunk",
   "diff.chunk",
+  "venture.handoff.chunk",
+  "venture.handoff.unavailable",
   "model.config",
   // Current state, replaced whole on every change: an old copy replayed into a new session would be stale.
   "roadmap.state",
@@ -229,6 +237,8 @@ function describePhoneCommand(p: RemoteVerb): string {
       return `browsing the History list${p.beforeTaskId ? ` (older than ${p.beforeTaskId})` : ""}`;
     case "fetch_screenshot":
       return `requested screenshot data for ${p.path}`;
+    case "venture.fetch_handoff":
+      return `requested the hand-off page for ${p.idea} in run ${p.runId}`;
     case "get_model_config":
       return "requested current model config";
     case "get_roadmap":
@@ -626,7 +636,7 @@ export class RemoteSession {
     if (shown === null) return;
     payload = shown;
 
-    if (!NON_TASK_EVENT_KINDS.has(kind)) {
+    if (!NON_TASK_EVENT_KINDS.has(kind) && !kind.startsWith("venture.")) {
       this.hasEmittedTaskEvents = true;
       const ringEventId = eventId !== undefined ? eventId : this.nextEventId;
       this.nextEventId = Math.max(this.nextEventId + 1, ringEventId + 1);
@@ -750,6 +760,22 @@ export class RemoteSession {
       const slice = bytes.subarray(seq * SCREENSHOT_CHUNK_BYTES, (seq + 1) * SCREENSHOT_CHUNK_BYTES);
       this.push("diff.chunk", { changeId, path, seq, total, data: slice.toString("base64") });
     }
+  }
+
+  /** Streams one build's hand-off page in answer to `venture.fetch_handoff`, chunked like a diff. */
+  pushHandoff(runId: string, idea: string, html: string): void {
+    if (!this.connected) return;
+    const bytes = Buffer.from(html, "utf-8");
+    const total = Math.max(1, Math.ceil(bytes.length / SCREENSHOT_CHUNK_BYTES));
+    for (let seq = 0; seq < total; seq++) {
+      const slice = bytes.subarray(seq * SCREENSHOT_CHUNK_BYTES, (seq + 1) * SCREENSHOT_CHUNK_BYTES);
+      this.push("venture.handoff.chunk", { runId, idea, seq, total, data: slice.toString("base64") });
+    }
+  }
+
+  pushHandoffUnavailable(runId: string, idea: string, reason: string): void {
+    if (!this.connected) return;
+    this.push("venture.handoff.unavailable", { runId, idea, reason });
   }
 
   pushDiffUnavailable(changeId: string, reason: string): void {
@@ -1135,7 +1161,10 @@ export class RemoteSession {
           for (const env of body.commands ?? []) this.handleEnvelope(env);
           // A phone just paired: send this terminal's identity again, in case the first copy aged out of the relay's queue.
           const paired = Boolean(body.paired);
-          if (paired && !this.wasPaired) this.pushHello();
+          if (paired && !this.wasPaired) {
+            this.pushHello();
+            this.handlers?.onPhonePaired?.();
+          }
           this.wasPaired = paired;
           this.failures = 0;
           this.unauthorizedPolls = 0;
@@ -1361,6 +1390,9 @@ export class RemoteSession {
         break;
       case "fetch_screenshot":
         this.handlers?.onFetchScreenshot(p.path);
+        break;
+      case "venture.fetch_handoff":
+        this.handlers?.onFetchHandoff?.(String(p.runId ?? ""), String(p.idea ?? ""));
         break;
       case "get_model_config":
         this.handlers?.onGetModelConfig();

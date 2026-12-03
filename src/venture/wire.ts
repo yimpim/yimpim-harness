@@ -1,0 +1,107 @@
+/**
+ * The venture run's feed (events.jsonl) as wire events: `venture.<type>` with exactly the fields the wire contract names, each checked,
+ * and nothing else. A path, a prompt, a quote or any other field a feed line might carry is dropped here, so what leaves the machine
+ * is the structured progress of the run and nothing the model or the disk added to it.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import type { FeedEvent } from "./feed.js";
+import { HANDOFF_FILE } from "./handoff.js";
+
+const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+const ROLES = new Set(["scout", "inventor", "judge", "builder", "launch_writer"]);
+const STAGES = new Set(["discovery", "build", "launch", "done"]);
+
+export const MAX_HANDOFF_BYTES = 3 * 1024 * 1024;
+
+const num = (v: unknown, max = 1_000_000): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 1_000_000) / 1_000_000 : null);
+const slug = (v: unknown): string | null => (typeof v === "string" && SLUG.test(v) ? v : null);
+const text = (v: unknown, max: number): string | null => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : null);
+
+export interface WireEvent {
+  kind: string;
+  payload: Record<string, unknown>;
+}
+
+/** One feed line as a wire event, or null when it is not one the wire carries or a field is not usable. */
+export function toWire(runId: string, e: FeedEvent): WireEvent | null {
+  if (!RUN_ID.test(runId)) return null;
+  const base = { runId };
+  switch (e.type) {
+    case "run_started": {
+      const budget = num(e.budget);
+      if (budget === null || (e.mode !== "discovery" && e.mode !== "build")) return null;
+      const buildBudget = e.buildBudget === undefined ? null : num(e.buildBudget);
+      return { kind: "venture.run_started", payload: { ...base, budget, ...(buildBudget !== null ? { buildBudget } : {}), mode: e.mode } };
+    }
+    case "stage":
+      return STAGES.has(e.stage) ? { kind: "venture.stage", payload: { ...base, stage: e.stage } } : null;
+    case "role": {
+      const idea = e.idea === undefined ? undefined : slug(e.idea);
+      if (!ROLES.has(e.role) || (e.state !== "start" && e.state !== "end") || idea === null) return null;
+      return { kind: "venture.role", payload: { ...base, role: e.role, state: e.state, ...(idea ? { idea } : {}) } };
+    }
+    case "judge_scored": {
+      const [f, w, d, idea, judge] = [num(e.feasibility, 10), num(e.willingnessToPay, 10), num(e.differentiation, 10), slug(e.idea), text(e.judge, 40)];
+      const round = num(e.round, 100);
+      if (f === null || w === null || d === null || !idea || !judge || round === null) return null;
+      return { kind: "venture.judge_scored", payload: { ...base, round, judge, idea, feasibility: f, willingnessToPay: w, differentiation: d } };
+    }
+    case "idea_cleared_bar": {
+      const idea = slug(e.idea);
+      const name = text(e.name, 80);
+      const round = num(e.round, 100);
+      return idea && name && round !== null ? { kind: "venture.idea_cleared_bar", payload: { ...base, idea, name, round } } : null;
+    }
+    case "build_started": {
+      const idea = slug(e.idea);
+      const floor = num(e.floor, 99);
+      const allowance = num(e.allowance);
+      return idea && floor !== null && allowance !== null ? { kind: "venture.build_started", payload: { ...base, idea, floor, allowance } } : null;
+    }
+    case "build_finished": {
+      const idea = slug(e.idea);
+      const floor = num(e.floor, 99);
+      const cost = num(e.cost);
+      return idea && floor !== null && cost !== null && typeof e.ok === "boolean" ? { kind: "venture.build_finished", payload: { ...base, idea, floor, ok: e.ok, cost } } : null;
+    }
+    case "cost": {
+      const discovery = num(e.discovery);
+      if (discovery === null || !e.build || typeof e.build !== "object") return null;
+      const build: Record<string, number> = {};
+      for (const [k, v] of Object.entries(e.build).slice(0, 12)) {
+        const n = num(v);
+        if (SLUG.test(k) && n !== null) build[k] = n;
+      }
+      return { kind: "venture.cost", payload: { ...base, discovery, build } };
+    }
+    case "handoff_ready": {
+      const idea = slug(e.idea);
+      const bytes = num(e.bytes, MAX_HANDOFF_BYTES * 4);
+      return idea && bytes !== null ? { kind: "venture.handoff_ready", payload: { ...base, idea, bytes } } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * The hand-off page a phone asked for, or why it cannot be had. Only a run this terminal is itself running, and a build folder inside
+ * it, can be named; the path is built from two checked names and the file must be the hand-off page itself, small enough to send.
+ */
+export function readHandoff(outDir: string, knownRuns: ReadonlySet<string>, runId: string, idea: string): { html: string } | { reason: string } {
+  if (!RUN_ID.test(runId) || !knownRuns.has(runId)) return { reason: "That is not a run this terminal is running." };
+  if (!SLUG.test(idea)) return { reason: "That is not the name of a build." };
+  const root = path.resolve(outDir);
+  const file = path.resolve(root, runId, idea, HANDOFF_FILE);
+  if (!file.startsWith(root + path.sep)) return { reason: "That is not the name of a build." };
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile()) return { reason: "No hand-off page has been written for that build." };
+    if (stat.size > MAX_HANDOFF_BYTES) return { reason: `The hand-off page is ${(stat.size / 1024 / 1024).toFixed(1)} MB, more than can be sent.` };
+    return { html: fs.readFileSync(file, "utf8") };
+  } catch {
+    return { reason: "No hand-off page has been written for that build." };
+  }
+}

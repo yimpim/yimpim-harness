@@ -1630,3 +1630,114 @@ test("HANDOFF.html is self-contained, escapes what the model wrote, sandboxes th
   assert.match(html, /No still picture could be taken/);
   assert.match(html, /Launch kit/);
 });
+
+// ------------------------------------------------------------------------------------------------ the phone link: wire events and the hand-off fetch
+
+import { toWire, readHandoff, MAX_HANDOFF_BYTES } from "../src/venture/wire.js";
+import { VentureWire } from "../src/venture/remote.js";
+import { ALWAYS_ALLOWED } from "../src/remote/protocol.js";
+import type { FeedEvent } from "../src/venture/feed.js";
+
+test("a feed line becomes a wire event with only the fields the contract names, and a bad field means no event", () => {
+  const leak = { type: "handoff_ready", idea: "alpha", file: "C:\\Users\\someone\\.ventures\\r\\alpha\\HANDOFF.html", bytes: 1234, prompt: "secret" } as unknown as FeedEvent;
+  const w = toWire("run-1", leak)!;
+  assert.equal(w.kind, "venture.handoff_ready");
+  assert.deepEqual(w.payload, { runId: "run-1", idea: "alpha", bytes: 1234 }, "no path and nothing extra leaves the machine");
+  assert.deepEqual(toWire("run-1", { type: "stage", stage: "build" })!.payload, { runId: "run-1", stage: "build" });
+  assert.deepEqual(toWire("run-1", { type: "role", role: "builder", state: "start", idea: "alpha" })!.payload, { runId: "run-1", role: "builder", state: "start", idea: "alpha" });
+  assert.deepEqual(toWire("run-1", { type: "build_started", idea: "alpha", floor: 2, allowance: 5 })!.payload, { runId: "run-1", idea: "alpha", floor: 2, allowance: 5 });
+  assert.deepEqual(toWire("run-1", { type: "judge_scored", round: 1, judge: "Judge 1", idea: "alpha", feasibility: 7, willingnessToPay: 6, differentiation: 5 })!.payload, { runId: "run-1", round: 1, judge: "Judge 1", idea: "alpha", feasibility: 7, willingnessToPay: 6, differentiation: 5 });
+  const cost = toWire("run-1", { type: "cost", discovery: 0.4, build: { alpha: 0.8, "../evil": 9, beta: Number.NaN } as Record<string, number> })!;
+  assert.deepEqual(cost.payload, { runId: "run-1", discovery: 0.4, build: { alpha: 0.8 } }, "a name that is not a slug, or a number that is not a number, is left out");
+  for (const bad of [
+    { type: "role", role: "hacker", state: "start" },
+    { type: "role", role: "scout", state: "maybe" },
+    { type: "stage", stage: "everything" },
+    { type: "build_started", idea: "../x", floor: 1, allowance: 5 },
+    { type: "build_finished", idea: "a", floor: 1, ok: "yes", cost: 1 },
+    { type: "judge_scored", round: 1, judge: "J", idea: "a", feasibility: 11, willingnessToPay: 5, differentiation: 5 },
+    { type: "cost", discovery: -1, build: {} },
+    { type: "something_else" },
+  ]) assert.equal(toWire("run-1", bad as unknown as FeedEvent), null, JSON.stringify(bad));
+  assert.equal(toWire("../x", { type: "stage", stage: "build" }), null, "a run id must be a plain name");
+});
+
+test("a phone can fetch the hand-off page of a build in a run this terminal is running, and nothing else on the disk", () => {
+  const out = tmp();
+  fs.mkdirSync(path.join(out, "run-1", "alpha"), { recursive: true });
+  fs.writeFileSync(path.join(out, "run-1", "alpha", "HANDOFF.html"), "<html>page</html>");
+  fs.mkdirSync(path.join(out, "run-2", "alpha"), { recursive: true });
+  fs.writeFileSync(path.join(out, "run-2", "alpha", "HANDOFF.html"), "<html>another run</html>");
+  fs.writeFileSync(path.join(out, "secret.txt"), "private");
+  const known = new Set(["run-1"]);
+  assert.deepEqual(readHandoff(out, known, "run-1", "alpha"), { html: "<html>page</html>" });
+  assert.match((readHandoff(out, known, "run-2", "alpha") as { reason: string }).reason, /not a run this terminal is running/, "another run's pages are not served");
+  for (const [run, idea] of [["run-1", "../secret.txt"], ["run-1", ".."], ["../run-1", "alpha"], ["run-1", "alpha/../../secret.txt"], ["run-1", "a b"], ["", "alpha"]] as const) {
+    assert.ok("reason" in readHandoff(out, new Set([run, "run-1"]), run, idea), `${run} / ${idea}`);
+  }
+  assert.match((readHandoff(out, known, "run-1", "beta") as { reason: string }).reason, /No hand-off page/);
+  fs.writeFileSync(path.join(out, "run-1", "alpha", "HANDOFF.html"), "x".repeat(MAX_HANDOFF_BYTES + 1));
+  assert.match((readHandoff(out, known, "run-1", "alpha") as { reason: string }).reason, /more than can be sent/);
+  assert.ok(ALWAYS_ALLOWED.includes("venture.fetch_handoff"), "a pure read, like fetching a diff");
+});
+
+test("a phone that pairs part-way through is caught up on what is true now, and role changes are not repeated", () => {
+  const sent: { kind: string; payload: Record<string, unknown> }[] = [];
+  const w = new VentureWire((kind, payload) => sent.push({ kind, payload }), "run-1");
+  w.send({ type: "run_started", budget: 6, buildBudget: 5, mode: "discovery" });
+  w.send({ type: "role", role: "scout", state: "start" });
+  w.send({ type: "stage", stage: "discovery" });
+  w.send({ type: "cost", discovery: 0.1, build: {} });
+  w.send({ type: "stage", stage: "build" });
+  w.send({ type: "cost", discovery: 0.4, build: { alpha: 0.2 } });
+  w.send({ type: "build_started", idea: "alpha", floor: 1, allowance: 5 });
+  w.send({ type: "judge_scored", round: 1, judge: "Judge 1", idea: "alpha", feasibility: 7, willingnessToPay: 7, differentiation: 7 });
+  const before = sent.length;
+  assert.equal(before, 8);
+  w.catchUp();
+  const again = sent.slice(before);
+  assert.ok(again.length >= 3 && again.every((e) => !["venture.role", "venture.judge_scored"].includes(e.kind)), "only restatements");
+  assert.deepEqual(again.filter((e) => e.kind === "venture.stage").map((e) => e.payload.stage), ["build"], "only the latest stage");
+  assert.equal(again.find((e) => e.kind === "venture.cost")!.payload.discovery, 0.4, "only the latest cost");
+  assert.ok(again.some((e) => e.kind === "venture.build_started" && e.payload.idea === "alpha"));
+  assert.ok([...w.runs].includes("run-1"));
+});
+
+test("the run's feed reports who is working, what each judge scored, and a hand-off page ready, and gives the same lines to a listener", async () => {
+  const out = tmp();
+  const heard: (FeedEvent & { at: string })[] = [];
+  const h = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  h.deps.onFeed = (e) => heard.push(e);
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as FeedEvent & { at: string });
+  assert.deepEqual(lines.map((l) => l.type), heard.map((l) => l.type), "a listener hears every line the file gets");
+  const roles = (state: string, role: string) => lines.filter((l) => l.type === "role" && l.role === role && l.state === state).length;
+  for (const role of ["inventor", "judge", "launch_writer", "builder"]) {
+    assert.ok(roles("start", role) >= 1, `${role} was reported working`);
+    assert.equal(roles("start", role), roles("end", role), `${role}: every start has its end`);
+  }
+  assert.ok(lines.some((l) => l.type === "judge_scored" && l.feasibility === 8));
+  const slug = r.built[0]!.idea.id;
+  const ready = lines.find((l) => l.type === "handoff_ready") as Extract<FeedEvent, { type: "handoff_ready" }>;
+  assert.equal(ready.idea, slug);
+  assert.equal(ready.bytes, fs.statSync(path.join(r.runDir, slug, "HANDOFF.html")).size);
+  assert.ok(lines.some((l) => l.type === "build_started" && l.floor === 1) && lines.some((l) => l.type === "build_finished" && l.ok === true));
+  const wire = lines.map((l) => toWire("run1", l)).filter(Boolean);
+  assert.ok(wire.length >= lines.length - 1, "every line the run writes can go out as a wire event");
+  assert.ok(wire.every((e) => !JSON.stringify(e).includes(r.runDir)), "no local path is in any of them");
+});
+
+test("--remote is off unless asked for, and the link answers the new command and says what kind of terminal it is", () => {
+  assert.equal((parseVentureArgs([]) as { remote: boolean }).remote, false);
+  assert.equal((parseVentureArgs(["--remote"]) as { remote: boolean }).remote, true);
+  assert.match(parseVentureArgs(["--help"]) as string, /--remote\s+Put this run on your paired phone/);
+  const client = fs.readFileSync("src/remote/client.ts", "utf8").replace(/\r\n/g, "\n");
+  assert.match(client, /case "venture\.fetch_handoff":\n\s+this\.handlers\?\.onFetchHandoff\?\.\(String\(p\.runId \?\? ""\), String\(p\.idea \?\? ""\)\);/);
+  assert.match(client, /purpose\?: "venture";/);
+  assert.match(client, /this\.handlers\?\.onPhonePaired\?\.\(\);/);
+  const remote = fs.readFileSync("src/venture/remote.ts", "utf8").replace(/\r\n/g, "\n");
+  assert.match(remote, /purpose: "venture"/);
+  assert.match(remote, /allowAnswer: false/, "the link takes no answers");
+  assert.match(remote, /onFetchHandoff: \(runId, idea\) => \{\n\s+const got = readHandoff\(o\.outDir, wire\.runs, runId, idea\);/);
+  assert.doesNotMatch(remote, /repoRoot/, "the venture terminal keeps no history log and takes no uploads");
+});

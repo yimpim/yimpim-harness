@@ -18,10 +18,13 @@ import { braveSearcher, type BraveMode } from "./brave.js";
 import { DEFAULT_BUILD_BUDGET, DEFAULT_RUN_BUDGET, MIN_OUTSIDE_BUILD } from "./funnel.js";
 import { buildFromCandidate, runVenture, type Deps, type ResearchPlan } from "./runner.js";
 import { parseBuildTarget, type Candidate } from "./candidates.js";
+import { connectVentureLink, type VentureLink } from "./remote.js";
 import { BRAVE_NOTICE, readPreferences, shouldShowBraveNotice, writePreferences } from "./preferences.js";
 import readline from "node:readline/promises";
 
 export interface VentureArgs {
+  /** Put this run on the phone link: it appears as a terminal and its progress is sent. */
+  remote: boolean;
   /** Build one candidate an earlier run saved, with no search: --build <run-id>/<idea-slug>. */
   buildFrom?: { runId: string; slug: string };
   /** Ask before each build: yes, no, or pick another candidate. */
@@ -97,6 +100,7 @@ const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas
   --confirm-build  Ask before each build [y/N/pick-other]: yes builds it, no stops (the candidates stay saved), pick-other chooses another candidate. Needs a terminal.
   --max-parallel  Builds that run at once (1 to 4, default 1). They share the build allowance.
   --continue-within-budget  Build the best idea first, then pull the next one that cleared the bar while at least $2 of the build allowance is left.
+  --remote     Put this run on your paired phone: it shows up as its own terminal and sends the run's progress. Needs YIMPIM Pro linked (yimpim link). The phone can watch and fetch hand-off pages, not change anything.
   --dismiss-brave-notice  Never show the note about Brave Search again (kept in <out>/preferences.json).
   --no-screenshot  Do not take a still picture of each built site for its hand-off page.
   The Venture Studio skill must be on first: yimpim config set venture.enabled true
@@ -148,7 +152,7 @@ ${HELP}`;
   if (!(braveMax >= 0 && braveMax <= 500)) return "--brave-max must be from 0 to 500.";
   if (!(bravePerIdea >= 1 && bravePerIdea <= 6)) return "--brave-per-idea must be from 1 to 6.";
   if (!(braveCost >= 0 && braveCost <= 0.05)) return "--brave-cost must be from 0 to 0.05 dollars.";
-  return { ...(buildFrom ? { buildFrom } : {}), confirmBuild: argv.includes("--confirm-build"), maxParallel, continueWithinBudget: argv.includes("--continue-within-budget"), dismissBraveNotice: argv.includes("--dismiss-brave-notice"), screenshot: !argv.includes("--no-screenshot"), ...(buildBudget !== undefined ? { buildBudget } : {}), noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, bravePool, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic"), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
+  return { remote: argv.includes("--remote"), ...(buildFrom ? { buildFrom } : {}), confirmBuild: argv.includes("--confirm-build"), maxParallel, continueWithinBudget: argv.includes("--continue-within-budget"), dismissBraveNotice: argv.includes("--dismiss-brave-notice"), screenshot: !argv.includes("--no-screenshot"), ...(buildBudget !== undefined ? { buildBudget } : {}), noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, bravePool, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic"), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
 }
 
 /** The gate before a build, in the terminal: [y/N/pick-other]. Anything but yes, or a pick, is no. */
@@ -243,6 +247,35 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     sweep: sweepWorkspace,
     log: (line) => console.log(line),
   };
+  let link: VentureLink | null = null;
+  let runIdOverride: string | undefined;
+  const closeLink = async (): Promise<void> => {
+    await link?.close();
+  };
+  if (args.remote) {
+    const id = args.buildFrom?.runId ?? new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    link = await connectVentureLink({
+      runId: id,
+      outDir: args.outDir,
+      log: (l) => console.log(l),
+      shareHostname: config.remote.shareHostname,
+      waitForPairMs: 90_000,
+      showPairing: async (url) => {
+        console.log("\n[VENTURE] Scan this with the YIMPIM app to follow the run on your phone (waiting up to 90 seconds):");
+        try {
+          const qr: any = await import("qrcode-terminal");
+          await new Promise<void>((resolve) => (qr.default ?? qr).generate(url, { small: true }, (code: string) => (console.log(code), resolve())));
+        } catch {
+          console.log("(QR renderer unavailable.)");
+        }
+        console.log(`If you cannot scan, open:\n  ${url}\n`);
+      },
+    });
+    if (link) {
+      deps.onFeed = (e) => link!.onFeed(e);
+      runIdOverride = id;
+    }
+  }
   if (args.confirmBuild) {
     deps.confirm = async ({ candidate, others }) => askToBuild(candidate, others);
   }
@@ -253,6 +286,8 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     } catch (err) {
       console.error(`[VENTURE] ${(err as Error).message}`);
       return 1;
+    } finally {
+      await closeLink();
     }
   }
   const prefs = readPreferences(args.outDir);
@@ -260,7 +295,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   if (args.dismissBraveNotice) {
     console.log(writePreferences(args.outDir, { hideBraveDisclaimer: true }) ? "[VENTURE] The Brave Search note is hidden from now on." : "[VENTURE] Could not save that preference.");
   }
-  const runId = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const runId = runIdOverride ?? new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   console.log(`[VENTURE] Run ${runId}. Budget ${args.budget.toFixed(2)} dollars${args.buildBudget ? ` (${args.buildBudget.toFixed(2)} of it for building)` : ""}, up to ${args.ideas} ideas a round, ${args.rounds} rounds, ${args.survivors} to build. Nothing will be posted or sent.`);
   const plan = researchPlan(args, !!process.env.BRAVE_API_KEY);
   if (plan.brave) console.log(`[VENTURE] Brave Search is on: up to ${plan.brave.maxSearches} searches, ${plan.brave.perIdea} per idea.`);
@@ -272,7 +307,12 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     console.error("The evidence folder has no readable .txt, .md, .csv, .json or .log files with enough text.");
     return 1;
   }
-  const result = await runVenture({ ...args, runId, research: { ...plan, local }, models: { generator, advisor, judges, scout: scoutModels } }, deps);
+  let result;
+  try {
+    result = await runVenture({ ...args, runId, research: { ...plan, local }, models: { generator, advisor, judges, scout: scoutModels } }, deps);
+  } finally {
+    await closeLink();
+  }
   return args.ideasOnly || result.built.some((b) => b.build?.ok) ? 0 : 2;
 }
 
