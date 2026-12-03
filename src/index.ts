@@ -422,6 +422,7 @@ Press Tab after typing a command's start (e.g. "/mo") to complete it.
   /files-per-phase  How many files one plan phase may change (1-8), e.g. /files-per-phase 2
   /model-sort       How OpenRouter picks a backend per call (default/throughput/price/latency)
   /api-key          Rotate your OpenRouter key (desktop only)
+  /venture          Venture Studio: turn it on, set it up, or start a run
   /brave-key        Add, replace or remove your Brave Search key (Venture Studio)
   /ask              Ask a question, read-only — nothing gets changed
   /status           Models, settings and readiness for this repo
@@ -4285,7 +4286,20 @@ async function buildAlreadyInspectedSection(
   return inspectionCache.section(repoRoot, (file, start, end) => agentTools.readFile(file, start, end));
 }
 
+/** Where the idle prompt's last line came from, so a command that needs the computer's own terminal can refuse one sent from the phone. */
+let idleAnswerSource: "terminal" | "phone" | "timeout" | "model" = "terminal";
+const cameFromPhone = (): boolean => idleAnswerSource === "phone";
+runControl.onQuestionAnswered((q, _answer, by) => {
+  if (q.idle) idleAnswerSource = by;
+});
+
 async function main(): Promise<void> {
+  // `yimpim venture ...` takes its own flags (--budget, --remote), which the general argument reader does not know, so it is handed the rest as written.
+  if (process.argv[2] === "venture") {
+    const { ventureCommand } = await import("./venture/setup.js");
+    process.exitCode = await ventureCommand(process.argv.slice(3));
+    return;
+  }
   const args = parseArgs(process.argv.slice(2));
 
   // Must happen before any output: this rebinds console.* to stderr so stdout
@@ -6185,6 +6199,7 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
         // the phone would sit idle until a LATER iteration's prompt (which
         // finally started AFTER remote?.connected had flipped true) came
         // around and used askAnywhere for the first time.
+        idleAnswerSource = "terminal";
         const rawInput = await askAnywhere(
           {
             id: `task_${runId}_${Date.now()}`,
@@ -6282,13 +6297,32 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
           } finally {
             resumeInput();
           }
+        } else if (trimmed === "/venture" || trimmed.startsWith("/venture ")) {
+          const words = trimmed.slice("/venture".length).trim().split(/\s+/).filter(Boolean);
+          const { ventureCommand, phoneMayRun } = await import("./venture/setup.js");
+          if (cameFromPhone() && !phoneMayRun(words)) {
+            console.log("[VENTURE] That needs the terminal on your computer (it asks questions or starts a long run). /venture status, on, off and help work from the phone; starting a run from the phone is not built yet.");
+          } else {
+            pauseInput();
+            try {
+              await ventureCommand(words);
+            } finally {
+              resumeInput();
+            }
+          }
         } else if (trimmed === "/brave-key" || trimmed.startsWith("/brave-key ")) {
-          pauseInput();
-          try {
-            const { braveKeyCommand } = await import("./venture/setup.js");
-            await braveKeyCommand(trimmed.slice("/brave-key".length).trim() || undefined);
-          } finally {
-            resumeInput();
+          const sub = trimmed.slice("/brave-key".length).trim() || undefined;
+          const { braveKeyCommand } = await import("./venture/setup.js");
+          // Adding a key is typed masked on the computer; a key is never asked for, or sent, over the phone link.
+          if (cameFromPhone() && sub !== "status") {
+            console.log("[VENTURE] A key is typed on your computer, never over the phone link. /brave-key status works from the phone.");
+          } else {
+            pauseInput();
+            try {
+              await braveKeyCommand(sub);
+            } finally {
+              resumeInput();
+            }
           }
         } else if (trimmed === "/api-key") {
           pauseInput();

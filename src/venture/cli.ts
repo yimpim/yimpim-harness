@@ -79,7 +79,7 @@ export function researchPlan(a: Pick<VentureArgs, "budget" | "webScout" | "evide
 }
 
 const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas 6] [--survivors 2] [--topic "seed"] [--rounds 3] [--bar 6] [--on-fail cancel|dossier] [--evidence folder] [--web-scout|--no-web-scout] [--no-brave] [--out .ventures]
-  --budget     Hard dollar cap for the whole run (default 6). No model call is made that could pass it.
+  --budget     Hard dollar cap for the whole run (default 6, or what /venture saved). No model call is made that could pass it.
   --build-budget  Dollars kept for building, apart from research and judging (default 5 when the budget is 6 or more; a smaller budget splits 40/40/20). The budget must exceed it by at least 1.
   --ideas      Most ideas to look for in a round (default 6, at most 20).
   --survivors  How many get built (default 2, at most 4).
@@ -105,21 +105,22 @@ const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas
   --remote     Put this run on your paired phone: it shows up as its own terminal and sends the run's progress. Needs YIMPIM Pro linked (yimpim link). The phone can watch and fetch hand-off pages, not change anything.
   --dismiss-brave-notice  Never show the note about Brave Search, or ask for a key, again (kept in <out>/preferences.json). Add or change the key any time with "yimpim brave-key".
   --no-screenshot  Do not take a still picture of each built site for its hand-off page.
-  The Venture Studio skill must be on first: yimpim config set venture.enabled true
+  The Venture Studio skill must be on first: /venture in a session, or yimpim venture on (or yimpim config set venture.enabled true)
   --out        Where runs are written (default .ventures, which git ignores).`;
 
-export function parseVentureArgs(argv: string[]): VentureArgs | string {
+export function parseVentureArgs(argv: string[], defaults: { budget: number; buildBudget: number } = { budget: DEFAULT_RUN_BUDGET, buildBudget: DEFAULT_BUILD_BUDGET }): VentureArgs | string {
   const get = (name: string): string | undefined => {
     const i = argv.indexOf(`--${name}`);
     return i >= 0 ? argv[i + 1] : undefined;
   };
   if (argv.includes("--help") || argv.includes("-h")) return HELP;
-  const budget = get("budget") === undefined ? DEFAULT_RUN_BUDGET : Number(get("budget"));
+  const budget = get("budget") === undefined ? defaults.budget : Number(get("budget"));
   if (!Number.isFinite(budget) || budget <= 0) return `--budget must be a number of dollars (for example --budget 20).
 
 ${HELP}`;
   const buildGiven = get("build-budget") !== undefined;
-  const buildBudget = buildGiven ? Number(get("build-budget")) : budget >= DEFAULT_RUN_BUDGET ? DEFAULT_BUILD_BUDGET : undefined;
+  // Without --build-budget the saved build allowance is used when this run's cap leaves at least a dollar beyond it; a smaller cap splits by proportion.
+  const buildBudget = buildGiven ? Number(get("build-budget")) : budget - defaults.buildBudget >= MIN_OUTSIDE_BUILD ? defaults.buildBudget : undefined;
   if (buildGiven && !(buildBudget! > 0)) return "--build-budget must be a number of dollars above 0.";
   if (buildGiven && budget - buildBudget! < MIN_OUTSIDE_BUILD) return `--budget must be at least ${MIN_OUTSIDE_BUILD} dollar more than --build-budget, so research and judging do not use the build allowance.`;
   const buildSpec = get("build");
@@ -181,16 +182,16 @@ async function askToBuild(candidate: Candidate, others: Candidate[]): Promise<"y
 }
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
-  const args = parseVentureArgs(argv);
+  const { config } = resolveConfig({ repoRoot: process.cwd() });
+  const args = parseVentureArgs(argv, { budget: config.venture.budget, buildBudget: config.venture.buildBudget });
   if (typeof args === "string") {
     console.log(args);
     return argv.includes("--help") || argv.includes("-h") ? 0 : 1;
   }
-  const { config } = resolveConfig({ repoRoot: process.cwd() });
   if (!config.venture.enabled) {
     // At a terminal the person is asked; anywhere else this says how to turn it on.
     if (!(await enableVenture())) {
-      console.error("The Venture Studio skill is off. Turn it on with: yimpim config set venture.enabled true");
+      console.error("The Venture Studio skill is off. Turn it on with: /venture in a session, yimpim venture on, or yimpim config set venture.enabled true");
       return 1;
     }
     config.venture.enabled = true;

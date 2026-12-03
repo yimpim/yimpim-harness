@@ -159,6 +159,9 @@ export const ConfigSchema = z.object({
     .object({
       // The Venture Studio skill: a budget-capped runner that finds, judges and builds small software ideas. Off until switched on.
       enabled: z.boolean().default(false),
+      // The most one run may spend, in dollars, and how much of it is kept for building. A run's --budget and --build-budget override them.
+      budget: z.number().min(2).max(500).default(6),
+      buildBudget: z.number().positive().max(500).default(5),
     })
     .prefault({}),
   uiDesign: z

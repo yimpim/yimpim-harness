@@ -172,6 +172,20 @@ export const SETTINGS: SettingDef[] = [
     description: "Turns on the Venture Studio skill (npm run venture): it finds, judges and builds small software ideas within a dollar cap. Off by default. Turning it on also shows the Scout and Inventor model settings.",
   },
   {
+    key: "venture.budget",
+    type: "number",
+    group: "Venture Studio",
+    requires: "venture.enabled",
+    description: "The most one Venture Studio run may spend, in dollars (default 6). No model call is made that could pass it. A run's --budget overrides it.",
+  },
+  {
+    key: "venture.buildBudget",
+    type: "number",
+    group: "Venture Studio",
+    requires: "venture.enabled",
+    description: "How much of that is kept for building the ideas that clear the bar (default 5). The rest finds and judges ideas and writes the launch kits. It must leave at least a dollar.",
+  },
+  {
     key: "models.scout",
     type: "string[]",
     group: "Models",

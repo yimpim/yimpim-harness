@@ -30,6 +30,7 @@ export const DESKTOP_SLASH_COMMANDS: SlashCommand[] = [
   { cmd: "/model-sort", desc: "How OpenRouter picks a backend per call" },
   { cmd: "/files-per-phase", desc: "How many files one plan phase may change" },
   { cmd: "/api-key", desc: "Rotate your OpenRouter key" },
+  { cmd: "/venture", desc: "Venture Studio: turn it on, set it up, or start a run" },
   { cmd: "/brave-key", desc: "Add, replace or remove your Brave Search key (Venture Studio)" },
   { cmd: "/ask", desc: "Ask a question, read-only — nothing gets changed" },
   { cmd: "/status", desc: "Models, settings and readiness for this repo" },

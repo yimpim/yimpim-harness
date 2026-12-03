@@ -112,6 +112,7 @@ IN A SESSION
     /link             Link this machine to YIMPIM Pro (cloud-tunnel lease)
     /model            Change the model for one role
     /api-key          Rotate your OpenRouter key
+    /venture          Venture Studio: turn it on, set it up, or start a run
     /brave-key        Add, replace or remove your Brave Search key (Venture Studio)
     /ask              Ask a question, read-only — nothing gets changed
     /status           Models, settings and readiness
@@ -121,6 +122,7 @@ IN A SESSION
     /exit             Quit
 
 OTHER COMMANDS
+  yimpim venture            Venture Studio: turn it on, set it up, or start a run (venture run --budget 6)
   yimpim brave-key          Add, replace or remove your Brave Search key for Venture Studio (set | clear | status)
   yimpim doctor             What works here, what a run will cost, and the state of this machine's toolchains
   yimpim setup-env          Install the toolchains a new machine needs (Node, Python, Java, Android, Flutter, Playwright); --dry-run shows it first
