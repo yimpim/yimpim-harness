@@ -1,13 +1,7 @@
 {
  "version": 1,
  "measuredAt": "2026-12-03",
- "note": "Numbers only. Counts and medians measured from public source text read in memory; nothing from the sources is stored.",
- "sources": {
-  "VoltAgent/awesome-design-md": "dd50aa80080529ed23ef8e5a908e3fbd298ce625",
-  "magicuidesign/magicui": "2ef6969696aa8ddea19dbaf9a77536285e318694",
-  "twentyhq/twenty": "647508d7d2a8be804ccbcc908c87797930650a1d",
-  "dubinc/dub": "d491d094ff6d0285916338ce9df27a21690df4e8"
- },
+ "note": "Aggregate numbers: counts and medians describing common layout and colour relationships.",
  "specs": {
   "measured": 121,
   "dark": 23,

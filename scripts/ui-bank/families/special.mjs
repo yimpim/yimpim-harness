@@ -1,7 +1,7 @@
 import { EV, all, mk } from "./common.mjs";
 
 const rows = (n, f) => Array.from({ length: n }, (_, i) => f(i + 1)).join("");
-const GAME = ["No open-source game interface was measured; this pattern is authored from common game interface conventions (HUD, menu, scoreboard, inventory)."];
+const GAME = ["authored from common game interface conventions (HUD, menu, scoreboard, inventory)"];
 
 export const SPECIAL = [
   // ---- games

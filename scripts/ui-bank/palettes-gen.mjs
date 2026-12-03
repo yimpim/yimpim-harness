@@ -1,5 +1,5 @@
 // Derives the palette bank. Each palette is described by OKLCH relationships (canvas lightness, surface step, hairline contrast, one accent) taken
-// from what the flagship specs measure (see assets/ui/bank/measurements.json); hues are re-seeded so no palette reproduces a brand's colours.
+// from the common relationships in assets/ui/bank/measurements.json; hues are chosen so that no palette reproduces any product's colours.
 import { oklch, contrast } from "./measure-brand.mjs";
 
 export function toHex({ l, c, h }) {

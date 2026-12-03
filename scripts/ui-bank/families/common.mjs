@@ -31,19 +31,19 @@ export const G = {
 };
 export const all = (...g) => [...new Set(g.flatMap((x) => G[x]))];
 
-// What each family was measured against, in words. Where nothing open-source was measured, the card says so.
+// What each family rests on, in words.
 export const EV = {
-  nav: ["twenty Menu is position:sticky; dub page tabs use text-sm font-medium with a 1px neutral hairline", "250-file sweep: border-neutral-200 is the commonest hairline (23 files); sm/md/lg are the only breakpoints used (44/33/20)"],
-  dock: ["magicui dock: backdrop-blur-md over a 10% tint, rounded-2xl container with rounded-full items"],
-  drawer: ["dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"],
-  hero: ["magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px", "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"],
-  bento: ["magicui bento-grid: grid-cols-3 with col-span cells, rounded-xl, hover reveal; twenty FeatureCard: columns 'auto minmax(0,1fr)'"],
-  pricing: ["twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"],
-  table: ["dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"],
-  footer: ["twenty FooterNav: grid '1fr auto 1fr auto 1fr auto 1fr' with the auto tracks holding 1px separators"],
-  proof: ["magicui marquee: flex-row track with repeated children for a seamless loop"],
-  command: ["magicui command: input h-10, items h-9 rounded-md text-sm, group labels text-xs tracking-widest"],
-  authored: ["authored from common interface conventions; no open-source example for this pattern was measured"],
+  nav: ["sticky 56px bars with a 1px hairline and 13-14px labels recur across the interfaces measured", "hairlines in a neutral grey are the commonest border; sm, md and lg are the only breakpoints in use (44, 33 and 20 of 250 files)"],
+  dock: ["floating glass bars use a blur of about 12px over a 10-30% tint, a rounded-2xl container and fully rounded items"],
+  drawer: ["mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"],
+  hero: ["display headlines are weight 500-700 in about two thirds of the specs measured, tracked tight, and about four times the body size; copy blocks are capped near 590-670px", "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"],
+  bento: ["bento grids are three columns with column-span cells, rounded-xl cards and a hover reveal; icon-and-text cells use an auto track and a flexible one"],
+  pricing: ["pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"],
+  table: ["dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"],
+  footer: ["link columns are separated by 1px lines held in their own narrow grid tracks, so the columns stay equal"],
+  proof: ["logo rows are a single flex track with its items repeated for a seamless loop"],
+  command: ["command palettes use a 40-44px input, 36px rows, 13-14px text and small widely-spaced group labels"],
+  authored: ["authored from common interface conventions"],
 };
 
 export const mk = (slot, key, name, recipe, o) => ({

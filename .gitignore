@@ -38,3 +38,7 @@ verify-tmp.txt
 
 # The harness writes a live checklist here in every project it works on; it is never part of this repo
 PROGRESS.md
+
+# UI bank: dev-time inputs that stay on this machine (what to measure, and the measured reference)
+scripts/ui-bank/sources.local.json
+scripts/ui-bank/data/

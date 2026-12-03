@@ -1,4 +1,3 @@
-import { raw } from "./lib.mjs";
 
 // ---- tiny front-matter reader: indentation maps, "key: value", quoted strings. Nothing is executed or evaluated.
 export function frontMatter(md) {
@@ -77,18 +76,4 @@ export function measure(brand, md) {
     colorKeys: keys.length, displaySize: display?.size, displayLetterSpacing: display?.ls, displayWeight: display?.w, bodySize: body?.size,
     scaleRatio: display && body ? +(display.size / body.size).toFixed(1) : null, families: fams.slice(0, 3), displayKind: display?.fam ? famKind(display.fam) : null, bodyKind: body?.fam ? famKind(body.fam) : null,
   };
-}
-
-const brands = ["linear.app", "stripe", "vercel", "raycast", "ramp", "supabase", "airbnb", "spotify", "uber"];
-if (process.argv[1]?.endsWith("measure-brand.mjs")) {
-  const out = [];
-  for (const b of brands) {
-    try {
-      const md = await raw("VoltAgent", "awesome-design-md", "HEAD", `design-md/${b}/DESIGN.md`, { max: 120000 });
-      out.push(measure(b, md));
-    } catch (e) {
-      out.push({ brand: b, error: e.message });
-    }
-  }
-  console.log(JSON.stringify(out, null, 1));
 }
