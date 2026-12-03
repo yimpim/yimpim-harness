@@ -164,9 +164,9 @@ test("brave-key is a command, with help text, a slash command, and a place in th
   assert.match(index, /trimmed === "\/brave-key" \|\| trimmed\.startsWith\("\/brave-key "\)/);
   assert.match(index, /args\.command === "brave-key"/);
   const cli = fs.readFileSync("src/venture/cli.ts", "utf8").replace(/\r\n/g, "\n");
-  assert.match(cli, /if \(!args\.buildFrom && !args\.noBrave\) await offerBraveKey\(args\.outDir\);/, "a run asks once, and a build from saved candidates never does");
+  assert.match(cli, /if \(!args\.buildFrom && !args\.noBrave && !hooks\.unattended\) await offerBraveKey\(args\.outDir\);/, "a run asks once, and a build from saved candidates or a run started from a phone never does");
   assert.doesNotMatch(cli.replace(/Brave key saved[^\n]*/g, ""), /process\.env\.BRAVE_API_KEY/, "the run reads the saved key, with the environment variable still first");
-  assert.match(cli, /if \(!\(await enableVenture\(\)\)\)/);
+  assert.match(cli, /if \(hooks\.unattended \|\| !\(await enableVenture\(\)\)\)/);
 });
 
 // ------------------------------------------------------------------------------------------------ /venture

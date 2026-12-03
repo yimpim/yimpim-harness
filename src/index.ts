@@ -196,6 +196,7 @@ import { RemoteSession, SessionLimitError } from "./remote/client.js";
 import { buildSessionHello } from "./remote/hello.js";
 import { PendingQuestion, RemoteStatus } from "./remote/protocol.js";
 import { translateForRemote } from "./remoteEventTranslator.js";
+import { PhoneVentureSession, WAKE_LINE } from "./venture/phoneSession.js";
 import { PlannerStage } from "./plannerStage.js";
 import { ensureGitRepo } from "./ensureGitRepo.js";
 import { InspectionCache } from "./inspectionCache.js";
@@ -2000,6 +2001,19 @@ async function connectRemote(
     repoRoot,
   });
 
+  // The venture half of this session: what a phone asks for waits in a queue of its own while a task runs, and runs when the prompt is free.
+  phoneVentures = new PhoneVentureSession({
+    push: (kind, payload) => session.push(kind, payload),
+    idle: () => runControl.pending().some((q) => q.idle),
+    wake: (text) => void runControl.provideForNextQuestion(text),
+    handoff: (runId, idea, got) => ("html" in got ? session.pushHandoff(runId, idea, got.html) : session.pushHandoffUnavailable(runId, idea, got.reason)),
+    outDir: () => path.resolve(".ventures"),
+    stopReason: () => (runControl.isAborted ? "stopped from the phone" : undefined),
+    // Asked on the terminal and the phone at once; "wait" means it is never answered for the person, however long it takes.
+    ask: (q) => askAnywhere({ id: `invest_${Date.now()}`, kind: "blocking", prompt: q.prompt, choices: q.choices, allowCustom: true, onNoAnswer: "wait", asWritten: true, fallback: q.fallback, askedAt: new Date().toISOString() }, `${q.prompt}\n(an amount such as 5, or no) > `),
+    log: (line) => console.log(line),
+  });
+
   try {
     // "attach" and "answer" are separate protocol messages with no explicit
     // link between them, so an image sent alongside a phone answer is
@@ -2028,7 +2042,12 @@ async function connectRemote(
     };
 
     const pairingUrl = await session.start(runId, path.basename(repoRoot), {
-      onAbort: (reason) => runControl.requestAbort(reason || "phone"),
+      ...(phoneVentures ? phoneVentures.handlers() : {}),
+      onAbort: (reason) => {
+        // A Stop also throws away anything a phone left waiting to start: it must not run after the person said stop.
+        phoneVentures?.clear("stopped from the phone");
+        runControl.requestAbort(reason || "phone");
+      },
       onHoldQuestion: (questionId) => runControl.touch(questionId),
       onStepDone: (step, done) => markManualStep?.(step, done),
       onAnswer: (questionId, answer) => {
@@ -4286,6 +4305,9 @@ async function buildAlreadyInspectedSection(
   return inspectionCache.section(repoRoot, (file, start, end) => agentTools.readFile(file, start, end));
 }
 
+/** What a paired phone has asked a venture session for (a run, a task on an idea): kept here so the idle loop can run it when the session is free. */
+let phoneVentures: PhoneVentureSession | undefined;
+
 /** Where the idle prompt's last line came from, so a command that needs the computer's own terminal can refuse one sent from the phone. */
 let idleAnswerSource: "terminal" | "phone" | "timeout" | "model" = "terminal";
 const cameFromPhone = (): boolean => idleAnswerSource === "phone";
@@ -6200,6 +6222,11 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
         // finally started AFTER remote?.connected had flipped true) came
         // around and used askAnywhere for the first time.
         idleAnswerSource = "terminal";
+        // Something a phone asked for while a task was running (a venture, a task on an idea) runs now, before the prompt asks for more.
+        if (phoneVentures?.queue.waiting) {
+          await phoneVentures.runWaiting();
+          continue;
+        }
         const rawInput = await askAnywhere(
           {
             id: `task_${runId}_${Date.now()}`,
@@ -6297,6 +6324,9 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
           } finally {
             resumeInput();
           }
+        } else if (trimmed === WAKE_LINE) {
+          // A phone started something while the prompt was idle: this line only wakes the loop.
+          await (phoneVentures?.runWaiting() ?? Promise.resolve(false));
         } else if (trimmed === "/venture" || trimmed.startsWith("/venture ")) {
           const words = trimmed.slice("/venture".length).trim().split(/\s+/).filter(Boolean);
           const { ventureCommand, phoneMayRun } = await import("./venture/setup.js");

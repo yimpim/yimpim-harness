@@ -1,0 +1,159 @@
+/**
+ * The venture side of a live session that has a phone paired: it takes what the phone asks for (a run, a task on an idea, a rename, a cancel),
+ * keeps what has to wait in a queue of its own while a task is running, runs it when the session is idle again, and tells the phone where each
+ * thing stands. The session's own prompt stays blocked while any of it runs, exactly as for any other task.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import type { RemoteHandlers } from "../remote/client.js";
+import { runFollowUp } from "./followup.js";
+import { renameIdea } from "./identity.js";
+import { candidateIn, checkStart, ideaDir, investAnswer, investQuestion, PhoneQueue, startArgv, type TaskParams } from "./phone.js";
+import { ventureEnabled } from "./setup.js";
+import { readHandoff, toWire } from "./wire.js";
+
+export interface PhoneCtx {
+  push(kind: string, payload: Record<string, unknown>): void;
+  /** The session is at its idle prompt, waiting for something to do. */
+  idle(): boolean;
+  /** Wakes the idle prompt with a line, so the loop comes round and runs what is waiting. */
+  wake(text: string): void;
+  /** Sends a build's hand-off page in pieces, or says why it cannot be had. */
+  handoff(runId: string, idea: string, got: { html: string } | { reason: string }): void;
+  /** Where runs are kept. */
+  outDir(): string;
+  /** A reason to stop now (a person pressed Stop), or nothing. */
+  stopReason(): string | undefined;
+  /** Asks a person, on every surface at once. It is never answered for them. */
+  ask(q: { prompt: string; choices: string[]; fallback: string }): Promise<string>;
+  log(line: string): void;
+  /** Test seam: runs the venture command. */
+  runMain?: (argv: string[], hooks: import("./cli.js").MainHooks) => Promise<number>;
+}
+
+/** The line that wakes the idle prompt to run what is queued. */
+export const WAKE_LINE = "/venture phone-start";
+
+export class PhoneVentureSession {
+  readonly queue = new PhoneQueue();
+  /** The idea a task is running on, or "" while a venture run is going. */
+  private running: string | undefined;
+
+  constructor(private readonly ctx: PhoneCtx) {}
+
+  /** Handlers to add to the session's phone handlers. */
+  handlers(): Pick<RemoteHandlers, "onVentureStart" | "onVentureCancelStart" | "onVentureTask" | "onVentureRename" | "onFetchHandoff"> {
+    return {
+      onVentureStart: (raw) => {
+        const checked = checkStart(raw);
+        if (!checked.ok) return this.ctx.push("venture.start_state", { state: "refused", reason: checked.reason });
+        if (!ventureEnabled()) return this.ctx.push("venture.start_state", { state: "refused", reason: "Venture Studio is off. Turn it on at the computer with /venture on." });
+        const r = this.queue.offer({ kind: "venture", params: checked.params }, !this.ctx.idle());
+        this.ctx.push("venture.start_state", r.state === "refused" ? { state: "refused", reason: r.reason } : { state: r.state });
+        if (r.state === "starting") this.ctx.wake(WAKE_LINE);
+      },
+      onVentureTask: (raw) => {
+        const t: TaskParams = { runId: raw.runId, idea: raw.idea, text: String(raw.text ?? "").slice(0, 2000).trim(), allowance: Number(raw.allowance) };
+        const refuse = (reason: string): void => this.ctx.push("venture.task_state", { runId: t.runId, idea: t.idea, state: "refused", reason });
+        if (!ventureEnabled()) return refuse("Venture Studio is off. Turn it on at the computer with /venture on.");
+        if (!t.text) return refuse("Say what to do.");
+        if (!(t.allowance >= 0.5 && t.allowance <= 500)) return refuse("The allowance must be from $0.50 to $500.");
+        if (!ideaDir(this.ctx.outDir(), t.runId, t.idea)) return refuse("That idea has no folder here.");
+        const r = this.queue.offer({ kind: "task", params: t }, !this.ctx.idle());
+        this.ctx.push("venture.task_state", { runId: t.runId, idea: t.idea, ...(r.state === "refused" ? { state: "refused", reason: r.reason } : { state: r.state }) });
+        if (r.state === "starting") this.ctx.wake(WAKE_LINE);
+      },
+      onVentureCancelStart: () => {
+        const job = this.queue.peek();
+        if (!this.queue.cancel() || !job) return;
+        if (job.kind === "venture") this.ctx.push("venture.start_state", { state: "cancelled" });
+        else this.ctx.push("venture.task_state", { runId: job.params.runId, idea: job.params.idea, state: "cancelled" });
+      },
+      onVentureRename: (p) => {
+        const dir = ideaDir(this.ctx.outDir(), p.runId, p.idea);
+        if (!dir) return this.ctx.push("command.refused", { verb: "venture.rename", reason: "That idea has no folder here." });
+        if (this.running === p.idea) return this.ctx.push("command.refused", { verb: "venture.rename", reason: "That idea is being worked on. Rename it when the floor is quiet." });
+        const r = renameIdea(path.join(path.resolve(this.ctx.outDir()), p.runId), p.idea, p.name);
+        if (!r.ok) return this.ctx.push("command.refused", { verb: "venture.rename", reason: r.reason });
+        this.ctx.push("venture.renamed", { runId: p.runId, idea: p.idea, name: r.name, previous: r.previous, files: r.files, mentions: r.mentions });
+      },
+      onFetchHandoff: (runId, idea) => {
+        const root = path.resolve(this.ctx.outDir());
+        let known = new Set<string>();
+        try {
+          known = new Set(fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
+        } catch {
+          // no runs yet
+        }
+        const got = readHandoff(root, known, runId, idea);
+        this.ctx.handoff(runId, idea, got);
+      },
+    };
+  }
+
+  /** Stop, or the end of the session: nothing waiting is run later. */
+  clear(reason: string): void {
+    const job = this.queue.peek();
+    if (!this.queue.cancel() || !job) return;
+    if (job.kind === "venture") this.ctx.push("venture.start_state", { state: "cancelled", reason });
+    else this.ctx.push("venture.task_state", { runId: job.params.runId, idea: job.params.idea, state: "cancelled", reason });
+  }
+
+  /** Runs what is waiting. Returns whether there was anything. The caller holds the prompt for as long as this takes. */
+  async runWaiting(): Promise<boolean> {
+    const job = this.queue.take();
+    if (!job) return false;
+    if (job.kind === "venture") {
+      this.running = "";
+      this.ctx.push("venture.start_state", { state: "starting" });
+      try {
+        const run = this.ctx.runMain ?? (async (argv, hooks) => (await import("./cli.js")).main(argv, hooks));
+        const code = await run(startArgv(job.params), {
+          unattended: true,
+          stopReason: () => this.ctx.stopReason(),
+          onFeed: (e, runId) => {
+            const w = toWire(runId, e);
+            if (w) this.ctx.push(w.kind, w.payload);
+          },
+          invest: async (o) => {
+            const q = investQuestion({ next: o.next, waiting: o.waiting, remaining: o.remaining, suggested: o.suggested });
+            return investAnswer(await this.ctx.ask(q));
+          },
+        });
+        this.ctx.push("venture.start_state", code === 0 || code === 2 ? { state: "done" } : { state: "refused", reason: "The run could not start. See the computer's terminal." });
+      } catch (err) {
+        this.ctx.push("venture.start_state", { state: "refused", reason: String((err as Error).message ?? err).slice(0, 200) });
+      } finally {
+        this.running = undefined;
+      }
+      return true;
+    }
+    const t = job.params;
+    this.running = t.idea;
+    this.ctx.push("venture.task_state", { runId: t.runId, idea: t.idea, state: "starting" });
+    try {
+      const r = await runFollowUp({
+        outDir: this.ctx.outDir(),
+        runId: t.runId,
+        idea: t.idea,
+        text: t.text,
+        allowance: t.allowance,
+        log: (l) => this.ctx.log(l),
+        stopReason: () => this.ctx.stopReason(),
+        onFeed: (e) => {
+          const w = toWire(t.runId, e);
+          if (w) this.ctx.push(w.kind, w.payload);
+        },
+      });
+      this.ctx.push("venture.task_state", { runId: t.runId, idea: t.idea, ...(r.ok ? { state: "done" } : { state: "failed", reason: r.reason ?? "It did not finish." }) });
+    } catch (err) {
+      this.ctx.push("venture.task_state", { runId: t.runId, idea: t.idea, state: "failed", reason: String((err as Error).message ?? err).slice(0, 200) });
+    } finally {
+      this.running = undefined;
+    }
+    return true;
+  }
+}
+
+/** The named candidate, for callers that need its name. */
+export const nameOf = (outDir: string, runId: string, idea: string): string => candidateIn(outDir, runId, idea)?.name ?? idea;

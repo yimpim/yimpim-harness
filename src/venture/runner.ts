@@ -73,6 +73,8 @@ export interface ResearchPlan {
 }
 
 export interface Deps {
+  /** Polled between steps and while a build runs: a reason to stop now (a person pressed Stop), or nothing. Whatever is already built stays. */
+  stopReason?(): string | undefined;
   /**
    * The build allowance is spent and ideas that cleared the bar are still waiting: asks a person whether to put in more money. The answer is
    * the dollars to add, or null for none. It is never answered on a person's behalf: with no one to ask, this is left out and the run stops.
@@ -134,6 +136,8 @@ export interface RunResult {
   rejected?: boolean;
   /** Dollars a person put in during the run, on top of the cap it started with. */
   invested?: number;
+  /** The run was stopped by a person before it finished. */
+  stopped?: boolean;
 }
 
 type Ask = (scope: Scope, role: Role, models: string[], system: string, user: string, reason: string) => Promise<string>;
@@ -205,6 +209,8 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     let braveUsed = 0;
     try {
       for (let n = 1; n <= maxRounds && passed.length === 0; n++) {
+        const halt = deps.stopReason?.();
+        if (halt) throw new RunStopped(halt);
         // Round 1 starts from the person's topic or one of the built-in angles. After a rejected round the Planner is made to pick a different corner, away from everything on the blacklist.
         let area = opts.topic ?? ANGLES[(n - 1) % ANGLES.length]!;
         if (n > 1 && blacklist.ideas.length > 0) {
@@ -390,8 +396,14 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
         }
       }
     } catch (err) {
-      if (!(err instanceof BudgetExceeded)) throw err;
-      result.stoppedBy = err.message;
+      if (err instanceof RunStopped) {
+        result.stopped = true;
+        result.stoppedBy = err.message;
+      } else if (err instanceof BudgetExceeded) {
+        result.stoppedBy = err.message;
+      } else {
+        throw err;
+      }
     }
     writeSafe(path.join(runDir, "evidence.json"), allPosts);
     const candidates = candidatesOf(everyone);
@@ -399,6 +411,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     for (const r of passed) feed.emit({ type: "idea_cleared_bar", idea: r.idea.id, name: r.idea.name, round: result.rounds.length });
     result.ranked = passed.length ? result.rounds.at(-1)!.ranked : [...everyone].sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
 
+    if (result.stopped) return finish(result, runDir, opts, budget, deps, `Stopped: ${result.stoppedBy}. What was found is saved in candidates.json; build any of it later with --build <run-id>/<idea-slug>.`);
     if (passed.length === 0) {
       result.rejected = true;
       if (opts.onFail === "dossier" && everyone.length > 0) await dossier(result, runDir, find, opts, ask, deps);
@@ -434,6 +447,14 @@ function instrument(deps: Deps, feed: Feed): Deps {
     }
   };
   return { ...deps, ...(deps.brave ? { brave: around(deps.brave) } : {}), ...(deps.scout ? { scout: around(deps.scout) } : {}) } as Deps;
+}
+
+/** A person pressed Stop: the run ends at the next safe point. */
+export class RunStopped extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "RunStopped";
+  }
 }
 
 /** A finished build's spend, by the role that spent it; one row when only the total is known. */
@@ -631,6 +652,14 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
   /** Takes the next candidate from the queue: asks the person first when asked to, and holds its share of the allowance. */
   const take = async (): Promise<{ c: Candidate; cap: number; order: number; floor: number } | undefined> => {
     if (stopAll || next >= todo.length) return undefined;
+    const halt = deps.stopReason?.();
+    if (halt) {
+      stopAll = true;
+      result.stopped = true;
+      result.stoppedBy ??= halt;
+      deps.log(`[VENTURE] Stopped: ${halt}. ${todo.length - next} idea${todo.length - next === 1 ? " is" : "s are"} kept in candidates.json.`);
+      return undefined;
+    }
     while (opts.confirmBuild && deps.confirm) {
       const c = todo[next]!;
       const others = env.candidates.filter((x) => x.slug !== c.slug && !todo.slice(0, next).some((t) => t.slug === x.slug));
@@ -691,6 +720,8 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         limitUsd: cap,
         shouldStop: (spentHere) => {
           live.set(idea.id, spentHere);
+          const halt = deps.stopReason?.();
+          if (halt) return halt;
           return budget.spent + total() >= budget.cap - limits.launch ? "the part of the budget set aside for building is used up" : undefined;
         },
         onLine: (line) => {
@@ -718,6 +749,10 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
   deps.log(table(result, budget));
 
   // ------------------------------------------------------------------ stage 3: launch material, one idea at a time so each cost is its own
+  if (result.stopped) {
+    emitCost(feed, runDir);
+    return finish(result, runDir, opts, budget, deps, `Stopped: ${result.stoppedBy}.`, summaryName);
+  }
   feed.emit({ type: "stage", stage: "launch" });
   const launchEach = Math.min(limits.launch, budget.remaining) / result.built.length;
   deps.log(`[VENTURE] Stage 3: writing launch kits (up to ${usd(launchEach)} each). Nothing is posted or sent.`);

@@ -157,12 +157,27 @@ export type RemoteVerb =
    * `venture.handoff.unavailable`). Pure read of a file the run already wrote; it can only name a run this terminal is itself
    * running and a build inside it, never a path.
    */
-  | { verb: "venture.fetch_handoff"; runId: string; idea: string };
+  | { verb: "venture.fetch_handoff"; runId: string; idea: string }
+  /**
+   * Tier 2 — starts a venture run in this session, with the budget the person chose. Checked with the same limits as the command line
+   * (budget $2 to $500, the build allowance at least $1 below it, 1 to 4 builds). If a task is running it waits, in a queue of its own,
+   * and starts when the task ends; answered with `venture.start_state`. It can spend money, so it is not a Tier 1 verb.
+   */
+  | { verb: "venture.start"; budget: number; buildBudget?: number; maxBuilds?: number; ideasOnly?: boolean; topic?: string }
+  /** Tier 1 — drops a venture start or a task that is still waiting in the queue. Does nothing to one already running (use `abort`). */
+  | { verb: "venture.cancel_start" }
+  /**
+   * Tier 2 — a task for one idea's floor after its first build: it runs in that idea's own folder, starting from the idea's dossier, and may
+   * spend at most `allowance` dollars. Waits for a running task to end; answered with `venture.task_state`.
+   */
+  | { verb: "venture.task"; runId: string; idea: string; text: string; allowance: number }
+  /** Tier 2 — changes an idea's name (its label only: the folder and everything keyed by it stay). Answered with `venture.renamed` or `command.refused`. */
+  | { verb: "venture.rename"; runId: string; idea: string; name: string };
 
 export type VerbName = RemoteVerb["verb"];
 
 /** Verbs that can never be disabled: stopping (and viewing something already produced) is always safe. */
-export const ALWAYS_ALLOWED: VerbName[] = ["abort", "ping", "hold_question", "fetch_diff", "fetch_history", "history_replay", "fetch_screenshot", "get_model_config", "get_roadmap", "get_usage", "list_models", "history.list", "venture.fetch_handoff"];
+export const ALWAYS_ALLOWED: VerbName[] = ["abort", "ping", "hold_question", "fetch_diff", "fetch_history", "history_replay", "fetch_screenshot", "get_model_config", "get_roadmap", "get_usage", "list_models", "history.list", "venture.fetch_handoff", "venture.cancel_start"];
 
 export interface RemoteCommand {
   id: string;
@@ -629,7 +644,16 @@ export type RemoteEvent =
   /** One chunk of a hand-off page requested with `venture.fetch_handoff`, reassembled the way `diff.chunk` is: `data` is base64 of a slice of the UTF-8 file. */
   | { kind: "venture.handoff.chunk"; runId: string; idea: string; seq: number; total: number; data: string }
   /** Sent instead of the chunks when the hand-off page cannot be served: not a run of this terminal, no such build, no page yet, or too large. */
-  | { kind: "venture.handoff.unavailable"; runId: string; idea: string; reason: string };
+  | { kind: "venture.handoff.unavailable"; runId: string; idea: string; reason: string }
+  /**
+   * Where a `venture.start` stands: `queued` (a task is running; it starts when that ends, unless cancelled or stopped), `starting`,
+   * `refused` (with the reason), `cancelled`, or `done` when the run it started has ended.
+   */
+  | { kind: "venture.start_state"; state: "queued" | "starting" | "refused" | "cancelled" | "done"; reason?: string }
+  /** Where a `venture.task` stands, the same way, for one idea. */
+  | { kind: "venture.task_state"; runId: string; idea: string; state: "queued" | "starting" | "refused" | "cancelled" | "done" | "failed"; reason?: string }
+  /** An idea has a new name. `files` and `mentions` count where the old name still appears in the product's own files, which a follow-up task can update. */
+  | { kind: "venture.renamed"; runId: string; idea: string; name: string; previous: string; files: number; mentions: number };
 
 /** One candidate model as shown to a device picking a primary/backup for a role — the wire shape of what `/model`'s own picker already computes from the OpenRouter catalog (see models.ts's `CatalogModel`/`formatModel`). */
 export interface ModelCatalogEntry {

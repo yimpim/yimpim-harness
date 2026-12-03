@@ -19,6 +19,7 @@ import { DEFAULT_BUILD_BUDGET, DEFAULT_RUN_BUDGET, MIN_OUTSIDE_BUILD } from "./f
 import { buildFromCandidate, runVenture, type Deps, type ResearchPlan } from "./runner.js";
 import { parseBuildTarget, type Candidate } from "./candidates.js";
 import { connectVentureLink, type VentureLink } from "./remote.js";
+import type { FeedEvent } from "./feed.js";
 import { BRAVE_NOTICE, readPreferences, shouldShowBraveNotice, writePreferences } from "./preferences.js";
 import { askToInvest, enableVenture, offerBraveKey } from "./setup.js";
 import { loadBraveKey } from "../secrets.js";
@@ -181,7 +182,21 @@ async function askToBuild(candidate: Candidate, others: Candidate[]): Promise<"y
   }
 }
 
-export async function main(argv = process.argv.slice(2)): Promise<number> {
+/**
+ * What a caller that already has a session (a run started from a paired phone) hands in: where the run's lines go, who answers the
+ * questions, how it is told to stop, and that nobody is at the terminal to ask.
+ */
+export interface MainHooks {
+  /** Each line the run writes to its feed, with the run's id. */
+  onFeed?: (e: FeedEvent & { at: string }, runId: string) => void;
+  invest?: Deps["invest"];
+  confirm?: Deps["confirm"];
+  stopReason?: () => string | undefined;
+  /** No questions at the terminal: Venture Studio must already be on, and the Brave key is whatever is saved. */
+  unattended?: boolean;
+}
+
+export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}): Promise<number> {
   const { config } = resolveConfig({ repoRoot: process.cwd() });
   const args = parseVentureArgs(argv, { budget: config.venture.budget, buildBudget: config.venture.buildBudget });
   if (typeof args === "string") {
@@ -190,7 +205,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   }
   if (!config.venture.enabled) {
     // At a terminal the person is asked; anywhere else this says how to turn it on.
-    if (!(await enableVenture())) {
+    if (hooks.unattended || !(await enableVenture())) {
       console.error("The Venture Studio skill is off. Turn it on with: /venture in a session, yimpim venture on, or yimpim config set venture.enabled true");
       return 1;
     }
@@ -198,9 +213,9 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   }
   if (args.dismissBraveNotice) writePreferences(args.outDir, { hideBraveDisclaimer: true });
   // The Brave key is asked for once, like the OpenRouter key, and kept in the credential store. A run that builds from saved candidates searches nothing.
-  if (!args.buildFrom && !args.noBrave) await offerBraveKey(args.outDir);
+  if (!args.buildFrom && !args.noBrave && !hooks.unattended) await offerBraveKey(args.outDir);
   const braveKey = loadBraveKey().key;
-  if (args.confirmBuild && !process.stdin.isTTY) {
+  if (args.confirmBuild && !process.stdin.isTTY && !hooks.confirm) {
     console.error("--confirm-build asks you a question, so it needs a terminal. Run it yourself, or leave the flag off.");
     return 1;
   }
@@ -260,6 +275,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   };
   let link: VentureLink | null = null;
   let runIdOverride: string | undefined;
+  let runIdOfRun = "";
   const closeLink = async (): Promise<void> => {
     await link?.close();
   };
@@ -288,8 +304,18 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     }
   }
   // When the build allowance runs out with ideas waiting, a person at a terminal is asked whether to put in more. With no one to ask, the run stops and keeps them.
-  if (process.stdin.isTTY && process.stdout.isTTY) deps.invest = askToInvest;
-  if (args.confirmBuild) {
+  if (hooks.invest) deps.invest = hooks.invest;
+  else if (process.stdin.isTTY && process.stdout.isTTY && !hooks.unattended) deps.invest = askToInvest;
+  if (hooks.confirm) deps.confirm = hooks.confirm;
+  if (hooks.stopReason) deps.stopReason = hooks.stopReason;
+  if (hooks.onFeed) {
+    const first = deps.onFeed;
+    deps.onFeed = (e) => {
+      first?.(e);
+      hooks.onFeed!(e, runIdOverride ?? runIdOfRun);
+    };
+  }
+  if (args.confirmBuild && !hooks.confirm) {
     deps.confirm = async ({ candidate, others }) => askToBuild(candidate, others);
   }
   if (args.buildFrom) {
@@ -309,6 +335,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     console.log(writePreferences(args.outDir, { hideBraveDisclaimer: true }) ? "[VENTURE] The Brave Search note is hidden from now on." : "[VENTURE] Could not save that preference.");
   }
   const runId = runIdOverride ?? new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  runIdOfRun = runId;
   console.log(`[VENTURE] Run ${runId}. Budget ${args.budget.toFixed(2)} dollars${args.buildBudget ? ` (${args.buildBudget.toFixed(2)} of it for building)` : ""}, up to ${args.ideas} ideas a round, ${args.rounds} rounds, ${args.survivors} to build. Nothing will be posted or sent.`);
   const plan = researchPlan(args, !!braveKey);
   if (plan.brave) console.log(`[VENTURE] Brave Search is on: up to ${plan.brave.maxSearches} searches, ${plan.brave.perIdea} per idea.`);

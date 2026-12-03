@@ -137,6 +137,11 @@ export interface RemoteHandlers {
   onFetchHandoff?(runId: string, idea: string): void;
   /** A phone has just paired (once per pairing, not on every poll). */
   onPhonePaired?(): void;
+  /** A phone asked for a venture run, a task on an idea, a cancel of what is waiting, or a rename. */
+  onVentureStart?(p: { budget: number; buildBudget?: number; maxBuilds?: number; ideasOnly?: boolean; topic?: string }): void;
+  onVentureCancelStart?(): void;
+  onVentureTask?(p: { runId: string; idea: string; text: string; allowance: number }): void;
+  onVentureRename?(p: { runId: string; idea: string; name: string }): void;
 }
 
 /** Event kinds push() never durably persists — see its own doc comment for why each one. */
@@ -239,6 +244,14 @@ function describePhoneCommand(p: RemoteVerb): string {
       return `requested screenshot data for ${p.path}`;
     case "venture.fetch_handoff":
       return `requested the hand-off page for ${p.idea} in run ${p.runId}`;
+    case "venture.start":
+      return `started a venture: $${p.budget}${p.ideasOnly ? ", ideas only" : ""}${p.maxBuilds ? `, up to ${p.maxBuilds} builds` : ""}`;
+    case "venture.cancel_start":
+      return "cancelled a venture that was waiting";
+    case "venture.task":
+      return `asked for work on ${p.idea} (up to $${p.allowance})`;
+    case "venture.rename":
+      return `renamed ${p.idea} to "${p.name}"`;
     case "get_model_config":
       return "requested current model config";
     case "get_roadmap":
@@ -1393,6 +1406,18 @@ export class RemoteSession {
         break;
       case "venture.fetch_handoff":
         this.handlers?.onFetchHandoff?.(String(p.runId ?? ""), String(p.idea ?? ""));
+        break;
+      case "venture.start":
+        this.handlers?.onVentureStart?.({ budget: p.budget, buildBudget: p.buildBudget, maxBuilds: p.maxBuilds, ideasOnly: p.ideasOnly, topic: p.topic });
+        break;
+      case "venture.cancel_start":
+        this.handlers?.onVentureCancelStart?.();
+        break;
+      case "venture.task":
+        this.handlers?.onVentureTask?.({ runId: String(p.runId ?? ""), idea: String(p.idea ?? ""), text: String(p.text ?? ""), allowance: p.allowance });
+        break;
+      case "venture.rename":
+        this.handlers?.onVentureRename?.({ runId: String(p.runId ?? ""), idea: String(p.idea ?? ""), name: String(p.name ?? "") });
         break;
       case "get_model_config":
         this.handlers?.onGetModelConfig();
