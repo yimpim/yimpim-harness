@@ -21,6 +21,8 @@ import { fixTask, ANGLES, ANGLE_SYSTEM, angleInput, blacklistText, CASE_SYSTEM, 
 import type { BuildResult, SweepResult } from "./sandbox.js";
 import type { BuildVerdict } from "./buildJudge.js";
 import { writeBoard, type Shots } from "./board.js";
+import type { LookService } from "./look.js";
+import type { Look } from "../uiBank.js";
 
 type Role = "PLANNER" | "ADVISOR" | "JUDGE";
 
@@ -101,7 +103,9 @@ export interface Deps {
   brave?(o: { query: string; site: string | null }): Promise<WebResult[]>;
   /** What already exists for a short description. */
   alternatives(query: string): Promise<Alternative[]>;
-  build(o: { dir: string; brief: string; task: string; limitUsd: number; shouldStop: (spentHere: number) => string | undefined; onLine: (line: string) => void }): Promise<BuildResult>;
+  build(o: { dir: string; brief: string; task: string; limitUsd: number; shouldStop: (spentHere: number) => string | undefined; onLine: (line: string) => void; /** The look pinned for this idea: written into the workspace before the build starts. */ look?: { files: Record<string, string>; brief: string } }): Promise<BuildResult>;
+  /** Chooses each idea's look (palette, type and section patterns) from the UI bank. Left out, builds are not given one. */
+  looks?: LookService;
   sweep(dir: string): SweepResult;
   /** The Build Judge's hard check of a finished build: does the pricing and copy agree with how it works? Left out, builds are not judged. */
   judge?(idea: Idea, dir: string): BuildVerdict;
@@ -711,6 +715,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
     return { c, cap, order: started, floor: started };
   };
 
+  const usedLooks: Look[] = [];
   const worker = async (): Promise<void> => {
     for (;;) {
       const turn = gate.then(take);
@@ -723,10 +728,14 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       const log: string[] = [];
       feed.emit({ type: "build_started", idea: c.slug, floor, allowance: cap });
       feed.emit({ type: "role", role: "builder", state: "start", idea: c.slug });
+      // A look from the bank for this idea, chosen to differ from the ones already given to the other ideas in this run.
+      const picked = deps.looks?.pick(idea, path.basename(runDir), usedLooks) ?? null;
+      if (picked) usedLooks.push(picked.look);
       const built = await deps.build({
         dir,
         brief: brief(idea),
-        task: buildTask(idea),
+        task: buildTask(idea, picked !== null),
+        ...(picked ? { look: { files: picked.files, brief: picked.brief } } : {}),
         limitUsd: cap,
         shouldStop: (spentHere) => {
           live.set(idea.id, spentHere);

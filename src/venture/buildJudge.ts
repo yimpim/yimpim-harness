@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Idea } from "./funnel.js";
+import { checkPin } from "../uiBankCheck.js";
 
 /**
  * The Build Judge's hard check: the pricing and the landing copy of a finished build must agree with how it works. It reads the files, not
@@ -89,8 +90,14 @@ export function judgeChecks(model: Idea["monetizationModel"], site: Site): Build
   ];
 }
 
+/** Every rule for a build in its folder: the ones for how it earns money, and, when a look was pinned for it, the ones that hold it to that look. */
+export function allChecks(model: Idea["monetizationModel"], dir: string): BuildCheck[] {
+  return [...judgeChecks(model, readSite(dir)), ...(checkPin(dir) ?? [])];
+}
+
 export function judgeBuild(idea: Pick<Idea, "monetizationModel">, dir: string): BuildVerdict {
-  return judgeSite(idea.monetizationModel, readSite(dir));
+  const issues = allChecks(idea.monetizationModel, dir).flatMap((c) => (c.ok || !c.issue ? [] : [c.issue]));
+  return { ok: issues.length === 0, issues };
 }
 
 export function judgeSite(model: Idea["monetizationModel"], site: Site): BuildVerdict {

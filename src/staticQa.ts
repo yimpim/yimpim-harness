@@ -16,6 +16,7 @@ import { promisify } from "util";
 import { STATIC_QA_SYSTEM } from "./prompts.js";
 import { LOCK_FILE_NAMES } from "./orchestrator.js";
 import { uiSignals } from "./uiLint.js";
+import { checkPin } from "./uiBankCheck.js";
 import { fileReader, securitySignals } from "./securityLint.js";
 import { isScratchPath } from "./scratch.js";
 
@@ -592,6 +593,14 @@ export function deterministicSignals(change: ChangeSet): StaticSignal[] {
     signals.push(...uiSignals(splitDiffByFile(change.diff), { designSystem: change.designSystem }));
   } catch {
     // a lint must never break a review
+  }
+  // A look was pinned for this project (design-system/bank-pin.json): was it followed? A warning, not a defect, in this flow.
+  try {
+    if (change.repoRoot && change.designSystem && [...change.modified, ...change.added].some((f) => /\.(css|scss|html?|tsx|jsx|vue|svelte)$/i.test(f))) {
+      for (const c of checkPin(change.repoRoot) ?? []) if (!c.ok && c.issue) signals.push({ severity: "concern", message: `The pinned look is not followed (${c.label}): ${c.issue}` });
+    }
+  } catch {
+    // nor may this
   }
   // Security: secrets, dangerous calls and misconfiguration in any language or platform.
   try {

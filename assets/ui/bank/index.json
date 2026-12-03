@@ -1,6 +1,69 @@
 {
  "version": 1,
  "kit": "shells/_kit.css",
+ "groups": {
+  "saas": [
+   "saas-general",
+   "micro-saas",
+   "productivity-tool",
+   "b2b-service",
+   "remote-work-collaboration-tool"
+  ],
+  "data": [
+   "analytics-dashboard",
+   "financial-dashboard",
+   "smart-home-iot-dashboard"
+  ],
+  "dev": [
+   "knowledge-base-documentation",
+   "design-system-component-library",
+   "ai-chatbot-platform"
+  ],
+  "creative": [
+   "portfolio-personal",
+   "creative-agency",
+   "photography-studio",
+   "freelancer-platform"
+  ],
+  "commerce": [
+   "e-commerce",
+   "e-commerce-luxury",
+   "marketplace-p2p",
+   "subscription-box-service"
+  ],
+  "fin": [
+   "fintech-crypto",
+   "banking-traditional-finance",
+   "insurance-platform",
+   "financial-dashboard"
+  ],
+  "game": [
+   "gaming",
+   "video-streaming-ott",
+   "music-streaming"
+  ],
+  "media": [
+   "news-media-platform",
+   "magazine-blog",
+   "podcast-platform"
+  ],
+  "learn": [
+   "online-course-e-learning",
+   "educational-app",
+   "job-board-recruitment"
+  ],
+  "life": [
+   "healthcare-app",
+   "fitness-gym-app",
+   "mental-health-app",
+   "restaurant-food-service"
+  ],
+  "social": [
+   "social-media-app",
+   "dating-app",
+   "creator-economy-platform"
+  ]
+ },
  "slots": {
   "nav": 12,
   "hero": 16,
@@ -11,7 +74,7 @@
   "faq": 5,
   "footer": 8,
   "table": 12,
-  "shell": 9,
+  "shell": 12,
   "overlay": 7,
   "drawer": 8,
   "dashboard": 9,
@@ -20,7 +83,7 @@
   "portfolio": 6,
   "content": 5
  },
- "count": 150,
+ "count": 153,
  "patterns": [
   {
    "id": "nav-sticky-hairline",
@@ -2850,7 +2913,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -2885,7 +2950,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -3057,7 +3124,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -3091,7 +3160,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -3160,7 +3231,8 @@
    "surface": "web",
    "models": [
     "saas",
-    "licensed_tool"
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -3191,7 +3263,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -3225,7 +3299,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -3292,7 +3368,8 @@
    "surface": "web",
    "models": [
     "saas",
-    "licensed_tool"
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "authored from common interface conventions; no open-source example for this pattern was measured"
@@ -3328,7 +3405,8 @@
    "surface": "web",
    "models": [
     "saas",
-    "licensed_tool"
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "authored from common interface conventions; no open-source example for this pattern was measured"
@@ -3362,7 +3440,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "magicui command: input h-10, items h-9 rounded-md text-sm, group labels text-xs tracking-widest"
@@ -3396,7 +3476,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -3932,7 +4014,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -3966,7 +4050,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -4000,7 +4086,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -4034,7 +4122,9 @@
    ],
    "surface": "web",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
@@ -5011,7 +5101,9 @@
    ],
    "surface": "tablet",
    "models": [
-    "saas"
+    "saas",
+    "licensed_tool",
+    "general"
    ],
    "evidence": [
     "authored from common interface conventions; no open-source example for this pattern was measured"
@@ -5122,6 +5214,7 @@
    "surface": "tablet",
    "models": [
     "saas",
+    "licensed_tool",
     "general"
    ],
    "evidence": [
@@ -5166,6 +5259,122 @@
    ],
    "serif": false,
    "bytes": 1775
+  },
+  {
+   "id": "shell-mobile-large-title-fab",
+   "slot": "shell",
+   "name": "Phone: large title with a search field, a list and a floating action button",
+   "recipe": "A 34px large title with a rounded search field under it, a scrolling list of 64px rows with a chevron, and one round floating button at the bottom right for the main action. The title shrinks into the bar as the list scrolls. Quiet and very common for a reason.",
+   "tags": [
+    "mobile-shell",
+    "large-title",
+    "fab",
+    "list"
+   ],
+   "products": [
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "mobile",
+   "models": [
+    "saas",
+    "licensed_tool",
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 1543
+  },
+  {
+   "id": "shell-mobile-segmented-list",
+   "slot": "shell",
+   "name": "Phone: compact title, a segmented control and cards below",
+   "recipe": "A 44px bar with a centred title, then a full-width segmented control of three options (the chosen one a raised pill), then a vertical list of padded cards. Switching the segment swaps the list in place, so no extra navigation is needed.",
+   "tags": [
+    "mobile-shell",
+    "segmented-control",
+    "cards",
+    "in-place-switch"
+   ],
+   "products": [
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "mobile",
+   "models": [
+    "saas",
+    "licensed_tool",
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 1182
+  },
+  {
+   "id": "shell-mobile-stack-detail",
+   "slot": "shell",
+   "name": "Phone: a pushed detail screen with a back bar and a pinned action",
+   "recipe": "A 48px bar with a back chevron on the left, the title in the middle and a small action on the right, grouped detail sections as stacked cards with small caps headings, and one full-width primary button pinned to the bottom above the safe area.",
+   "tags": [
+    "mobile-shell",
+    "detail-screen",
+    "back-bar",
+    "pinned-action"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "mobile",
+   "models": [
+    "saas",
+    "licensed_tool",
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 1141
   }
  ]
 }

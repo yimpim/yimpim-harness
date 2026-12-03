@@ -118,3 +118,6 @@ export function stackKeys(frameworks: string[], styling: string[], platform: str
   if (styling.includes("shadcn") || styling.includes("@radix-ui/react-slot")) keys.push("shadcn");
   return [...new Set(keys)];
 }
+
+/** Every product row (id and name), for matching a venture's idea to the closest kind of product. */
+export const allProducts = (): ProductRow[] => products();

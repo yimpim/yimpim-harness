@@ -20,6 +20,8 @@ import {
   allPairings, chartRows, findAnyPairing, findLanding, findProduct, landingMenu, landingPatterns, nativeRules, productMenu, stackKeys, stackNotes, styleDetail, type ProductRow,
 } from "./uiData.js";
 import { hexToOklch } from "./colorlib.js";
+import { globalConfigPath } from "./globalConfig.js";
+import { HISTORY_FILE, PIN_FILE, loadBank, lookForSeed, masterSection, mixHex, pinFiles, pinOf, readPin, readRecent, recordLook, selectLook, type Bank, type Pin } from "./uiBank.js";
 import { findFont, loadCatalog } from "./wordmark.js";
 import { CORE_ICONS, WEIGHTS, fetchIconPaths, iconNamesTxt, iconsDoc, iconsTs, packageFor, readIcon, resolveIconWords, type FetchText, type IconWeight } from "./phosphor.js";
 
@@ -573,6 +575,56 @@ export interface EnsureContext {
    * when the request is new UI, no design system exists and the project is new; uiDirections.ts is loaded only then.
    */
   visual?: import("./uiDirections.js").VisualIntake;
+  /**
+   * Gives a new design system a look chosen from the UI bank (a palette, a type pairing and section patterns) instead of whatever the model
+   * reaches for. Off unless this is set. A brand kit, or the person's own words about the look, always win. A project that already has a
+   * design-system/bank-pin.json (a venture build writes one) keeps that look.
+   */
+  looks?: { bank?: Bank; historyFile?: string };
+}
+
+/** Where recent looks are remembered, next to the global config. */
+export const defaultLookHistory = (): string => path.join(path.dirname(globalConfigPath()), HISTORY_FILE);
+
+/** Makes the generated colour roles say exactly what the pinned palette says, in both themes, so the page has one palette whatever the system theme. */
+export function pinPalette(p: PaletteSystem, pin: Pin): void {
+  const c = pin.palette;
+  for (const mode of ["light", "dark"] as const) {
+    const r = p[mode];
+    r.background = c.bg;
+    r.surface = c.surface;
+    r.surfaceAlt = mixHex(c.surface, c.text, 0.06);
+    r.border = c.border;
+    r.text = c.text;
+    r.textMuted = c.muted;
+    r.primary = c.accent;
+    r.onPrimary = c.onAccent;
+    r.accent = c.accent;
+    r.onAccent = c.onAccent;
+    r.link = c.accent;
+    r.focus = c.accent;
+  }
+  if (p.brand[0]) p.brand[0] = { ...p.brand[0], hex: c.accent };
+}
+
+/** The six names every pinned page uses, with literal values, after the generated tokens so they win in every theme. */
+export function pinnedTokensCss(pin: Pin): string {
+  const c = pin.palette;
+  return (
+    `/* Pinned look: ${c.name} (${c.mode}). These names are the page's palette; the --color-* roles above carry the same values. */
+` +
+    `:root, :root[data-theme] {
+  --bg: ${c.bg};
+  --surface: ${c.surface};
+  --text: ${c.text};
+  --muted: ${c.muted};
+  --accent: ${c.accent};
+  --border: ${c.border};
+  --on-accent: ${c.onAccent};
+  color-scheme: ${c.mode};
+}
+`
+  );
 }
 
 export interface EnsureResult {
@@ -718,14 +770,42 @@ export async function ensureDesignSystem(ctx: EnsureContext): Promise<EnsureResu
     if (match) direction.pairing = match.id;
     ctx.log("[DESIGN] Using the approved brand kit's colours" + (match ? " and type" : "") + " for the product UI.");
   }
+  // The look from the bank: a pin already in the project (a venture writes one), else one chosen now, unless a brand kit or the person's own words decide the look.
+  let bank: Bank | null = null;
+  let pin: Pin | null = null;
+  if (ctx.looks && !brand) {
+    bank = ctx.looks.bank ?? loadBank();
+    pin = readPin(dir);
+    if (!pin && look.mode === "decide" && !chosenNote && !referencesMd && !inspiration && !brief) {
+      const file = ctx.looks.historyFile ?? defaultLookHistory();
+      const seed = `${path.basename(ctx.repoRoot)}|${ctx.request.slice(0, 240)}`;
+      const chosen =
+        lookForSeed(file, seed) ??
+        selectLook(bank, { seed, productId: product?.id ?? null, surface: platform === "native" ? "mobile" : "responsive", model: "general", domain: `${ctx.request.slice(0, 400)} ${product?.name ?? ""}`, recent: readRecent(file) });
+      pin = chosen ? pinOf(bank, chosen) : null;
+      if (chosen && pin && !lookForSeed(file, seed)) recordLook(file, chosen);
+    }
+  }
+  if (pin) {
+    // The pinned palette and type stand in for the model's choice; style, density, motion and the rest stay the model's.
+    const cv = hexToOklch(pin.palette.bg);
+    direction.signature = pin.palette.accent;
+    direction.accent = null;
+    direction.ground = cv.c < 0.012 ? "white" : cv.h >= 60 && cv.h <= 105 ? "warm" : "cool";
+    direction.neutralHue = Math.round(cv.h);
+    direction.defaultMode = pin.palette.mode;
+    if (findAnyPairing(pin.pairing.id)) direction.pairing = pin.pairing.id;
+    ctx.log(`[DESIGN] Pinned look: palette "${pin.palette.name}" (${pin.palette.mode}), type ${pin.pairing.heading} / ${pin.pairing.body}, sections ${pin.patterns.map((p) => p.id).join(", ")}.`);
+  }
   const system = buildDesignSystem(direction, platform, stack, brand);
+  if (pin) pinPalette(system.palette, pin);
   // A redesign replaces the system, but the old one is kept beside it, never overwritten.
   const outDir = dir;
   fs.mkdirSync(outDir, { recursive: true });
   if (exists) {
     const old = path.join(dir, `previous-${Date.now()}`);
     fs.mkdirSync(old, { recursive: true });
-    for (const f of ["MASTER.md", "tokens.css", "tokens.ts", THEME_FILE, ...REFERENCE_FILES]) {
+    for (const f of ["MASTER.md", "tokens.css", "tokens.ts", THEME_FILE, PIN_FILE, ...REFERENCE_FILES]) {
       try {
         fs.renameSync(path.join(dir, f), path.join(old, f));
       } catch {
@@ -736,11 +816,14 @@ export async function ensureDesignSystem(ctx: EnsureContext): Promise<EnsureResu
   const rel = (f: string) => path.relative(ctx.repoRoot, path.join(outDir, f)).replace(/\\/g, "/");
   const files: string[] = [];
   const put = (name: string, data: string) => {
+    fs.mkdirSync(path.dirname(path.join(outDir, name)), { recursive: true });
     fs.writeFileSync(path.join(outDir, name), data);
     files.push(rel(name));
   };
   const refs = [...referenceDocs(system, stack), ...(await iconDocs(system, stack, ctx.fetchIcon ?? readIcon))];
-  put("MASTER.md", masterDoc(system, stack, ctx.request, refs, brand) + (chosenNote ? `\n## How this direction was chosen\n${chosenNote}\n` : "") + (referencesMd ? `\n${referencesMd}` : ""));
+  const master = masterDoc(system, stack, ctx.request, refs, brand);
+  const withPin = pin && bank ? ((i) => (i < 0 ? master + "\n" + masterSection(bank!, pin!) : master.slice(0, i + 1) + masterSection(bank!, pin!) + master.slice(i + 1)))(master.indexOf("\n## ")) : master;
+  put("MASTER.md", withPin + (chosenNote ? `\n## How this direction was chosen\n${chosenNote}\n` : "") + (referencesMd ? `\n${referencesMd}` : ""));
   // The machine-readable identity: the logo designer reads this so a logo made later matches the UI.
   writeUiTheme(outDir, {
     name: direction.name,
@@ -758,13 +841,15 @@ export async function ensureDesignSystem(ctx: EnsureContext): Promise<EnsureResu
   });
   files.push(rel(THEME_FILE));
   for (const r of refs) put(r.name, r.data);
-  if (platform !== "native") put("tokens.css", webTokens(system));
+  if (platform !== "native") put("tokens.css", webTokens(system) + (pin ? pinnedTokensCss(pin) : ""));
   if (platform !== "web") put("tokens.ts", nativeTokens(system));
+  if (pin && bank) for (const [name, data] of Object.entries(pinFiles(bank, pin))) put(name, data);
   const failed = system.palette.checks.filter((c) => c.kind === "gate" && c.status === "fail").map((c) => c.id);
   const summary =
     `Design system for ${direction.name}: ${system.playbook.name}, ${system.style.name}, ${system.pairing.heading} / ${system.pairing.body}, signature ${direction.signature}. ` +
     (direction.memorableMove ? `The move: ${direction.memorableMove} ` : "") +
-    (failed.length ? `Gates failing: ${failed.join(", ")}.` : "Every measured colour gate passes.");
+    (failed.length ? `Gates failing: ${failed.join(", ")}.` : "Every measured colour gate passes.") +
+    (pin ? ` Pinned look: ${pin.palette.name}, ${pin.pairing.heading} / ${pin.pairing.body}.` : "");
   ctx.log(`[DESIGN] ${summary}\n[DESIGN] Written to ${files.join(", ")}`);
   return { created: true, dir: outDir, summary, files };
 }

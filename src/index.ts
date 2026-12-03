@@ -6958,6 +6958,8 @@ You have a small budget: after about ${DISCOVERY_FILE_BUDGET} files read or ${DI
           repoRoot,
           request: instructions.trim(),
           log: (line) => console.log(line),
+          // A look from the UI bank (palette, type, section patterns) unless a brand kit or the person's words decide it. YIMPIM_UI_BANK=off turns it off.
+          ...(process.env.YIMPIM_UI_BANK === "off" ? {} : { looks: {} }),
           // A new app or site: one question about the look (only then; see uiDirections.ts).
           visual: {
             ask:

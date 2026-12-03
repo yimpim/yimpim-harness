@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { KIT_CSS } from "./families/common.mjs";
+import { KIT_CSS, G } from "./families/common.mjs";
 import { NAV } from "./families/nav.mjs";
 import { HERO } from "./families/hero.mjs";
 import { PROOF } from "./families/proof.mjs";
@@ -72,7 +72,7 @@ const slots = {};
 for (const p of patterns) slots[p.slot] = (slots[p.slot] ?? 0) + 1;
 fs.writeFileSync(
   path.join(out, "index.json"),
-  JSON.stringify({ version: 1, kit: "shells/_kit.css", slots, count: patterns.length, patterns: patterns.map(({ html, css, ...card }) => card) }, null, 1) + "\n"
+  JSON.stringify({ version: 1, kit: "shells/_kit.css", groups: G, slots, count: patterns.length, patterns: patterns.map(({ html, css, ...card }) => card) }, null, 1) + "\n"
 );
 fs.writeFileSync(path.join(out, "palettes.json"), JSON.stringify({ version: 1, palettes }, null, 1) + "\n");
 console.log(`${patterns.length} patterns, ${palettes.length} palettes written to assets/ui/bank`);

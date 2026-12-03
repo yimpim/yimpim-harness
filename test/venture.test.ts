@@ -2020,3 +2020,112 @@ test("/venture rename changes an idea's label in the newest run, by name or fold
   assert.match(renameFromWords(["ScrapMasterT"], out).message, /Usage/);
   assert.equal(renameFromWords(["ScrapMasterT", "Pro Max"], out).ok, false, "a name another idea has is refused");
 });
+
+// ------------------------------------------------------------------------------------------------ the look of each build
+
+import { PRODUCT_HINTS, matchProduct, ventureLooks } from "../src/venture/look.js";
+import { readPin, pinOf, loadBank, selectLook, PIN_FILE as BANK_PIN_FILE, type Look } from "../src/uiBank.js";
+import { pinnedTokensCss } from "../src/uiDesign.js";
+import { allProducts } from "../src/uiData.js";
+import { judgeBuild } from "../src/venture/buildJudge.js";
+import { readSurface } from "../src/venture/funnel.js";
+
+const tinyIdea = (name: string, over: Partial<Idea> = {}): Idea => ({ ...idea(name), oneLiner: `${name} for a trade`, audience: "small shops", monetizationModel: "saas", valueMoat: "live rules", ...over });
+
+test("an idea is matched to the closest kind of product, and every product the matcher can name exists", () => {
+  const ids = new Set(allProducts().map((p) => p.id));
+  for (const [, id] of PRODUCT_HINTS) assert.ok(ids.has(id), id);
+  assert.equal(matchProduct(tinyIdea("MetricMint", { oneLiner: "analytics dashboards for shops" })), "analytics-dashboard");
+  assert.equal(matchProduct(tinyIdea("PermitPal", { oneLiner: "files the permit for septic contractors" })), "b2b-service");
+  assert.equal(matchProduct(tinyIdea("Plain", { oneLiner: "does a thing" })), "saas-general");
+  assert.equal(matchProduct(tinyIdea("Plain", { oneLiner: "does a thing", monetizationModel: "licensed_tool" })), "productivity-tool");
+});
+
+test("the Inventor may say where an idea is used; anything else is left unsaid, and the prompt asks for it", () => {
+  assert.equal(readSurface("Desktop"), "web");
+  assert.equal(readSurface("phone"), "mobile");
+  assert.equal(readSurface("iPad"), "tablet");
+  assert.equal(readSurface("responsive"), "responsive");
+  assert.equal(readSurface("watch"), undefined);
+  const base = { name: "T", painPoint: "p", audience: "a", monetizationModel: "saas", valueMoat: "live schema updates", pricing: "$29/month" };
+  const { ideas } = parseIdeasChecked(JSON.stringify({ ideas: [{ ...base, name: "A", surface: "tablet" }, { ...base, name: "B", surface: "hologram" }, { ...base, name: "C" }] }));
+  assert.deepEqual(ideas.map((i) => i.surface), ["tablet", undefined, undefined]);
+  assert.match(GEN_PROMPT, /"surface"[^]*surface is where people use it/);
+});
+
+test("each idea built in a run gets its own look, pinned into its folder before the build, and the task says so", async () => {
+  const out = tmp();
+  const history = path.join(tmp(), "history.jsonl");
+  const seen: { task: string; pin: ReturnType<typeof readPin>; briefLine: boolean; files: string[] }[] = [];
+  const { deps } = harness({ rounds: [{ names: ["Alpha Filer", "Beta Filer"], scores: [9, 9, 9] }] }, { looks: ventureLooks({ historyFile: history }) });
+  const base = deps.build;
+  deps.build = async (o) => {
+    assert.ok(o.look, "the look is handed to the build");
+    prepareWorkspace(o.dir, o.brief, o.look);
+    seen.push({ task: o.task, pin: readPin(path.join(o.dir, "design-system")), briefLine: /Look \(pinned\)/.test(read(o.dir, "BRIEF.md")), files: Object.keys(o.look!.files) });
+    return base(o);
+  };
+  await runVenture(options(out, { survivors: 2 }), deps);
+  assert.equal(seen.length, 2);
+  for (const s of seen) {
+    assert.ok(s.pin && s.briefLine, "pin file and brief line are in the workspace");
+    assert.match(s.task, /THE LOOK IS PINNED/);
+    assert.ok(s.files.includes(BANK_PIN_FILE) && s.files.includes("reference/_kit.css") && s.files.includes("reference/PATTERNS.md"));
+  }
+  assert.notEqual(seen[0]!.pin!.palette.id, seen[1]!.pin!.palette.id, "two ideas in one run do not share a palette");
+  assert.notDeepEqual(seen[0]!.pin!.patterns.map((p) => p.id), seen[1]!.pin!.patterns.map((p) => p.id));
+  assert.equal(fs.readFileSync(history, "utf8").split("\n").filter(Boolean).length, 2, "both looks were remembered for the next run");
+});
+
+test("without a look service a build is unchanged: no pin, and the task does not mention one", async () => {
+  const out = tmp();
+  const tasks: string[] = [];
+  const { deps } = harness({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
+  const base = deps.build;
+  deps.build = async (o) => (tasks.push(o.task), assert.equal(o.look, undefined), base(o));
+  await runVenture(options(out, { survivors: 1 }), deps);
+  assert.ok(!/THE LOOK IS PINNED/.test(tasks[0]!));
+});
+
+test("a licensed tool is given its licence gate as one of its sections, a subscription is not", () => {
+  const bank = loadBank();
+  const svc = ventureLooks({ historyFile: path.join(tmp(), "h.jsonl") });
+  const lic = svc.pick(tinyIdea("KeyTool", { monetizationModel: "licensed_tool" }), "run-x", [])!;
+  assert.ok(lic.look.patterns.some((id) => bank.patterns.find((c) => c.id === id)!.tags.includes("licence")));
+  const sub = svc.pick(tinyIdea("SubTool"), "run-x", [])!;
+  assert.ok(!sub.look.patterns.some((id) => bank.patterns.find((c) => c.id === id)!.models.join() === "licensed_tool"));
+  assert.match(lic.brief, /Look \(pinned\)[^]*THE LOOK IS PINNED/);
+});
+
+test("the workspace writes the pinned files where the design step and the builder read them, and nothing outside design-system", () => {
+  const dir = path.join(tmp(), "ws");
+  prepareWorkspace(dir, "# Brief\n", { files: { [BANK_PIN_FILE]: "{}\n", "reference/a.html": "<p>x</p>", "../evil.txt": "no", "reference/../../evil2.txt": "no" }, brief: "\n## Look (pinned)\nTHE LOOK IS PINNED\n" });
+  assert.ok(fs.existsSync(path.join(dir, "design-system", BANK_PIN_FILE)));
+  assert.ok(fs.existsSync(path.join(dir, "design-system", "reference", "a.html")));
+  assert.match(read(dir, "design-system", "BRIEF.md"), /THE LOOK IS PINNED/);
+  assert.match(read(dir, "BRIEF.md"), /^# Brief[^]*THE LOOK IS PINNED/);
+  assert.ok(!fs.existsSync(path.join(dir, "evil.txt")) && !fs.existsSync(path.join(path.dirname(dir), "evil.txt")) && !fs.existsSync(path.join(dir, "evil2.txt")));
+});
+
+test("the Build Judge holds a build to its pin: a page that uses it passes, one that falls back on the default look fails with what to change", () => {
+  const build = (css: string, marks: boolean): string => {
+    const dir = path.join(tmp(), "judged");
+    const picked = ventureLooks({ historyFile: path.join(tmp(), "h.jsonl") }).pick(tinyIdea("Filer"), "run-j", [])!;
+    prepareWorkspace(dir, "# b\n", { files: picked.files, brief: picked.brief });
+    const pin = readPin(path.join(dir, "design-system"))!;
+    fs.writeFileSync(path.join(dir, "design-system", "tokens.css"), pinnedTokensCss(pin) + `:root{--font-heading:"${pin.pairing.heading}",sans-serif;--font-body:"${pin.pairing.body}",sans-serif}`);
+    fs.writeFileSync(path.join(dir, "styles.css"), css);
+    const sections = marks ? pin.patterns.slice(0, 3).map((p) => `<section data-pattern="${p.id}"></section>`).join("") : "";
+    fs.writeFileSync(path.join(dir, "index.html"), `<!doctype html><link rel="stylesheet" href="styles.css">${SAAS_PAGE}${sections}`);
+    return dir;
+  };
+  const good = `body{background:var(--bg);color:var(--text);font-family:var(--font-body)}h1,h2{font-family:var(--font-heading)}a{color:var(--accent)}.c{background:var(--surface);color:var(--muted);border:1px solid var(--border)}.b{background:var(--accent);color:var(--on-accent)}.d{border-color:var(--border)}`;
+  const ok = judgeBuild({ monetizationModel: "saas" }, build(good, true));
+  assert.deepEqual(ok, { ok: true, issues: [] }, JSON.stringify(ok));
+  const cream = judgeBuild({ monetizationModel: "saas" }, build(`:root{--bg:#f5efe0;--accent:#2f5d3a}body{background:var(--bg);color:var(--text)}h1{font-family:Georgia,serif}a{color:var(--accent)}.c{color:var(--muted);border:1px solid var(--border);background:var(--surface)}`, false));
+  assert.equal(cream.ok, false);
+  const text = cream.issues.join("\n");
+  assert.match(text, /Use the pinned palette: background is #f5efe0/);
+  assert.match(text, /cream or parchment background and a forest-green accent and serif headings/);
+  assert.match(text, /data-pattern/);
+});

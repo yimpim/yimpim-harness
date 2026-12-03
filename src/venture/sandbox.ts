@@ -100,9 +100,20 @@ const git = (dir: string, ...args: string[]): void => {
 };
 
 /** The workspace: a folder with a brief, its own git history, and the state folder kept out of it. */
-export function prepareWorkspace(dir: string, brief: string): void {
+export function prepareWorkspace(dir: string, brief: string, look?: { files: Record<string, string>; brief: string }): void {
   fs.mkdirSync(path.join(dir, ".venture"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "BRIEF.md"), brief);
+  fs.writeFileSync(path.join(dir, "BRIEF.md"), brief + (look?.brief ?? ""));
+  if (look) {
+    // The pinned look goes where the design step reads it (design-system/), and its brief line where the builder reads first.
+    const root = path.resolve(dir, "design-system");
+    for (const [rel, data] of Object.entries(look.files)) {
+      const target = path.resolve(root, rel);
+      if (!target.startsWith(root + path.sep)) continue;
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, data);
+    }
+    fs.writeFileSync(path.join(root, "BRIEF.md"), look.brief.trim() + "\n");
+  }
   fs.writeFileSync(path.join(dir, ".gitignore"), "node_modules/\n.env\n.env.*\n!.env.example\n.venture/\n");
   git(dir, "init", "-q");
   git(dir, "-c", "user.name=venture", "-c", "user.email=venture@localhost", "add", "-A");

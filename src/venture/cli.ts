@@ -13,6 +13,7 @@ import { pickJudges } from "../commandPanel.js";
 import { allowEnvNames } from "../outputRedaction.js";
 import { costOf } from "./budget.js";
 import { judgeBuild } from "./buildJudge.js";
+import { ventureLooks } from "./look.js";
 import { buildPrototype, prepareWorkspace, sweepWorkspace } from "./sandbox.js";
 import { findAlternatives, gatherEvidence } from "./evidence.js";
 import { DEFAULT_DOMAINS, extractResults, loadLocalEvidence } from "./scout.js";
@@ -270,11 +271,12 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
     },
     build: (o) => {
       // A repair pass works in the folder the first pass built: only a new folder is set up.
-      if (!fs.existsSync(path.join(o.dir, ".git"))) prepareWorkspace(o.dir, o.brief);
+      if (!fs.existsSync(path.join(o.dir, ".git"))) prepareWorkspace(o.dir, o.brief, o.look);
       return buildPrototype(o);
     },
     sweep: sweepWorkspace,
     judge: (idea, dir) => judgeBuild(idea, dir),
+    looks: ventureLooks(),
     log: (line) => console.log(line),
   };
   let link: VentureLink | null = null;

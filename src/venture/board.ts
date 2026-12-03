@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Candidate } from "./candidates.js";
-import { judgeChecks, readSite, type BuildCheck } from "./buildJudge.js";
+import { allChecks, readSite, type BuildCheck } from "./buildJudge.js";
 import { redactDeep } from "../outputRedaction.js";
 import type { Rollup } from "./ledger.js";
 
@@ -223,7 +223,7 @@ export interface BoardInput {
 
 /** The checklist as the Build Judge sees the finished files. */
 export function boardChecks(model: Board["model"], dir: string): BuildCheck[] {
-  return judgeChecks(model, readSite(dir));
+  return allChecks(model, dir);
 }
 
 export async function buildBoard(i: BoardInput): Promise<Board> {

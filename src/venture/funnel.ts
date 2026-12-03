@@ -60,6 +60,8 @@ export interface Idea {
    * organisation or dealer ID).
    */
   valueMoat: string;
+  /** Where it is used: a desktop browser, a tablet, a phone, or all of them (the usual answer, and the default when the Inventor does not say). */
+  surface?: "web" | "tablet" | "mobile" | "responsive";
   /** Set when a judge moved it from saas to a licensed tool because it had no server-side moat. */
   reclassifiedFrom?: MonetizationModel;
   name: string;
@@ -172,6 +174,16 @@ export function readModel(v: unknown): MonetizationModel | null {
   return null;
 }
 
+/** The surface an idea named, from the spellings a model might use. Undefined when it did not say or said something else. */
+export function readSurface(v: unknown): "web" | "tablet" | "mobile" | "responsive" | undefined {
+  const t = String(v ?? "").toLowerCase().trim();
+  if (t === "web" || t === "desktop") return "web";
+  if (t === "tablet" || t === "ipad") return "tablet";
+  if (t === "mobile" || t === "phone") return "mobile";
+  if (t === "responsive" || t === "all") return "responsive";
+  return undefined;
+}
+
 /** What a licensed tool's anti-sharing description has to mention: a gate, a license, a key. */
 const GATE_WORDS = /(licen[sc]e|key|unlock|gate)/i;
 
@@ -278,6 +290,7 @@ export function parseIdeasChecked(reply: string): { ideas: RawIdea[]; rejected: 
       demo: str(r.demo ?? r.interactiveDemo ?? r.interactive_demo, 400),
       monetizationModel: readModel(r.monetizationModel ?? r.monetization_model ?? r.model) ?? "saas",
       valueMoat: str(r.valueMoat ?? r.value_moat ?? r.moat, 400),
+      ...(readSurface(r.surface) ? { surface: readSurface(r.surface)! } : {}),
     };
     if (!(idea.name && idea.painPoint && idea.audience)) continue;
     const declared = readModel(r.monetizationModel ?? r.monetization_model ?? r.model);
