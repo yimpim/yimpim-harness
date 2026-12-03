@@ -11,6 +11,8 @@ import { colourDefaultHit } from "../src/designDefaults.js";
 import { ensureDesignSystem, pinnedTokensCss } from "../src/uiDesign.js";
 
 const tmp = (p = "bank-"): string => fs.mkdtempSync(path.join(os.tmpdir(), p));
+// Reviews in these tests must never write to the real log next to the global config.
+process.env.YIMPIM_UI_PIN_LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pinlog-")), "ui-pin-checks.jsonl");
 const bank = loadBank();
 const pairs = allPairings();
 const headingOf = (l: Look): string => pairs.find((p) => p.id === l.pairing)!.heading;
@@ -455,5 +457,124 @@ describe("overlays start closed", () => {
     const pin = pinOf(bank, selectLook(bank, { seed: "overlay", productId: "saas-general", model: "saas" })!)!;
     assert.match(pinFiles(bank, pin)["reference/PATTERNS.md"]!, /start closed and open from a control/);
     assert.match(masterSection(bank, pin), /start closed and open from a control/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------- framework projects
+
+import { pinCheckReport, pinLogFile, recordPinChecks } from "../src/uiBankCheck.js";
+
+function frameworkProject(over: { page?: string; css?: string; tailwind?: string; extra?: Record<string, string> } = {}): { dir: string; pin: NonNullable<ReturnType<typeof pinOf>> } {
+  const l = selectLook(bank, { seed: "framework", productId: "saas-general", model: "saas" })!;
+  const pin = pinOf(bank, l)!;
+  const dir = tmp("next-");
+  const put = (rel: string, data: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), data);
+  };
+  put(`design-system/${PIN_FILE}`, pinFiles(bank, pin)[PIN_FILE]!);
+  put("design-system/tokens.css", pinnedTokensCss(pin) + `:root{--font-heading:"${pin.pairing.heading}",sans-serif;--font-body:"${pin.pairing.body}",sans-serif}`);
+  put("app/globals.css", over.css ?? `body{background:var(--bg);color:var(--text);font-family:var(--font-body)}h1,h2{font-family:var(--font-heading)}a{color:var(--accent)}.card{background:var(--surface);border:1px solid var(--border);color:var(--muted)}.b{background:var(--accent);color:var(--on-accent)}.c{border-color:var(--border)}`);
+  const marks = pin.patterns.slice(0, 3).map((p) => `<section data-pattern="${p.id}" className="rounded-xl bg-[var(--surface)] p-6"><h2 className="text-2xl">x</h2></section>`).join("\n");
+  put("app/page.tsx", over.page ?? `export default function Page() {\n  return (<main className="bg-[var(--bg)] text-[var(--text)]">\n${marks}\n</main>);\n}\n`);
+  if (over.tailwind) put("tailwind.config.ts", over.tailwind);
+  for (const [rel, data] of Object.entries(over.extra ?? {})) put(rel, data);
+  return { dir, pin };
+}
+
+describe("holding a framework project to its pin", () => {
+  test("a Next.js style project that follows its pin passes: markers in tsx, variables in globals.css", () => {
+    const { dir } = frameworkProject();
+    const r = checkPin(dir)!;
+    assert.deepEqual(failed(r), [], JSON.stringify(r.filter((c) => !c.ok)));
+  });
+  test("the pinned palette written into a Tailwind config counts as applied, and a different one in it is caught", () => {
+    const { pin } = frameworkProject();
+    const { dir } = frameworkProject({ css: `body{margin:0}`, tailwind: `export default { theme: { extend: { colors: { bg: "${pin.palette.bg}", text: "${pin.palette.text}", accent: "${pin.palette.accent}", surface: "${pin.palette.surface}", border: "${pin.palette.border}" } } } }` });
+    fs.rmSync(path.join(dir, "design-system", "tokens.css"));
+    const r = checkPin(dir)!;
+    assert.ok(!failed(r).includes("palette_applied"), JSON.stringify(r.filter((c) => !c.ok)));
+    assert.ok(!failed(r).includes("tokens_used"));
+    const wrong = frameworkProject({ css: `body{margin:0}`, tailwind: `export default { theme: { extend: { colors: { accent: "#c0392b" } } } }` });
+    fs.rmSync(path.join(wrong.dir, "design-system", "tokens.css"));
+    assert.ok(failed(checkPin(wrong.dir)).includes("tokens_used"));
+  });
+  test("Tailwind v4's @theme block is read as the page's variables", () => {
+    const { dir } = frameworkProject({ css: `@theme{--color-accent:#12aa44;--color-background:#ffffff;--color-text:#111111}body{background:var(--color-background)}` });
+    fs.rmSync(path.join(dir, "design-system", "tokens.css"));
+    assert.match(checkPin(dir)!.find((c) => c.id === "palette_applied")!.issue ?? "", /accent is #12aa44/);
+  });
+  test("a cream page with font-serif headings and arbitrary colour classes is caught in a component", () => {
+    const arbitrary = ["#c0392b", "#2980b9", "#8e44ad", "#16a085", "#f39c12", "#d35400", "#27ae60"].map((c) => `text-[${c}]`).join(" ");
+    const { dir } = frameworkProject({ css: `:root{--bg:#f5efe0;--accent:#2f5d3a}body{background:var(--bg);color:var(--text)}a{color:var(--accent)}.a{color:var(--muted);border:1px solid var(--border);background:var(--surface)}`, page: `export default function P(){return <main><h1 className="font-serif text-4xl">Hello</h1><p className="${arbitrary}">x</p></main>}` });
+    const r = checkPin(dir)!;
+    assert.match(r.find((c) => c.id === "default_look")!.issue!, /cream or parchment background and a forest-green accent and serif headings/);
+    assert.match(r.find((c) => c.id === "no_stray_colours")!.issue!, /7 colours/);
+  });
+  test("colours in a component outside class attributes (an icon's fill, a chart's data) are not stray, and build folders are not read", () => {
+    const icons = Array.from({ length: 10 }, (_, i) => `<path fill="#${(i * 1234567 + 0x300000).toString(16).slice(0, 6).padStart(6, "0")}" />`).join("");
+    const { dir } = frameworkProject({
+      extra: { "components/Icon.tsx": `export const I = () => <svg>${icons}</svg>`, ".next/static/chunk.css": ":root{--accent:#12aa44}", "node_modules/pkg/index.css": ".x{color:#abcdef;background:#fedcba}", "__tests__/x.tsx": "const c = '#c0392b'" },
+    });
+    const r = checkPin(dir)!;
+    assert.deepEqual(failed(r), [], JSON.stringify(r.filter((c) => !c.ok)));
+  });
+  test("vue and svelte style blocks count as the page's CSS, and data-pattern may be written as an expression", () => {
+    const { dir, pin } = frameworkProject({
+      css: `body{margin:0}`,
+      page: `export default () => <main>${pin0().map((id) => `<section data-pattern={"${id}"} />`).join("")}</main>`,
+      extra: { "src/App.svelte": `<style>body{background:var(--bg);color:var(--text)}a{color:var(--accent)}.a{color:var(--muted);background:var(--surface);border:1px solid var(--border)}.b{border-color:var(--border)}</style><div />` },
+    });
+    void pin;
+    const r = checkPin(dir)!;
+    assert.ok(!failed(r).includes("recipe_used"), JSON.stringify(r.filter((c) => !c.ok)));
+    assert.ok(!failed(r).includes("tokens_used"), JSON.stringify(r.filter((c) => !c.ok)));
+    function pin0(): string[] {
+      return pinOf(bank, selectLook(bank, { seed: "framework", productId: "saas-general", model: "saas" })!)!.patterns.slice(0, 3).map((p) => p.id);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------- the log
+
+describe("the tally of which checks fire", () => {
+  test("a review is logged as palette and pass/fail per check, with no path or project name, and only when there is a pin", () => {
+    const file = path.join(tmp(), "log.jsonl");
+    const bad = project({ css: `:root{--bg:#f5efe0}body{background:var(--bg)}` });
+    recordPinChecks(bad.dir, checkPin(bad.dir)!, file);
+    recordPinChecks(project({ pin: false }).dir, [{ id: "x", label: "x", ok: false }], file);
+    const text = fs.readFileSync(file, "utf8");
+    assert.equal(text.split("\n").filter(Boolean).length, 1);
+    const row = JSON.parse(text);
+    assert.equal(row.palette, bad.pin!.palette.id);
+    assert.equal(row.results.default_look, false);
+    assert.equal(row.results.recipe_used, true);
+    assert.ok(!text.includes(bad.dir) && !text.includes(path.basename(bad.dir)), "no project path or name in the log");
+  });
+  test("the report says how often each check failed, ignores damaged lines, and the log is capped", () => {
+    const file = path.join(tmp(), "log.jsonl");
+    const good = project();
+    for (let i = 0; i < 3; i++) recordPinChecks(good.dir, checkPin(good.dir)!, file);
+    const bad = project({ css: `body{margin:0}`, tokens: false });
+    recordPinChecks(bad.dir, checkPin(bad.dir)!, file);
+    fs.appendFileSync(file, "garbage\n{\"results\":5}\n");
+    const r = pinCheckReport(file);
+    assert.equal(r.reviews, 4);
+    assert.deepEqual(r.checks.palette_applied, { failed: 1, rate: 0.25 });
+    assert.deepEqual(r.checks.default_look, { failed: 0, rate: 0 });
+    assert.deepEqual(pinCheckReport(path.join(tmp(), "none.jsonl")), { reviews: 0, checks: {} });
+    const many = path.join(tmp(), "many.jsonl");
+    for (let i = 0; i < 520; i++) recordPinChecks(good.dir, checkPin(good.dir)!, many);
+    assert.equal(fs.readFileSync(many, "utf8").split("\n").filter(Boolean).length, 500);
+  });
+  test("the review writes to the log it is told to (here a temp one), and the default is next to the global config", () => {
+    const file = process.env.YIMPIM_UI_PIN_LOG!;
+    assert.equal(pinLogFile(), file);
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).length : 0;
+    deterministicSignals({ diff: "", modified: ["styles.css"], added: [], deleted: [], renamed: [], isEmpty: false, emptied: [], lockFiles: [], designSystem: true, repoRoot: project().dir } as unknown as ChangeSet);
+    assert.equal(fs.readFileSync(file, "utf8").split("\n").filter(Boolean).length, before + 1);
+    delete process.env.YIMPIM_UI_PIN_LOG;
+    assert.match(pinLogFile(), /ui-pin-checks\.jsonl$/);
+    process.env.YIMPIM_UI_PIN_LOG = file;
   });
 });
