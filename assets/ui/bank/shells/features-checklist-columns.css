@@ -1,0 +1,1 @@
+.bt12{--r:6px;padding-block:56px}.bt12 div{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:28px}.bt12 ul{margin:0;padding:0;list-style:none;display:grid;gap:12px;color:var(--text);font:500 15px system-ui}.bt12 li:not(.k-eyebrow)::before{content:"✓";margin-right:10px;color:var(--accent);font-weight:700}@media(max-width:600px){.bt12 div{grid-template-columns:1fr}}

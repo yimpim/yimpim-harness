@@ -1,0 +1,1 @@
+.bt8{--r:16px;padding-block:56px}.bt8-shot{aspect-ratio:16/8}.bt8-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:22px}.bt8 b{color:var(--text)}@media(max-width:700px){.bt8-cols{grid-template-columns:1fr}}

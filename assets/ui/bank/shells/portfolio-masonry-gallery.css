@@ -1,0 +1,1 @@
+.pt5{--r:8px;columns:3;column-gap:16px;padding-block:48px}.pt5 figure{margin:0 0 16px;break-inside:avoid}.pt5 figcaption{margin-top:6px;color:var(--muted);font:400 12px system-ui}@media(max-width:800px){.pt5{columns:2}}@media(max-width:480px){.pt5{columns:1}}

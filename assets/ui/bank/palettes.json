@@ -1,0 +1,650 @@
+{
+ "version": 1,
+ "palettes": [
+  {
+   "id": "graphite-violet",
+   "name": "Graphite violet",
+   "mode": "dark",
+   "roles": {
+    "bg": "#0b0b0f",
+    "surface": "#131319",
+    "text": "#f3f3f6",
+    "muted": "#aaaab2",
+    "accent": "#ab73e4",
+    "border": "#2a2a30",
+    "onAccent": "#0a0a0a"
+   },
+   "fit": [
+    "dev",
+    "saas",
+    "data"
+   ],
+   "mood": "technical, focused, modern",
+   "typeKinds": [
+    "sans",
+    "mono"
+   ],
+   "accentUse": "the one chromatic colour: primary action, selected state, focus ring",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 600,
+    "displayTracking": "-0.04em",
+    "displayLineHeight": 1.02,
+    "scaleRatio": 5
+   },
+   "checks": {
+    "inkOnCanvas": 17.7,
+    "mutedOnCanvas": 8.5,
+    "hairline": 1.38,
+    "accentOnCanvas": 5.9,
+    "onAccentText": 5.9
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "carbon-signal",
+   "name": "Carbon signal",
+   "mode": "dark",
+   "roles": {
+    "bg": "#070708",
+    "surface": "#0d0e10",
+    "text": "#f1f2f3",
+    "muted": "#a2a5a8",
+    "accent": "#fe8c2c",
+    "border": "#252628",
+    "onAccent": "#0a0a0a"
+   },
+   "fit": [
+    "dev",
+    "data",
+    "game"
+   ],
+   "mood": "austere, precise, quick",
+   "typeKinds": [
+    "sans",
+    "mono"
+   ],
+   "accentUse": "monochrome UI; the orange signal only for status, links and one action per screen",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 600,
+    "displayTracking": "-0.03em",
+    "displayLineHeight": 1.05,
+    "scaleRatio": 4
+   },
+   "checks": {
+    "inkOnCanvas": 18,
+    "mutedOnCanvas": 8.1,
+    "hairline": 1.33,
+    "accentOnCanvas": 8.6,
+    "onAccentText": 8.5
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "midnight-cyan",
+   "name": "Midnight cyan",
+   "mode": "dark",
+   "roles": {
+    "bg": "#050b16",
+    "surface": "#0a1421",
+    "text": "#edf3f7",
+    "muted": "#9cadbd",
+    "accent": "#1acfdf",
+    "border": "#232c38",
+    "onAccent": "#0a0a0a"
+   },
+   "fit": [
+    "data",
+    "fin",
+    "dev"
+   ],
+   "mood": "calm, analytical, night-shift",
+   "typeKinds": [
+    "sans",
+    "mono"
+   ],
+   "accentUse": "data highlights, selected rows, primary action",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 600,
+    "displayTracking": "-0.03em",
+    "displayLineHeight": 1.05,
+    "scaleRatio": 4.5
+   },
+   "checks": {
+    "inkOnCanvas": 17.6,
+    "mutedOnCanvas": 8.6,
+    "hairline": 1.4,
+    "accentOnCanvas": 10.4,
+    "onAccentText": 10.4
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "ink-magenta",
+   "name": "Ink magenta",
+   "mode": "dark",
+   "roles": {
+    "bg": "#0e060d",
+    "surface": "#180d17",
+    "text": "#f4f0f4",
+    "muted": "#afa3ae",
+    "accent": "#f44dab",
+    "border": "#312830",
+    "onAccent": "#0a0a0a"
+   },
+   "fit": [
+    "creative",
+    "game",
+    "social",
+    "media"
+   ],
+   "mood": "expressive, nocturnal, bold",
+   "typeKinds": [
+    "sans"
+   ],
+   "accentUse": "the single loud colour: headline marks, buttons, active tab",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 700,
+    "displayTracking": "-0.035em",
+    "displayLineHeight": 1,
+    "scaleRatio": 5
+   },
+   "checks": {
+    "inkOnCanvas": 17.7,
+    "mutedOnCanvas": 8.3,
+    "hairline": 1.41,
+    "accentOnCanvas": 6.2,
+    "onAccentText": 6.1
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "charcoal-lime",
+   "name": "Charcoal and lime",
+   "mode": "dark",
+   "roles": {
+    "bg": "#0f100e",
+    "surface": "#181916",
+    "text": "#f2f2ee",
+    "muted": "#ababa4",
+    "accent": "#baed3f",
+    "border": "#2b2c2a",
+    "onAccent": "#0a0a0a"
+   },
+   "fit": [
+    "game",
+    "creative",
+    "dev"
+   ],
+   "mood": "sharp, energetic, utilitarian",
+   "typeKinds": [
+    "sans",
+    "mono"
+   ],
+   "accentUse": "fills with dark text on them (buttons, chips, highlights); never thin text",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 700,
+    "displayTracking": "-0.03em",
+    "displayLineHeight": 1.02,
+    "scaleRatio": 4
+   },
+   "checks": {
+    "inkOnCanvas": 17,
+    "mutedOnCanvas": 8.3,
+    "hairline": 1.36,
+    "accentOnCanvas": 13.9,
+    "onAccentText": 14.4
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "indigo-night",
+   "name": "Indigo night",
+   "mode": "dark",
+   "roles": {
+    "bg": "#060815",
+    "surface": "#0c1021",
+    "text": "#eff2f7",
+    "muted": "#9ea8bb",
+    "accent": "#3d7efc",
+    "border": "#252939",
+    "onAccent": "#0a0a0a"
+   },
+   "fit": [
+    "saas",
+    "fin",
+    "learn"
+   ],
+   "mood": "deep, electric, focused",
+   "typeKinds": [
+    "sans"
+   ],
+   "accentUse": "controls, links and highlights in one electric blue",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 600,
+    "displayTracking": "-0.025em",
+    "displayLineHeight": 1.06,
+    "scaleRatio": 4
+   },
+   "checks": {
+    "inkOnCanvas": 17.8,
+    "mutedOnCanvas": 8.3,
+    "hairline": 1.38,
+    "accentOnCanvas": 5.3,
+    "onAccentText": 5.3
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "ember-red",
+   "name": "Ember red",
+   "mode": "dark",
+   "roles": {
+    "bg": "#0d0908",
+    "surface": "#171110",
+    "text": "#f4f1f0",
+    "muted": "#afa5a2",
+    "accent": "#ed4a49",
+    "border": "#2d2827",
+    "onAccent": "#0a0a0a"
+   },
+   "fit": [
+    "media",
+    "game",
+    "commerce"
+   ],
+   "mood": "urgent, cinematic, warm-dark",
+   "typeKinds": [
+    "sans"
+   ],
+   "accentUse": "one hot accent for actions and live states",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 700,
+    "displayTracking": "-0.03em",
+    "displayLineHeight": 1.02,
+    "scaleRatio": 4.5
+   },
+   "checks": {
+    "inkOnCanvas": 17.6,
+    "mutedOnCanvas": 8.2,
+    "hairline": 1.36,
+    "accentOnCanvas": 5.4,
+    "onAccentText": 5.4
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "cool-azure",
+   "name": "Cool azure",
+   "mode": "light",
+   "roles": {
+    "bg": "#f7fafe",
+    "surface": "#ffffff",
+    "text": "#122032",
+    "muted": "#586474",
+    "accent": "#0079c2",
+    "border": "#dfe2e6",
+    "onAccent": "#ffffff"
+   },
+   "fit": [
+    "saas",
+    "fin",
+    "dev",
+    "learn"
+   ],
+   "mood": "trustworthy, light, precise",
+   "typeKinds": [
+    "sans"
+   ],
+   "accentUse": "buttons, links, selected tab underline; text is deep blue-black, never pure black",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 300,
+    "displayTracking": "-0.025em",
+    "displayLineHeight": 1.1,
+    "scaleRatio": 3.7
+   },
+   "checks": {
+    "inkOnCanvas": 15.7,
+    "mutedOnCanvas": 5.7,
+    "hairline": 1.24,
+    "accentOnCanvas": 4.4,
+    "onAccentText": 4.7
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "chalk-lime",
+   "name": "Chalk and lime",
+   "mode": "light",
+   "roles": {
+    "bg": "#fcfcfa",
+    "surface": "#f3f4f1",
+    "text": "#10100b",
+    "muted": "#65635c",
+    "accent": "#c8f23c",
+    "border": "#d3d4d2",
+    "onAccent": "#0a0a0a"
+   },
+   "fit": [
+    "fin",
+    "saas",
+    "commerce",
+    "creative"
+   ],
+   "mood": "loud, modern, plain",
+   "typeKinds": [
+    "sans"
+   ],
+   "accentUse": "fills only (buttons, highlights, chips) with near-black text on them; never thin text or lines",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 400,
+    "displayTracking": "-0.02em",
+    "displayLineHeight": 1.05,
+    "scaleRatio": 4
+   },
+   "checks": {
+    "inkOnCanvas": 18.6,
+    "mutedOnCanvas": 5.9,
+    "hairline": 1.45,
+    "accentOnCanvas": 1.3,
+    "onAccentText": 15.3
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "rose-day",
+   "name": "Rose day",
+   "mode": "light",
+   "roles": {
+    "bg": "#ffffff",
+    "surface": "#f9f6f6",
+    "text": "#251d1d",
+    "muted": "#716666",
+    "accent": "#d92262",
+    "border": "#e2e2e2",
+    "onAccent": "#ffffff"
+   },
+   "fit": [
+    "life",
+    "social",
+    "commerce",
+    "learn"
+   ],
+   "mood": "friendly, consumer, rounded",
+   "typeKinds": [
+    "sans"
+   ],
+   "accentUse": "primary action and selected state; large rounded media and 16px body text",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 700,
+    "displayTracking": "-0.015em",
+    "displayLineHeight": 1.1,
+    "scaleRatio": 4
+   },
+   "checks": {
+    "inkOnCanvas": 16.5,
+    "mutedOnCanvas": 5.5,
+    "hairline": 1.3,
+    "accentOnCanvas": 4.8,
+    "onAccentText": 4.8
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "paper-ultramarine",
+   "name": "Paper and ultramarine",
+   "mode": "light",
+   "roles": {
+    "bg": "#fbfcfd",
+    "surface": "#f4f5f8",
+    "text": "#111524",
+    "muted": "#5f636f",
+    "accent": "#2942c2",
+    "border": "#dedfe0",
+    "onAccent": "#ffffff"
+   },
+   "fit": [
+    "saas",
+    "learn",
+    "media",
+    "fin"
+   ],
+   "mood": "editorial-tech, confident, ink-like",
+   "typeKinds": [
+    "sans",
+    "serif"
+   ],
+   "accentUse": "links, primary button, one large coloured heading per page",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 500,
+    "displayTracking": "-0.03em",
+    "displayLineHeight": 1.05,
+    "scaleRatio": 4
+   },
+   "checks": {
+    "inkOnCanvas": 17.7,
+    "mutedOnCanvas": 5.8,
+    "hairline": 1.3,
+    "accentOnCanvas": 7.7,
+    "onAccentText": 7.9
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "mono-ink",
+   "name": "Mono ink",
+   "mode": "light",
+   "roles": {
+    "bg": "#fcfcfc",
+    "surface": "#f5f5f5",
+    "text": "#0d0d0d",
+    "muted": "#636363",
+    "accent": "#151618",
+    "border": "#e1e1e1",
+    "onAccent": "#ffffff"
+   },
+   "fit": [
+    "dev",
+    "saas",
+    "creative",
+    "data"
+   ],
+   "mood": "minimal, severe, print-like",
+   "typeKinds": [
+    "sans",
+    "mono"
+   ],
+   "accentUse": "the accent is the text colour: filled black buttons, no hue at all",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 600,
+    "displayTracking": "-0.04em",
+    "displayLineHeight": 1.02,
+    "scaleRatio": 3.5
+   },
+   "checks": {
+    "inkOnCanvas": 18.9,
+    "mutedOnCanvas": 5.9,
+    "hairline": 1.27,
+    "accentOnCanvas": 17.6,
+    "onAccentText": 18.1
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "sun-and-navy",
+   "name": "Sun and navy",
+   "mode": "light",
+   "roles": {
+    "bg": "#fcfcf9",
+    "surface": "#f7f5f1",
+    "text": "#08152c",
+    "muted": "#586478",
+    "accent": "#e97300",
+    "border": "#dedddb",
+    "onAccent": "#0a0a0a"
+   },
+   "fit": [
+    "commerce",
+    "learn",
+    "life"
+   ],
+   "mood": "optimistic, clear, approachable",
+   "typeKinds": [
+    "sans"
+   ],
+   "accentUse": "orange for the main action only; navy for everything readable",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 700,
+    "displayTracking": "-0.02em",
+    "displayLineHeight": 1.08,
+    "scaleRatio": 4
+   },
+   "checks": {
+    "inkOnCanvas": 17.7,
+    "mutedOnCanvas": 5.8,
+    "hairline": 1.32,
+    "accentOnCanvas": 3,
+    "onAccentText": 6.5
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "lilac-mist",
+   "name": "Lilac mist",
+   "mode": "light",
+   "roles": {
+    "bg": "#fbf9ff",
+    "surface": "#f5f2fc",
+    "text": "#1c172b",
+    "muted": "#6a657e",
+    "accent": "#7544cd",
+    "border": "#e0dee4",
+    "onAccent": "#ffffff"
+   },
+   "fit": [
+    "creative",
+    "social",
+    "life",
+    "saas"
+   ],
+   "mood": "soft, creative, contemporary",
+   "typeKinds": [
+    "sans"
+   ],
+   "accentUse": "controls and highlights; surfaces carry the tint, text stays dark",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 600,
+    "displayTracking": "-0.03em",
+    "displayLineHeight": 1.05,
+    "scaleRatio": 4
+   },
+   "checks": {
+    "inkOnCanvas": 16.7,
+    "mutedOnCanvas": 5.3,
+    "hairline": 1.28,
+    "accentOnCanvas": 5.8,
+    "onAccentText": 6.1
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  },
+  {
+   "id": "stone-cyan",
+   "name": "Stone and cyan",
+   "mode": "light",
+   "roles": {
+    "bg": "#f2f6f7",
+    "surface": "#fafcfd",
+    "text": "#111c23",
+    "muted": "#59656d",
+    "accent": "#008190",
+    "border": "#d6d9db",
+    "onAccent": "#ffffff"
+   },
+   "fit": [
+    "data",
+    "fin",
+    "dev",
+    "saas"
+   ],
+   "mood": "neutral, technical, cool",
+   "typeKinds": [
+    "sans",
+    "mono"
+   ],
+   "accentUse": "data series, links and the primary action",
+   "fillOnlyAccent": true,
+   "type": {
+    "displayWeight": 500,
+    "displayTracking": "-0.025em",
+    "displayLineHeight": 1.06,
+    "scaleRatio": 4
+   },
+   "checks": {
+    "inkOnCanvas": 15.9,
+    "mutedOnCanvas": 5.5,
+    "hairline": 1.3,
+    "accentOnCanvas": 4.2,
+    "onAccentText": 4.6
+   },
+   "defaults": {
+    "creamGround": false,
+    "forestGreen": false
+   }
+  }
+ ]
+}

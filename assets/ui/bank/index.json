@@ -1,0 +1,5171 @@
+{
+ "version": 1,
+ "kit": "shells/_kit.css",
+ "slots": {
+  "nav": 12,
+  "hero": 16,
+  "proof": 9,
+  "features": 14,
+  "pricing": 12,
+  "cta": 6,
+  "faq": 5,
+  "footer": 8,
+  "table": 12,
+  "shell": 9,
+  "overlay": 7,
+  "drawer": 8,
+  "dashboard": 9,
+  "form": 8,
+  "game": 4,
+  "portfolio": 6,
+  "content": 5
+ },
+ "count": 150,
+ "patterns": [
+  {
+   "id": "nav-sticky-hairline",
+   "slot": "nav",
+   "name": "Sticky bar with a hairline and a pill for the current page",
+   "recipe": "A 56px bar that stays on screen over a slightly see-through background. Brand left, links centre, one filled action right. The current page is a soft surface pill, not an underline, and only a 1px hairline separates the bar from the page.",
+   "tags": [
+    "sticky",
+    "hairline",
+    "pill-active",
+    "blur"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "twenty Menu is position:sticky; dub page tabs use text-sm font-medium with a 1px neutral hairline",
+    "250-file sweep: border-neutral-200 is the commonest hairline (23 files); sm/md/lg are the only breakpoints used (44/33/20)"
+   ],
+   "serif": false,
+   "bytes": 767
+  },
+  {
+   "id": "nav-floating-glass-dock",
+   "slot": "nav",
+   "name": "Floating glass pill that hovers over the content",
+   "recipe": "A small rounded pill centred near the edge of the screen, not a full-width bar. Frosted (blurred, about 70% see-through) with a hairline edge and soft shadow. The active item is the only filled thing in it.",
+   "tags": [
+    "floating",
+    "glass",
+    "pill",
+    "centered"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "gaming",
+    "video-streaming-ott",
+    "music-streaming"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui dock: backdrop-blur-md over a 10% tint, rounded-2xl container with rounded-full items"
+   ],
+   "serif": false,
+   "bytes": 599
+  },
+  {
+   "id": "nav-centered-logo-split",
+   "slot": "nav",
+   "name": "Brand in the centre, links left, actions right",
+   "recipe": "A three-part bar where the brand sits exactly in the middle, a few links hang off the left and sign-in plus one action hang off the right. Symmetric and calm; suits a single, confident product.",
+   "tags": [
+    "symmetric",
+    "centered-brand",
+    "hairline"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 666
+  },
+  {
+   "id": "nav-underline-tabs",
+   "slot": "nav",
+   "name": "Page tabs with a sliding underline",
+   "recipe": "A quiet row of text tabs under a page title. The current tab has a 2px accent underline that sits on the bar's hairline; inactive tabs are muted and gain the text colour on hover. No pills and no fills.",
+   "tags": [
+    "tabs",
+    "underline",
+    "sub-nav",
+    "hairline"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "twenty Menu is position:sticky; dub page tabs use text-sm font-medium with a 1px neutral hairline",
+    "250-file sweep: border-neutral-200 is the commonest hairline (23 files); sm/md/lg are the only breakpoints used (44/33/20)"
+   ],
+   "serif": false,
+   "bytes": 491
+  },
+  {
+   "id": "nav-island-top",
+   "slot": "nav",
+   "name": "Top island: a centred glass capsule with logo, links and action",
+   "recipe": "A capsule about 720px wide floats 16px below the top edge instead of spanning the page. It holds the logo, three links and a small action, has a hairline and a soft shadow, and the page content scrolls underneath.",
+   "tags": [
+    "floating",
+    "capsule",
+    "glass",
+    "top"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui dock: backdrop-blur-md over a 10% tint, rounded-2xl container with rounded-full items"
+   ],
+   "serif": false,
+   "bytes": 720
+  },
+  {
+   "id": "nav-app-topbar-workspace",
+   "slot": "nav",
+   "name": "App top bar: workspace switcher, search, avatar",
+   "recipe": "The bar of a working app, not a marketing page: workspace name with a switch chevron on the left, a wide search field in the middle with a key hint, and a small avatar and help button on the right. 52px tall, one hairline.",
+   "tags": [
+    "app-shell",
+    "workspace-switcher",
+    "search",
+    "compact"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1337
+  },
+  {
+   "id": "nav-search-forward",
+   "slot": "nav",
+   "name": "Search-first bar for catalogues and docs",
+   "recipe": "The search field is the biggest thing in the bar: brand left, a wide rounded search in the middle with a scope selector, and two small text links right. Suited to marketplaces, directories and documentation where people arrive with a question.",
+   "tags": [
+    "search-first",
+    "wide-input",
+    "catalogue"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1028
+  },
+  {
+   "id": "nav-announcement-plus-bar",
+   "slot": "nav",
+   "name": "Thin announcement strip above a plain bar",
+   "recipe": "A 36px strip in a soft accent tint carries one sentence and a text link; below it a plain 60px bar holds the brand, links and an action. The strip is the only coloured area, so it reads as news and not as navigation.",
+   "tags": [
+    "announcement",
+    "two-tier",
+    "tint"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "twenty Menu is position:sticky; dub page tabs use text-sm font-medium with a 1px neutral hairline",
+    "250-file sweep: border-neutral-200 is the commonest hairline (23 files); sm/md/lg are the only breakpoints used (44/33/20)"
+   ],
+   "serif": false,
+   "bytes": 834
+  },
+  {
+   "id": "nav-two-row-categories",
+   "slot": "nav",
+   "name": "Main bar plus a second row of category chips",
+   "recipe": "Two stacked rows: the top one holds brand, search and account, the second is a horizontally scrolling row of category links with the current one underlined. It keeps many sections one tap away without a menu.",
+   "tags": [
+    "two-row",
+    "categories",
+    "scroll-x"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 822
+  },
+  {
+   "id": "nav-transparent-over-hero",
+   "slot": "nav",
+   "name": "Transparent bar laid over the hero",
+   "recipe": "The bar has no background of its own and sits on top of the first section, so the hero's colour runs to the very top edge. Text uses the page's text colour; a hairline appears only once the content scrolls under it.",
+   "tags": [
+    "transparent",
+    "overlay",
+    "full-bleed"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "gaming",
+    "video-streaming-ott",
+    "music-streaming",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 624
+  },
+  {
+   "id": "nav-left-labelled-rail",
+   "slot": "nav",
+   "name": "Left rail with icons and labels for tablets",
+   "recipe": "A 220px column down the left holds the brand, icon-and-label links and, pinned to the bottom, the account. On a tablet in portrait it collapses to a 72px icon rail; labels return in landscape. The current item is a filled row.",
+   "tags": [
+    "sidebar",
+    "tablet",
+    "labelled",
+    "collapsible"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "tablet",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 968
+  },
+  {
+   "id": "nav-bottom-tab-bar",
+   "slot": "nav",
+   "name": "Bottom tab bar with five destinations",
+   "recipe": "Five equal tabs fixed to the bottom of a phone, each an icon over a 11px label, in thumb reach. The current tab is the only accent-coloured one; the bar has a hairline above it and respects the safe area.",
+   "tags": [
+    "bottom-tabs",
+    "mobile",
+    "thumb-reach",
+    "safe-area"
+   ],
+   "products": [
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "mobile",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 652
+  },
+  {
+   "id": "hero-left-oversized-split",
+   "slot": "hero",
+   "name": "Left-aligned oversized headline beside a product frame",
+   "recipe": "Two columns, copy slightly wider than the picture. The headline is the largest thing on the page, weight 600, tracked tight (about -4%), balanced onto two lines. Under it one short line, a filled button with an arrow that nudges on hover and a quiet text link. The product frame is a bordered rounded box.",
+   "tags": [
+    "split",
+    "oversized-type",
+    "tight-tracking",
+    "arrow-cta"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 949
+  },
+  {
+   "id": "hero-centered-column-shot-below",
+   "slot": "hero",
+   "name": "Narrow centred column with the product rising from the bottom edge",
+   "recipe": "Everything centred in a narrow column: headline about 672px wide, support text about 590px. The product frame is wide (about 1040px), starts under the copy and is cut flat at the bottom so it seems to continue past the fold.",
+   "tags": [
+    "centered",
+    "narrow-column",
+    "cropped-frame"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 590
+  },
+  {
+   "id": "hero-centered-huge-type",
+   "slot": "hero",
+   "name": "Text only: one enormous headline and two buttons",
+   "recipe": "No picture at all. A single headline set very large (up to 96px) and tight, centred in a wide column, with two buttons under it. The confidence comes from scale and whitespace, which makes it a good fit when the product is hard to screenshot.",
+   "tags": [
+    "text-only",
+    "oversized-type",
+    "centered",
+    "minimal"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 462
+  },
+  {
+   "id": "hero-left-with-code-card",
+   "slot": "hero",
+   "name": "Headline beside a monospace code or terminal card",
+   "recipe": "Copy on the left, and on the right a card that shows what using the product looks like as a few lines of monospace text with a traffic-light header. It tells developers more than a screenshot would and stays tiny to ship.",
+   "tags": [
+    "split",
+    "code-card",
+    "monospace",
+    "developer"
+   ],
+   "products": [
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "licensed_tool",
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 1051
+  },
+  {
+   "id": "hero-grid-backdrop-centered",
+   "slot": "hero",
+   "name": "Centred copy on a faint ruled grid",
+   "recipe": "A centred headline over a very faint square grid drawn with two repeating hairline gradients, fading out toward the edges with a radial mask. It gives a technical, blueprint feel with no images and no weight.",
+   "tags": [
+    "grid-backdrop",
+    "centered",
+    "mask-fade",
+    "technical"
+   ],
+   "products": [
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "gaming",
+    "video-streaming-ott",
+    "music-streaming"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 649
+  },
+  {
+   "id": "hero-split-reversed",
+   "slot": "hero",
+   "name": "Picture on the left, copy on the right",
+   "recipe": "The mirror of the usual layout: a tall rounded image block on the left and the copy on the right, vertically centred. Reversing the order is enough to make a page feel less templated while keeping every part familiar.",
+   "tags": [
+    "split",
+    "reversed",
+    "image-left"
+   ],
+   "products": [
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 648
+  },
+  {
+   "id": "hero-headline-and-stat-row",
+   "slot": "hero",
+   "name": "Headline with three hard numbers underneath",
+   "recipe": "A left-aligned headline and one line of support, then a row of three large figures separated by hairlines, each with a short label. It leads with proof instead of a picture, so it suits products that can quote real numbers.",
+   "tags": [
+    "stats",
+    "proof-first",
+    "hairline-dividers"
+   ],
+   "products": [
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "analytics-dashboard",
+    "smart-home-iot-dashboard",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 1045
+  },
+  {
+   "id": "hero-centered-with-logo-row",
+   "slot": "hero",
+   "name": "Centred hero closing on a row of customer names",
+   "recipe": "A centred headline, support line and two buttons, and tucked directly under them a single muted row of customer names with a one-line caption. Trust sits inside the first screen rather than a section away.",
+   "tags": [
+    "centered",
+    "social-proof",
+    "logo-row"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 796
+  },
+  {
+   "id": "hero-search-first",
+   "slot": "hero",
+   "name": "A big search box as the call to action",
+   "recipe": "The one action is a large search input with a button joined to it, under a short headline and a line of example searches shown as small pills. Fits any product where the first thing a visitor does is look something up.",
+   "tags": [
+    "search",
+    "input-cta",
+    "pills",
+    "catalogue"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 778
+  },
+  {
+   "id": "hero-tabbed-product",
+   "slot": "hero",
+   "name": "Headline with a tab strip that switches the product view",
+   "recipe": "A centred headline and, directly under it, a row of three or four tabs (the use cases) over a single wide frame. The active tab is a filled pill. It shows breadth without making the visitor scroll.",
+   "tags": [
+    "tabs",
+    "centered",
+    "use-cases",
+    "frame"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 840
+  },
+  {
+   "id": "hero-poster-video-frame",
+   "slot": "hero",
+   "name": "Centred copy over a 16:9 poster with a play button",
+   "recipe": "Headline and button, then a wide 16:9 frame with a round play control in its centre and a small duration chip in the corner. The poster is a plain surface block until a real video exists, so it works as a placeholder too.",
+   "tags": [
+    "video",
+    "poster",
+    "centered",
+    "play-button"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 768
+  },
+  {
+   "id": "hero-editorial-type",
+   "slot": "hero",
+   "name": "Huge left-aligned type with a two-column note beneath",
+   "recipe": "The headline is set like a magazine cover: very large, left-aligned, in a serif or high-contrast face if the domain suits it. Beneath it, a thin rule and two small columns of intro text with a link. Few elements, strong hierarchy.",
+   "tags": [
+    "editorial",
+    "oversized-type",
+    "rule",
+    "two-column-intro"
+   ],
+   "products": [
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": true,
+   "bytes": 695
+  },
+  {
+   "id": "hero-portfolio-intro",
+   "slot": "hero",
+   "name": "Name, role and links, with an availability dot",
+   "recipe": "A personal intro instead of a pitch: name set large, one line for the role, three plain text links, and a small status line with a pulsing dot that says whether the person is taking work. Almost no chrome.",
+   "tags": [
+    "portfolio",
+    "personal",
+    "status-dot",
+    "text-links"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 889
+  },
+  {
+   "id": "hero-key-art-hud",
+   "slot": "hero",
+   "name": "Full-width key art with a HUD stat strip",
+   "recipe": "A tall full-width art block carries the title in the lower left and a strip of three live stats (players online, season, rank) in the lower right, styled like a game overlay with hairline boxes. The art is a placeholder surface until real artwork exists.",
+   "tags": [
+    "game",
+    "key-art",
+    "hud",
+    "full-bleed"
+   ],
+   "products": [
+    "gaming",
+    "video-streaming-ott",
+    "music-streaming"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1241
+  },
+  {
+   "id": "hero-app-download-phone",
+   "slot": "hero",
+   "name": "Copy beside a phone frame, with store buttons",
+   "recipe": "Copy and two store buttons on the left; on the right a tall rounded phone frame (about 280px wide) with a notch bar. Used when the product is a mobile app and the download is the action. On phones the frame drops below.",
+   "tags": [
+    "mobile-app",
+    "phone-frame",
+    "store-buttons",
+    "split"
+   ],
+   "products": [
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 959
+  },
+  {
+   "id": "hero-waitlist-email",
+   "slot": "hero",
+   "name": "Centred waitlist form with a count of people already in",
+   "recipe": "A short headline and a one-line inline form (email field plus join button), with a small row under it that shows three overlapping avatars and how many people have joined. Built for products that are not launched yet.",
+   "tags": [
+    "waitlist",
+    "email-capture",
+    "avatars",
+    "centered"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 875
+  },
+  {
+   "id": "proof-logo-marquee",
+   "slot": "proof",
+   "name": "Single row of logos that drifts sideways and fades at the edges",
+   "recipe": "One row of muted, same-height customer names that scrolls slowly and endlessly (the list is repeated once so the loop has no gap), with the first and last 12% faded by a mask. It pauses on hover and for people who ask for less motion.",
+   "tags": [
+    "marquee",
+    "logo-row",
+    "edge-fade",
+    "reduced-motion"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui marquee: flex-row track with repeated children for a seamless loop"
+   ],
+   "serif": false,
+   "bytes": 888
+  },
+  {
+   "id": "proof-logo-grid-hairline",
+   "slot": "proof",
+   "name": "Logos in a hairline-ruled grid, six across",
+   "recipe": "A single bordered block divided into equal cells by hairlines, one customer name per cell, centred and muted. It reads as a ledger and gets denser without getting louder, so it scales from six to twenty-four names.",
+   "tags": [
+    "logo-grid",
+    "hairline-grid",
+    "ledger"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui marquee: flex-row track with repeated children for a seamless loop"
+   ],
+   "serif": false,
+   "bytes": 745
+  },
+  {
+   "id": "proof-single-big-quote",
+   "slot": "proof",
+   "name": "One large pull-quote with a name and a small portrait",
+   "recipe": "A single testimonial set large (up to 36px), balanced across a narrow centred column, with the person's portrait, name and role in a small row under it. One strong voice carries more weight than six cards.",
+   "tags": [
+    "testimonial",
+    "pull-quote",
+    "centered",
+    "single"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 712
+  },
+  {
+   "id": "proof-three-quote-cards",
+   "slot": "proof",
+   "name": "Three short quotes in equal cards",
+   "recipe": "Three equal bordered cards, each with a two-line quote and a small name and role at the bottom. The quotes stay short on purpose; the middle card can carry a faint accent border to give the row a focus.",
+   "tags": [
+    "testimonials",
+    "cards",
+    "3-col"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1094
+  },
+  {
+   "id": "proof-stat-strip-hairline",
+   "slot": "proof",
+   "name": "Four figures divided by hairlines",
+   "recipe": "One row of four large figures, each with a short label, separated only by 1px vertical lines inside a single bordered band. Numbers are tabular and tightly tracked. It is proof without any faces or logos.",
+   "tags": [
+    "stats",
+    "hairline-dividers",
+    "band"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 882
+  },
+  {
+   "id": "proof-rating-row",
+   "slot": "proof",
+   "name": "Star rating with the count and two review sources",
+   "recipe": "A compact centred line: five stars as text, the score, how many reviews it comes from, and two source names with their own score. It carries the most conventional kind of proof in the smallest possible space.",
+   "tags": [
+    "rating",
+    "compact",
+    "reviews",
+    "centered"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 526
+  },
+  {
+   "id": "proof-case-study-cards",
+   "slot": "proof",
+   "name": "Three case-study cards with a result figure",
+   "recipe": "Three equal cards, each with an image placeholder, a customer name, one result figure set large and one line saying what changed. The figure is the headline of each card, which makes the row scannable in a second.",
+   "tags": [
+    "case-studies",
+    "result-figure",
+    "cards",
+    "3-col"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui bento-grid: grid-cols-3 with col-span cells, rounded-xl, hover reveal; twenty FeatureCard: columns 'auto minmax(0,1fr)'"
+   ],
+   "serif": false,
+   "bytes": 918
+  },
+  {
+   "id": "proof-press-strip",
+   "slot": "proof",
+   "name": "As seen in: publications in a single line",
+   "recipe": "A one-line strip with a small label on the left and four publication names set in a different, more editorial type on the right, divided by thin dots. It borrows credibility from outside and takes up only 64px.",
+   "tags": [
+    "press",
+    "strip",
+    "editorial-type"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": true,
+   "bytes": 447
+  },
+  {
+   "id": "features-3col-asymmetric",
+   "slot": "features",
+   "name": "Three-column bento with one big cell and a hover reveal",
+   "recipe": "A three-column grid where one cell spans two columns and two rows, one spans two columns, and the rest are single. Each cell is a bordered card. A small action slides up from the bottom of a cell only on hover, so the grid stays quiet at rest.",
+   "tags": [
+    "bento",
+    "asymmetric",
+    "hover-reveal",
+    "3-col"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui bento-grid: grid-cols-3 with col-span cells, rounded-xl, hover reveal; twenty FeatureCard: columns 'auto minmax(0,1fr)'"
+   ],
+   "serif": false,
+   "bytes": 1163
+  },
+  {
+   "id": "features-4col-tall-cell",
+   "slot": "features",
+   "name": "Four-column bento with one tall cell down the side",
+   "recipe": "Four columns with a tall cell spanning three rows at the far left and a wide cell across the top right; the remaining cells fill a tight 12px grid. The tall cell is where the strongest visual goes.",
+   "tags": [
+    "bento",
+    "tall-cell",
+    "4-col",
+    "dense"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui bento-grid: grid-cols-3 with col-span cells, rounded-xl, hover reveal; twenty FeatureCard: columns 'auto minmax(0,1fr)'"
+   ],
+   "serif": false,
+   "bytes": 972
+  },
+  {
+   "id": "features-2x2-hairline",
+   "slot": "features",
+   "name": "Two by two cells sharing one border",
+   "recipe": "Four equal cells in one outlined block with hairlines between them and no gaps, no shadows and no separate cards. Each cell has a small icon square, a heading and one line. It is the most restrained way to show four things.",
+   "tags": [
+    "hairline-grid",
+    "2x2",
+    "no-shadow",
+    "restrained"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui bento-grid: grid-cols-3 with col-span cells, rounded-xl, hover reveal; twenty FeatureCard: columns 'auto minmax(0,1fr)'"
+   ],
+   "serif": false,
+   "bytes": 1155
+  },
+  {
+   "id": "features-icon-text-rows",
+   "slot": "features",
+   "name": "Stacked rows: icon, heading and a right-aligned link",
+   "recipe": "A single column of rows divided by hairlines. Each row has a small icon square, a heading with one line under it and a muted 'Learn more' link pushed to the right. Reads like a settings list and is easy to extend.",
+   "tags": [
+    "list",
+    "rows",
+    "hairline",
+    "single-column"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui bento-grid: grid-cols-3 with col-span cells, rounded-xl, hover reveal; twenty FeatureCard: columns 'auto minmax(0,1fr)'"
+   ],
+   "serif": false,
+   "bytes": 1047
+  },
+  {
+   "id": "features-tabs-left-list-right-panel",
+   "slot": "features",
+   "name": "Feature list on the left, the selected feature's panel on the right",
+   "recipe": "A vertical list of four feature names on the left with the current one highlighted, and a large panel on the right showing it. The page stays short because the extra features live behind the list.",
+   "tags": [
+    "tabs",
+    "master-detail",
+    "split",
+    "interactive"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui bento-grid: grid-cols-3 with col-span cells, rounded-xl, hover reveal; twenty FeatureCard: columns 'auto minmax(0,1fr)'"
+   ],
+   "serif": false,
+   "bytes": 858
+  },
+  {
+   "id": "features-zigzag-rows",
+   "slot": "features",
+   "name": "Alternating picture and text rows",
+   "recipe": "Three rows that each pair a picture block with a short heading and paragraph, flipping sides on every row. A long-established rhythm, and the alternation is what keeps it from feeling like a list.",
+   "tags": [
+    "zigzag",
+    "alternating",
+    "image-text"
+   ],
+   "products": [
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 984
+  },
+  {
+   "id": "features-number-bento",
+   "slot": "features",
+   "name": "Bento of large numbers with captions",
+   "recipe": "A six-cell bento where each cell is dominated by one large figure and a caption, in different sizes (one 2x1, one 1x2). Good when the benefits are measurable and there is little room for pictures.",
+   "tags": [
+    "bento",
+    "numbers",
+    "mixed-spans"
+   ],
+   "products": [
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "analytics-dashboard",
+    "smart-home-iot-dashboard",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui bento-grid: grid-cols-3 with col-span cells, rounded-xl, hover reveal; twenty FeatureCard: columns 'auto minmax(0,1fr)'"
+   ],
+   "serif": false,
+   "bytes": 961
+  },
+  {
+   "id": "features-screenshot-plus-bullets",
+   "slot": "features",
+   "name": "One wide screenshot with three bullets underneath",
+   "recipe": "A single wide product frame, then three short columns under it, each a bold lead-in and a line. It shows one thing well and explains it, instead of listing many things badly.",
+   "tags": [
+    "screenshot",
+    "3-col",
+    "explainer"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "magicui bento-grid: grid-cols-3 with col-span cells, rounded-xl, hover reveal; twenty FeatureCard: columns 'auto minmax(0,1fr)'"
+   ],
+   "serif": false,
+   "bytes": 519
+  },
+  {
+   "id": "features-horizontal-scroll-cards",
+   "slot": "features",
+   "name": "A row of cards that scrolls sideways with snap",
+   "recipe": "Five 280px cards in a single row that scrolls horizontally with scroll-snap and a visible peek of the next card at the edge. It holds many items in one line, which suits phones and tablets best.",
+   "tags": [
+    "carousel",
+    "scroll-snap",
+    "cards",
+    "peek"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1119
+  },
+  {
+   "id": "features-before-after-split",
+   "slot": "features",
+   "name": "Before and after in two matching halves",
+   "recipe": "Two equal panels side by side, the left labelled 'Before' in a muted style and the right 'After' with the accent, each with three short lines. The contrast does the persuading, so keep both lists the same length.",
+   "tags": [
+    "comparison",
+    "before-after",
+    "split",
+    "2-col"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 710
+  },
+  {
+   "id": "features-steps-three",
+   "slot": "features",
+   "name": "Three numbered steps joined by a line",
+   "recipe": "Three steps in a row, each with a large muted numeral, a heading and a line, connected by a thin horizontal rule behind the numerals. It explains a process in three beats and collapses to a vertical list on phones.",
+   "tags": [
+    "steps",
+    "numbered",
+    "timeline",
+    "3-col"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 912
+  },
+  {
+   "id": "features-checklist-columns",
+   "slot": "features",
+   "name": "Two columns of ticked capabilities",
+   "recipe": "A heading and two columns of short lines each led by a small accent tick, grouped under two small captions. It lists many capabilities without cards, which is what a long feature list needs.",
+   "tags": [
+    "checklist",
+    "2-col",
+    "dense",
+    "no-cards"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 687
+  },
+  {
+   "id": "features-sticky-heading-list",
+   "slot": "features",
+   "name": "A heading that stays put while the list scrolls past",
+   "recipe": "Two columns: on the left a short heading and line that stick to the top of the screen, on the right a tall list of feature blocks separated by hairlines. Long content stays readable because the context never scrolls away.",
+   "tags": [
+    "sticky",
+    "split",
+    "long-list",
+    "hairline"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "twenty Menu is position:sticky; dub page tabs use text-sm font-medium with a 1px neutral hairline",
+    "250-file sweep: border-neutral-200 is the commonest hairline (23 files); sm/md/lg are the only breakpoints used (44/33/20)"
+   ],
+   "serif": false,
+   "bytes": 985
+  },
+  {
+   "id": "features-icon-text-cells",
+   "slot": "features",
+   "name": "Hairline-divided grid of icon and text cells",
+   "recipe": "A two-column block with one outer border and hairline dividers between cells; no cards and no shadows. Each cell is a small icon on the left and a heading with one line on the right. It reads as a table of ideas, which suits a long feature list.",
+   "tags": [
+    "hairline-grid",
+    "icon-text",
+    "2-col",
+    "no-shadow"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui bento-grid: grid-cols-3 with col-span cells, rounded-xl, hover reveal; twenty FeatureCard: columns 'auto minmax(0,1fr)'"
+   ],
+   "serif": false,
+   "bytes": 1333
+  },
+  {
+   "id": "pricing-3tier-toggle",
+   "slot": "pricing",
+   "name": "Three equal tiers, the recommended one outlined, with a billing switch",
+   "recipe": "A switch above the plans toggles monthly and yearly. Three equal columns on desktop, one on mobile. All three cards carry a transparent 1px border and the recommended plan swaps it for the accent, so nothing shifts or grows. Prices are large tabular numbers.",
+   "tags": [
+    "3-tier",
+    "billing-toggle",
+    "outlined-featured",
+    "equal-columns"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 1967
+  },
+  {
+   "id": "pricing-2tier-simple",
+   "slot": "pricing",
+   "name": "Two plans, free and paid, side by side",
+   "recipe": "Just two cards: a free one and a paid one, the paid card with a heavier outline and a short checklist. Fewer choices make a decision faster, which suits a product whose value is obvious after one use.",
+   "tags": [
+    "2-tier",
+    "free-vs-paid",
+    "checklist",
+    "simple"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "licensed_tool"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 1260
+  },
+  {
+   "id": "pricing-4tier-compact",
+   "slot": "pricing",
+   "name": "Four compact tiers in one row",
+   "recipe": "Four narrow cards with a small plan name, a price and a single line each, then a feature list in small type. It fits when there are real size steps (solo, team, business, enterprise) and keeps all four visible without scrolling on desktop.",
+   "tags": [
+    "4-tier",
+    "compact",
+    "size-steps"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "analytics-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 1444
+  },
+  {
+   "id": "pricing-compare-table",
+   "slot": "pricing",
+   "name": "Plan comparison table with a wider label column",
+   "recipe": "Rows of features against three plans. The first column is slightly wider than the others (about 1.2 to 1) and left-aligned; plan columns are centred. Group headings split the rows, the header stays visible while scrolling, and only the hairline separates rows.",
+   "tags": [
+    "comparison",
+    "sticky-header",
+    "hairline-rows",
+    "4-col"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 1413
+  },
+  {
+   "id": "pricing-usage-slider",
+   "slot": "pricing",
+   "name": "Price that follows a slider",
+   "recipe": "One card with a range slider for volume (events, seats or messages), the resulting monthly price in large tabular numerals, and the per-unit rate in muted type beneath. It makes usage-based pricing legible without a table.",
+   "tags": [
+    "slider",
+    "usage-based",
+    "calculator",
+    "single-card"
+   ],
+   "products": [
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 935
+  },
+  {
+   "id": "pricing-single-license-card",
+   "slot": "pricing",
+   "name": "One licence card: price, what it unlocks, and a key field",
+   "recipe": "A single centred card for a tool sold once: the licence price and term, a short list of what the key unlocks beyond the free preview, a Company or Dealer ID field and a key field with an Unlock button. It is the commercial gate shown as part of the page.",
+   "tags": [
+    "licence",
+    "one-time",
+    "key-entry",
+    "single-card"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "licensed_tool"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 1087
+  },
+  {
+   "id": "pricing-free-vs-licensed-split",
+   "slot": "pricing",
+   "name": "Free preview and full licence as two halves",
+   "recipe": "A two-part panel. The left half is the free preview (capped rows, no export) in muted type; the right half is the licensed version in the accent border with the price and a buy button. It states exactly what the licence adds.",
+   "tags": [
+    "licence",
+    "free-preview",
+    "split",
+    "comparison"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "analytics-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "licensed_tool"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 1157
+  },
+  {
+   "id": "pricing-tier-rows-horizontal",
+   "slot": "pricing",
+   "name": "Plans as horizontal rows",
+   "recipe": "Each plan is one wide row: name and one line on the left, a short feature summary in the middle, price and a button on the right, with the recommended row outlined. Rows scan faster than columns when feature lists are long.",
+   "tags": [
+    "rows",
+    "horizontal",
+    "scan-fast",
+    "outlined-featured"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 1265
+  },
+  {
+   "id": "pricing-enterprise-banner-plus-plans",
+   "slot": "pricing",
+   "name": "Two self-serve plans and a full-width contact banner",
+   "recipe": "Two plan cards on top for self-serve buyers and, beneath them, a wide banner for large customers with one sentence, a short list of what only they get and a 'Talk to sales' button. It separates two kinds of buyer without a fourth column.",
+   "tags": [
+    "enterprise",
+    "banner",
+    "2-tier",
+    "sales-led"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "analytics-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 1254
+  },
+  {
+   "id": "pricing-feature-checklist-cards",
+   "slot": "pricing",
+   "name": "Cards where the feature list is the main content",
+   "recipe": "Three cards with a small price at the top and a long, ticked feature list taking most of the height, with the button pinned to the bottom of each card so the buttons line up. Good when the differences between plans are in the details.",
+   "tags": [
+    "feature-lists",
+    "pinned-buttons",
+    "3-col"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 1543
+  },
+  {
+   "id": "pricing-seat-calculator",
+   "slot": "pricing",
+   "name": "Seat counter with a live total",
+   "recipe": "A plan summary on the left and a calculator on the right: minus and plus buttons around a seat count, the per-seat price and a large total that updates. It answers 'what will this cost us' before anyone has to ask.",
+   "tags": [
+    "calculator",
+    "seats",
+    "stepper",
+    "total"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 1146
+  },
+  {
+   "id": "pricing-lifetime-deal-banner",
+   "slot": "pricing",
+   "name": "A single bold offer band with a countdown line",
+   "recipe": "One full-width band, not a grid: the offer name, a large price with the original struck through, a short list on one line and a button, plus a muted line about how many are left. For a launch offer on a one-time product.",
+   "tags": [
+    "offer",
+    "band",
+    "one-time",
+    "launch"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "licensed_tool",
+    "saas"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 964
+  },
+  {
+   "id": "cta-centered-band",
+   "slot": "cta",
+   "name": "Centred closing band with one sentence and one button",
+   "recipe": "A full-width band with a hairline above and below, a single large sentence, one line under it and one button. It is the quietest possible close and works after a long page.",
+   "tags": [
+    "band",
+    "centered",
+    "single-action"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 305
+  },
+  {
+   "id": "cta-split-with-form",
+   "slot": "cta",
+   "name": "Copy on the left, a short signup form on the right",
+   "recipe": "Two halves in one bordered card: a headline and two lines of reassurance on the left, and on the right a three-field form (name, email, a select) with a full-width button. For when a sales conversation is the goal.",
+   "tags": [
+    "split",
+    "form",
+    "lead-capture",
+    "card"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 697
+  },
+  {
+   "id": "cta-inline-email",
+   "slot": "cta",
+   "name": "Single line: one sentence, an email field and a button",
+   "recipe": "A slim strip with one short sentence on the left and an inline email field and button on the right. It asks for the smallest possible commitment and takes 72px of height.",
+   "tags": [
+    "inline",
+    "email",
+    "strip",
+    "newsletter"
+   ],
+   "products": [
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 512
+  },
+  {
+   "id": "cta-outlined-card-two-buttons",
+   "slot": "cta",
+   "name": "Outlined card with a primary and a secondary action",
+   "recipe": "One centred card with an accent outline, a headline, one line, and two buttons side by side: the filled one for the main path and an outlined one for 'see pricing' or 'book a demo'. It gives two honest routes at the end.",
+   "tags": [
+    "card",
+    "two-actions",
+    "outlined"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 466
+  },
+  {
+   "id": "cta-giant-type",
+   "slot": "cta",
+   "name": "A closing line set at poster size",
+   "recipe": "The last section is one line of text at 80–120px, left-aligned, with the action as an arrow link beneath it. No box and no button shape. It ends a page with the same confidence the hero began with.",
+   "tags": [
+    "oversized-type",
+    "editorial",
+    "arrow-link"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 428
+  },
+  {
+   "id": "cta-sticky-bottom-bar",
+   "slot": "cta",
+   "name": "Bottom bar that keeps the main action in reach",
+   "recipe": "A bar fixed to the bottom of a phone or small screen with the price or the item on the left and one filled button on the right. It stays visible while the person reads, which is the whole point.",
+   "tags": [
+    "sticky",
+    "bottom-bar",
+    "mobile",
+    "purchase"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "mobile",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 529
+  },
+  {
+   "id": "faq-accordion-hairline",
+   "slot": "faq",
+   "name": "Questions as hairline-separated accordions",
+   "recipe": "A narrow column of questions, each a row with a chevron on the right that turns when open, divided by hairlines and with the first answer open. Plain, accessible with native details, and it never needs a script.",
+   "tags": [
+    "accordion",
+    "details",
+    "hairline",
+    "narrow"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1028
+  },
+  {
+   "id": "faq-two-column-static",
+   "slot": "faq",
+   "name": "Questions and answers in two columns, no accordion",
+   "recipe": "Six questions laid out in two columns, each a bold question with its answer visible underneath. Nothing is hidden, so everything can be found with the browser's search and read at once.",
+   "tags": [
+    "two-column",
+    "static",
+    "findable"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 950
+  },
+  {
+   "id": "faq-searchable-list",
+   "slot": "faq",
+   "name": "A search box above a short list of common questions",
+   "recipe": "A search field with a magnifier, then the six most common questions as plain rows with a chevron, and a muted 'Browse all' link. It treats the visitor as someone who already knows what they are looking for.",
+   "tags": [
+    "search",
+    "list",
+    "help-centre"
+   ],
+   "products": [
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1015
+  },
+  {
+   "id": "faq-category-tabs",
+   "slot": "faq",
+   "name": "Question groups behind a row of tabs",
+   "recipe": "Tabs for Billing, Security and Product along the top, with the questions for the chosen group listed as simple rows below. It keeps a long FAQ short and lets people go straight to their own topic.",
+   "tags": [
+    "tabs",
+    "grouped",
+    "faq"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "twenty Menu is position:sticky; dub page tabs use text-sm font-medium with a 1px neutral hairline",
+    "250-file sweep: border-neutral-200 is the commonest hairline (23 files); sm/md/lg are the only breakpoints used (44/33/20)"
+   ],
+   "serif": false,
+   "bytes": 917
+  },
+  {
+   "id": "faq-contact-card-beside",
+   "slot": "faq",
+   "name": "FAQ list with a 'still stuck' card at the side",
+   "recipe": "Questions fill the wide left column; a small sticky card on the right says who to contact, with a response-time line and a button. It catches the people the list did not help.",
+   "tags": [
+    "sticky-card",
+    "support",
+    "two-column"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1011
+  },
+  {
+   "id": "footer-divided-columns",
+   "slot": "footer",
+   "name": "Link columns divided by hairlines, not boxes",
+   "recipe": "Four link columns in one row with a 1px vertical line between each (the line is its own narrow grid column, so the columns stay equal). A small legal line sits below a hairline. On phones the columns stack and the lines disappear.",
+   "tags": [
+    "divided-columns",
+    "hairline",
+    "4-col"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "twenty FooterNav: grid '1fr auto 1fr auto 1fr auto 1fr' with the auto tracks holding 1px separators"
+   ],
+   "serif": false,
+   "bytes": 837
+  },
+  {
+   "id": "footer-minimal-one-row",
+   "slot": "footer",
+   "name": "One thin row: brand, three links, year",
+   "recipe": "Everything on a single 56px line: the brand on the left, three small links in the middle and the copyright on the right. For single-purpose products and landing pages that do not need a sitemap.",
+   "tags": [
+    "minimal",
+    "one-row",
+    "thin"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 456
+  },
+  {
+   "id": "footer-big-wordmark",
+   "slot": "footer",
+   "name": "A very large wordmark under the links",
+   "recipe": "A compact row of links with the brand name set at a huge size beneath it, cropped by the bottom edge and set in the faint surface colour. It makes the footer a design element while keeping the content ordinary.",
+   "tags": [
+    "wordmark",
+    "oversized-type",
+    "cropped",
+    "decorative"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform",
+    "gaming",
+    "video-streaming-ott",
+    "music-streaming"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 561
+  },
+  {
+   "id": "footer-newsletter-plus-columns",
+   "slot": "footer",
+   "name": "A signup block on the left and three link columns on the right",
+   "recipe": "The left third holds the brand, one line and a compact email form; the right two thirds hold three link columns. The form is part of the footer, not a separate banner, so the page ends in one place.",
+   "tags": [
+    "newsletter",
+    "split",
+    "3-col"
+   ],
+   "products": [
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "twenty FooterNav: grid '1fr auto 1fr auto 1fr auto 1fr' with the auto tracks holding 1px separators"
+   ],
+   "serif": false,
+   "bytes": 847
+  },
+  {
+   "id": "footer-sitemap-dense",
+   "slot": "footer",
+   "name": "Dense six-column sitemap for large sites",
+   "recipe": "Six narrow columns of small links under short group headings, with a legal row and social links below a hairline. It looks busy on purpose: a big catalogue or documentation site needs every section a click away.",
+   "tags": [
+    "sitemap",
+    "dense",
+    "6-col"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "twenty FooterNav: grid '1fr auto 1fr auto 1fr auto 1fr' with the auto tracks holding 1px separators"
+   ],
+   "serif": false,
+   "bytes": 1205
+  },
+  {
+   "id": "footer-brand-left-links-right",
+   "slot": "footer",
+   "name": "Brand block on the left, link groups on the right, one rule",
+   "recipe": "A brand with a two-line description on the left and, aligned right, two link groups with headings. A single hairline closes the section with the copyright in the corner. Calm and conventional, and quick to get right.",
+   "tags": [
+    "two-part",
+    "conventional",
+    "calm"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "twenty FooterNav: grid '1fr auto 1fr auto 1fr auto 1fr' with the auto tracks holding 1px separators"
+   ],
+   "serif": false,
+   "bytes": 789
+  },
+  {
+   "id": "footer-app-compact-legal",
+   "slot": "footer",
+   "name": "Compact app footer: version, status and legal links",
+   "recipe": "Inside an app, the footer is a quiet 40px line with the version number on the left, a small coloured status dot with 'All systems normal' in the middle and the legal links on the right. It carries trust signals, not marketing.",
+   "tags": [
+    "app",
+    "status",
+    "compact",
+    "version"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 597
+  },
+  {
+   "id": "footer-social-centered",
+   "slot": "footer",
+   "name": "Centred brand, social links and a single line of legal",
+   "recipe": "Everything stacked and centred: brand, a short line, a row of four social links as small pills and a legal line. Nothing is dense, which suits a personal site or a portfolio.",
+   "tags": [
+    "centered",
+    "social",
+    "personal"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 573
+  },
+  {
+   "id": "table-mono-log",
+   "slot": "table",
+   "name": "Dense monospace table with a filter bar",
+   "recipe": "A filter row on top (search field and a few chips) above a table with 32px rows, 13px type, tabular numerals and a monospace column for ids, times and paths. Rows are separated only by a hairline and tint on hover. A tiny status dot replaces coloured pills.",
+   "tags": [
+    "dense",
+    "monospace",
+    "hairline-rows",
+    "status-dot",
+    "filter-bar"
+   ],
+   "products": [
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1801
+  },
+  {
+   "id": "table-selectable-grid",
+   "slot": "table",
+   "name": "Data grid with checkboxes and a bulk-action toolbar",
+   "recipe": "A table whose first column is a checkbox. Selecting rows turns the header into a toolbar that says how many are selected and offers two or three bulk actions; the selected rows get a faint accent tint. Column headers are plain text with a sort arrow on the active one.",
+   "tags": [
+    "selection",
+    "bulk-actions",
+    "sort",
+    "toolbar"
+   ],
+   "products": [
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1854
+  },
+  {
+   "id": "table-kanban-board",
+   "slot": "table",
+   "name": "Columns of draggable-looking cards",
+   "recipe": "Three or four equal columns, each with a small title and count, holding stacked cards with a title, a tag and an avatar. The columns scroll on their own and the board scrolls sideways on small screens. It reads as a pipeline.",
+   "tags": [
+    "kanban",
+    "columns",
+    "cards",
+    "pipeline"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1944
+  },
+  {
+   "id": "table-list-detail",
+   "slot": "table",
+   "name": "A list on the left and the selected item's detail on the right",
+   "recipe": "A 320px list of items (title, one line, time) with the selected row highlighted, beside a detail pane with a title bar, metadata rows and body. The pane is the work area; the list only chooses. It collapses to one pane at a time on phones.",
+   "tags": [
+    "master-detail",
+    "split-pane",
+    "list",
+    "selected-row"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "tablet",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1659
+  },
+  {
+   "id": "table-inbox-three-pane",
+   "slot": "table",
+   "name": "Three panes: folders, message list, reading pane",
+   "recipe": "A 200px folder column, a 300px message list with unread items in bold and an accent dot, and a reading pane filling the rest. It is the densest comfortable layout for triage work and it needs real width.",
+   "tags": [
+    "three-pane",
+    "inbox",
+    "triage",
+    "unread"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1966
+  },
+  {
+   "id": "table-activity-feed",
+   "slot": "table",
+   "name": "A vertical timeline of events with a rail",
+   "recipe": "A single column of events joined by a thin vertical rail with a dot per event. Each shows who did what in one line, a muted timestamp and, for important ones, a small attached card. It answers 'what happened' in order.",
+   "tags": [
+    "timeline",
+    "feed",
+    "rail",
+    "events"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 893
+  },
+  {
+   "id": "table-inspector-key-value",
+   "slot": "table",
+   "name": "Key and value inspector panel",
+   "recipe": "A 320px panel with a title row and grouped key/value lines: muted keys on the left, values on the right in tabular or monospace type, with group headings between sections. It is how a selected object is described without a form.",
+   "tags": [
+    "inspector",
+    "key-value",
+    "panel",
+    "properties"
+   ],
+   "products": [
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1047
+  },
+  {
+   "id": "table-tree-table",
+   "slot": "table",
+   "name": "Nested rows with indents and expanders",
+   "recipe": "A table whose first column is a tree: expander arrows, indented child rows with a faint guide line, and aggregate numbers on the parent rows. It shows hierarchy (folders, accounts, teams) without leaving the table.",
+   "tags": [
+    "tree",
+    "nested",
+    "expanders",
+    "hierarchy"
+   ],
+   "products": [
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1226
+  },
+  {
+   "id": "table-result-cards-filters",
+   "slot": "table",
+   "name": "A filter column and a grid of result cards",
+   "recipe": "A 240px column of grouped filters (checkboxes and a price range) on the left and a responsive grid of result cards on the right with a sort control above. It is the standard shape for browsing a catalogue and is easy to make dense or airy.",
+   "tags": [
+    "filters",
+    "results",
+    "catalogue",
+    "grid"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1863
+  },
+  {
+   "id": "table-spreadsheet-grid",
+   "slot": "table",
+   "name": "Spreadsheet-style grid with row numbers and a formula bar",
+   "recipe": "A formula bar above a grid with lettered column headers, numbered rows, 28px cells with hairline gridlines, and one selected cell outlined in the accent. Right-aligned tabular numbers. It signals 'you can edit this' immediately.",
+   "tags": [
+    "spreadsheet",
+    "editable",
+    "gridlines",
+    "formula-bar"
+   ],
+   "products": [
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "web",
+   "models": [
+    "saas",
+    "licensed_tool"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1371
+  },
+  {
+   "id": "shell-icon-rail-plus-panel",
+   "slot": "shell",
+   "name": "Icon rail plus a section panel, with the work area filling the rest",
+   "recipe": "A narrow rail of icons (about 56px) switches the area; beside it a second panel (about 176px) lists that area's pages, separated by a hairline. The work area takes the remaining width and scrolls on its own. On mobile the panel slides over the work area.",
+   "tags": [
+    "sidebar",
+    "two-level",
+    "icon-rail",
+    "split-pane"
+   ],
+   "products": [
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1415
+  },
+  {
+   "id": "shell-topbar-and-sidebar",
+   "slot": "shell",
+   "name": "Full-width top bar over a 240px sidebar and content",
+   "recipe": "A 52px top bar spans the whole width (brand, search, avatar) with a 240px sidebar of grouped links beneath it on the left and the content on the right. The classic admin layout, clear and easy to extend with more groups.",
+   "tags": [
+    "admin",
+    "topbar",
+    "sidebar",
+    "classic"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1452
+  },
+  {
+   "id": "shell-workspace-switcher",
+   "slot": "shell",
+   "name": "Sidebar topped by a workspace switcher, bottom-pinned account",
+   "recipe": "A 248px sidebar whose top is a workspace card with a chevron, then grouped navigation, with the user's account and plan pinned to the bottom. The content area has no top bar at all, which gives it the full height.",
+   "tags": [
+    "workspace",
+    "sidebar",
+    "no-topbar",
+    "account-pinned"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1591
+  },
+  {
+   "id": "shell-tabbed-workspace",
+   "slot": "shell",
+   "name": "Top-level tabs for open documents above a single work area",
+   "recipe": "A row of browser-like tabs (title, small close mark, one with an unsaved dot) over a toolbar and one large work area. No sidebar: the tabs are the navigation. It suits tools where people keep several things open.",
+   "tags": [
+    "tabs",
+    "documents",
+    "toolbar",
+    "editor"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform"
+   ],
+   "surface": "web",
+   "models": [
+    "saas",
+    "licensed_tool"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1051
+  },
+  {
+   "id": "shell-split-editor",
+   "slot": "shell",
+   "name": "A list or tree on the left, an editing canvas on the right",
+   "recipe": "A 260px structure list (pages, layers or files, with the open one highlighted) beside a wide canvas, with a slim toolbar above the canvas. There is no header at all, so the working surface is as large as the window allows.",
+   "tags": [
+    "editor",
+    "structure-list",
+    "canvas",
+    "no-header"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "web",
+   "models": [
+    "saas",
+    "licensed_tool"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1153
+  },
+  {
+   "id": "shell-command-first-minimal",
+   "slot": "shell",
+   "name": "No sidebar: a search/command bar on top and content below",
+   "recipe": "The only chrome is a centred wide command field at the top (with 'Search or jump to…' and a key hint) and a small avatar; navigation happens by typing. The content below uses the entire width. For tools used by keyboard-heavy people.",
+   "tags": [
+    "command-first",
+    "no-sidebar",
+    "minimal",
+    "keyboard"
+   ],
+   "products": [
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "magicui command: input h-10, items h-9 rounded-md text-sm, group labels text-xs tracking-widest"
+   ],
+   "serif": false,
+   "bytes": 1180
+  },
+  {
+   "id": "shell-dashboard-right-inspector",
+   "slot": "shell",
+   "name": "Content in the middle, a collapsible inspector on the right",
+   "recipe": "A left rail, a central dashboard and a 300px inspector on the right that shows details for whatever is selected. The inspector can be closed to give the dashboard back its width. Three zones, each with one job.",
+   "tags": [
+    "inspector",
+    "three-zone",
+    "dashboard",
+    "collapsible"
+   ],
+   "products": [
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1455
+  },
+  {
+   "id": "shell-mobile-bottom-tabs",
+   "slot": "shell",
+   "name": "Phone shell: title bar, scrolling content, bottom tabs",
+   "recipe": "A 48px title bar with a large title that shrinks on scroll, one scrolling content area and a five-tab bar fixed to the bottom with the safe area respected. The structure of nearly every mobile app, with the tab bar as the only navigation.",
+   "tags": [
+    "mobile-shell",
+    "large-title",
+    "bottom-tabs",
+    "safe-area"
+   ],
+   "products": [
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "mobile",
+   "models": [
+    "general",
+    "saas"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 1254
+  },
+  {
+   "id": "overlay-command-palette",
+   "slot": "overlay",
+   "name": "Centred command palette with grouped results and key hints",
+   "recipe": "A compact card about 520px wide with a 44px search row and results in labelled groups. Group labels are small, uppercase and widely spaced. Each result is a 36px row with an icon, a title and a key hint on the right; the selected row is a soft tint.",
+   "tags": [
+    "command-palette",
+    "grouped-list",
+    "key-hints",
+    "overlay"
+   ],
+   "products": [
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "magicui command: input h-10, items h-9 rounded-md text-sm, group labels text-xs tracking-widest"
+   ],
+   "serif": false,
+   "bytes": 1336
+  },
+  {
+   "id": "overlay-modal-dialog",
+   "slot": "overlay",
+   "name": "Centred modal over a dimmed page",
+   "recipe": "A 440px card with a title, one paragraph, optional field, and two buttons right-aligned in a footer separated by a hairline. The page behind is dimmed 50%. The primary action is on the right and the destructive one is never the default.",
+   "tags": [
+    "modal",
+    "dialog",
+    "scrim",
+    "footer-actions"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 755
+  },
+  {
+   "id": "overlay-popover-menu",
+   "slot": "overlay",
+   "name": "Anchored menu with icons, shortcuts and a destructive item",
+   "recipe": "A 220px menu that opens under its button: rows with an icon, a label and a shortcut, a hairline, then a destructive item in a red tint. Items are 32px tall; the hovered one is a soft tint. It should close on outside click and Escape.",
+   "tags": [
+    "menu",
+    "popover",
+    "shortcuts",
+    "destructive"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui command: input h-10, items h-9 rounded-md text-sm, group labels text-xs tracking-widest"
+   ],
+   "serif": false,
+   "bytes": 1002
+  },
+  {
+   "id": "overlay-toast-stack",
+   "slot": "overlay",
+   "name": "Stacked toasts in the corner with an undo action",
+   "recipe": "Small cards stacked at the bottom right, newest at the bottom, each with a status dot, a one-line message and a text action ('Undo'). They auto-dismiss, never cover the main action, and are announced to screen readers politely.",
+   "tags": [
+    "toast",
+    "notifications",
+    "undo",
+    "live-region"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 684
+  },
+  {
+   "id": "overlay-empty-state",
+   "slot": "overlay",
+   "name": "A first-use empty state with one clear action",
+   "recipe": "A centred block in an otherwise empty area: a muted outline icon in a square, a short title, one line saying what will appear here and one filled button to create the first item, with a quiet secondary link to learn more.",
+   "tags": [
+    "empty-state",
+    "first-use",
+    "single-action",
+    "centered"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 576
+  },
+  {
+   "id": "drawer-accordion-nav",
+   "slot": "drawer",
+   "name": "Full-width mobile menu with accordions and big tap rows",
+   "recipe": "Below 1024px a 56px bar holds the brand and a menu button; everything else is one full-width panel. Sections with children are accordions whose chevron turns 180 degrees when open. Every row is at least 44px tall and separated by whitespace, not lines.",
+   "tags": [
+    "mobile",
+    "accordion",
+    "full-width",
+    "44px-targets"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "mobile",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 1190
+  },
+  {
+   "id": "drawer-edge-sheet",
+   "slot": "drawer",
+   "name": "Edge sheet over a dimmed page, with actions pinned at the bottom",
+   "recipe": "A panel anchored to one edge (right, or bottom on phones) over a dimmed page, about 360px or 86% wide, separated by one hairline and a large soft shadow. Content scrolls; the actions stay pinned in a footer that stacks on small screens and sits side by side from about 640px.",
+   "tags": [
+    "sheet",
+    "overlay",
+    "pinned-actions",
+    "scrim"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "mobile",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 1419
+  },
+  {
+   "id": "drawer-bottom-sheet-snap",
+   "slot": "drawer",
+   "name": "Bottom sheet with a grab handle that rests half open",
+   "recipe": "A sheet that rises from the bottom edge to about half the screen, with a 36px grab handle, rounded top corners, a title and a short scrolling list. The page above is dimmed; swiping up would expand it to near full height.",
+   "tags": [
+    "bottom-sheet",
+    "grab-handle",
+    "snap-points",
+    "mobile"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "mobile",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 1015
+  },
+  {
+   "id": "drawer-slide-down-menu",
+   "slot": "drawer",
+   "name": "Menu that slides down from the bar and pushes nothing",
+   "recipe": "A panel that drops from under a 56px bar, full width, with a short entrance (8px up to 0, 150ms) and a hairline at its bottom. Links are large; a chevron on grouped rows turns 180 degrees. Lighter than a sheet and good for few sections.",
+   "tags": [
+    "dropdown",
+    "slide-down",
+    "full-width",
+    "short-motion"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform"
+   ],
+   "surface": "mobile",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 911
+  },
+  {
+   "id": "drawer-fullscreen-big-type",
+   "slot": "drawer",
+   "name": "Full-screen menu with huge type links",
+   "recipe": "The menu takes the whole screen: links set at 40–56px, tightly tracked, stacked with generous space, with the close button top right and social links at the foot in small type. A statement of confidence for brand-led sites.",
+   "tags": [
+    "full-screen",
+    "oversized-type",
+    "brand-led",
+    "overlay"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform",
+    "gaming",
+    "video-streaming-ott",
+    "music-streaming",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service"
+   ],
+   "surface": "mobile",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 663
+  },
+  {
+   "id": "drawer-filter-sheet-chips",
+   "slot": "drawer",
+   "name": "Filter sheet with chip groups and a result count button",
+   "recipe": "A sheet that groups filters under small headings, each as a wrap of toggle chips (selected ones filled in the accent), a price range, and a pinned button that says 'Show 128 results' and updates as chips change. Two taps from the list and back.",
+   "tags": [
+    "filters",
+    "chips",
+    "sheet",
+    "result-count"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "mobile",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1392
+  },
+  {
+   "id": "drawer-action-sheet-list",
+   "slot": "drawer",
+   "name": "Action sheet: a short list of choices and a separate Cancel",
+   "recipe": "A floating group of three or four actions in a rounded card at the bottom of the screen, a gap, then a separate Cancel card. Each action is a 52px row; a destructive action is tinted. The two-card shape makes Cancel unmistakable.",
+   "tags": [
+    "action-sheet",
+    "list",
+    "cancel-separate",
+    "mobile"
+   ],
+   "products": [
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "mobile",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 831
+  },
+  {
+   "id": "drawer-side-drawer-sections",
+   "slot": "drawer",
+   "name": "Left drawer with profile header and grouped links",
+   "recipe": "A 300px drawer from the left edge: a header with avatar, name and email, then groups of links (Main, Library, Settings) with small group labels and a sign-out at the bottom. The usual home for secondary navigation on a tablet or phone.",
+   "tags": [
+    "side-drawer",
+    "profile-header",
+    "grouped-links",
+    "tablet"
+   ],
+   "products": [
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "tablet",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 1155
+  },
+  {
+   "id": "dashboard-stat-row-sparklines",
+   "slot": "dashboard",
+   "name": "Four stat cards with a change figure and a tiny bar chart",
+   "recipe": "A row of four cards, each with a label, one large number, a green or red change since last period and a mini bar chart of seven bars drawn in plain CSS. It reads at a glance and costs no chart library.",
+   "tags": [
+    "stats",
+    "sparkline",
+    "css-chart",
+    "4-col"
+   ],
+   "products": [
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1756
+  },
+  {
+   "id": "dashboard-kpi-hairline-tiles",
+   "slot": "dashboard",
+   "name": "KPI tiles sharing hairlines in one band",
+   "recipe": "Four numbers in one bordered band, divided only by hairlines, each with a small label above and a muted comparison below. Quieter than cards and easy to extend to six. Numbers are tabular and the band sits flush with the page grid.",
+   "tags": [
+    "kpi",
+    "hairline-dividers",
+    "band",
+    "quiet"
+   ],
+   "products": [
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 979
+  },
+  {
+   "id": "dashboard-chart-card-legend",
+   "slot": "dashboard",
+   "name": "One chart card with a legend and a period switcher",
+   "recipe": "A card with a title, a small segmented control (7d, 30d, 90d) on the right, a bar or area chart drawn in CSS and a legend of two series below with small swatches. The one chart a page needs, done carefully, with labelled axes in muted type.",
+   "tags": [
+    "chart",
+    "legend",
+    "segmented-control",
+    "css-chart"
+   ],
+   "products": [
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1417
+  },
+  {
+   "id": "dashboard-table-plus-summary",
+   "slot": "dashboard",
+   "name": "A summary column beside the main table",
+   "recipe": "A wide table on the left and a 280px column on the right with two or three stacked summary cards (a total, a breakdown with bars and a next-step card). The table is the work; the column keeps the totals visible while scrolling.",
+   "tags": [
+    "summary",
+    "split",
+    "totals",
+    "sticky-column"
+   ],
+   "products": [
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "analytics-dashboard",
+    "smart-home-iot-dashboard",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1631
+  },
+  {
+   "id": "dashboard-usage-meters",
+   "slot": "dashboard",
+   "name": "Usage meters with limits and a plan nudge",
+   "recipe": "A card with three horizontal meters (seats, storage, API calls) each showing used of limit in tabular figures, a 6px bar that turns to a warning tint above 80%, and a quiet 'Upgrade' link when one is near its cap.",
+   "tags": [
+    "meters",
+    "limits",
+    "progress",
+    "upgrade-nudge"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 952
+  },
+  {
+   "id": "dashboard-status-board",
+   "slot": "dashboard",
+   "name": "A grid of service status tiles with a headline state",
+   "recipe": "A banner stating the overall state in one sentence, then a grid of small tiles, each a service name with a dot and a 90-day strip of tiny bars (green or amber). It is the whole of a status page and it works for any monitored thing.",
+   "tags": [
+    "status",
+    "uptime",
+    "tiles",
+    "strip"
+   ],
+   "products": [
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 2087
+  },
+  {
+   "id": "dashboard-leaderboard-list",
+   "slot": "dashboard",
+   "name": "Ranked list with bars and a highlighted 'you' row",
+   "recipe": "A ranked list: position number, avatar, name, a thin bar scaled to the score and the score in tabular type. The current user's row is outlined and, if they are far down, pinned under the list. Fits leaderboards, top lists and referral boards.",
+   "tags": [
+    "leaderboard",
+    "ranked",
+    "bars",
+    "highlighted-row"
+   ],
+   "products": [
+    "gaming",
+    "video-streaming-ott",
+    "music-streaming",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1215
+  },
+  {
+   "id": "dashboard-heat-strip-calendar",
+   "slot": "dashboard",
+   "name": "Contribution-style heat calendar with a legend",
+   "recipe": "A grid of 7 rows by about 20 columns of small rounded squares whose fill steps through four tints of the accent to show activity by day, with month labels above and a 'Less … More' legend. It shows habits and streaks in very little space.",
+   "tags": [
+    "heatmap",
+    "calendar",
+    "streak",
+    "legend"
+   ],
+   "products": [
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 2003
+  },
+  {
+   "id": "form-auth-card-centered",
+   "slot": "form",
+   "name": "Centred sign-in card with social buttons and a divider",
+   "recipe": "A 400px card in the middle of an otherwise plain page: logo, a short title, two social buttons, an 'or' divider with hairlines, email and password fields, a full-width primary button and a muted line to create an account.",
+   "tags": [
+    "auth",
+    "card",
+    "social-login",
+    "centered"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1047
+  },
+  {
+   "id": "form-auth-split-panel",
+   "slot": "form",
+   "name": "Sign-in form on one half, a brand panel on the other",
+   "recipe": "Half the screen is a plain form column (title, fields, button) and half is a brand panel with a short quote or product line and a large block of the accent or surface colour. On phones the panel disappears and the form fills the screen.",
+   "tags": [
+    "auth",
+    "split",
+    "brand-panel",
+    "full-height"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1110
+  },
+  {
+   "id": "form-stepper-multistep",
+   "slot": "form",
+   "name": "Multi-step form with a numbered stepper and one card of fields",
+   "recipe": "A horizontal stepper of three numbered circles joined by a line (done, current, next), above a single card with the current step's fields and Back and Continue buttons. One decision at a time, with progress always visible.",
+   "tags": [
+    "stepper",
+    "multi-step",
+    "progress",
+    "onboarding"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1459
+  },
+  {
+   "id": "form-settings-rows",
+   "slot": "form",
+   "name": "Settings page: label and help on the left, control on the right",
+   "recipe": "A column of grouped rows. Each row has a label with a one-line explanation on the left and its control (switch, select, button) on the right, separated by hairlines inside a bordered group. It is the most legible form of a long preferences list.",
+   "tags": [
+    "settings",
+    "rows",
+    "switches",
+    "grouped"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1199
+  },
+  {
+   "id": "form-license-unlock-gate",
+   "slot": "form",
+   "name": "Licence unlock panel: free preview status, ID, key, sample key",
+   "recipe": "A panel that states the current mode ('Free preview: 5 rows'), asks for the Company or Dealer ID and the licence key, offers 'Unlock' and a 'Try a sample key' helper, and, once unlocked, flips to a green 'Licensed to <name>' line. It is the commercial gate as an honest part of the interface.",
+   "tags": [
+    "licence",
+    "unlock",
+    "gate",
+    "key-entry",
+    "sample-key"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "fintech-crypto",
+    "banking-traditional-finance",
+    "insurance-platform",
+    "financial-dashboard",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "analytics-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "licensed_tool"
+   ],
+   "evidence": [
+    "twenty PricingBoard: repeat(3, minmax(0,1fr)) falling back to 1fr; PlanCard: 1px transparent border recoloured on the featured plan; PlanTable columns 1.2fr 1fr 1fr 1fr"
+   ],
+   "serif": false,
+   "bytes": 1025
+  },
+  {
+   "id": "game-hud-overlay",
+   "slot": "game",
+   "name": "In-game heads-up display: health, score, minimap and a hotbar",
+   "recipe": "Four corners of a play area each hold one thing: health and energy bars top left, score and timer top right, a small square minimap bottom right and a row of five numbered ability slots bottom centre. Everything is outlined and semi-transparent so the scene shows through.",
+   "tags": [
+    "hud",
+    "bars",
+    "minimap",
+    "hotbar",
+    "overlay"
+   ],
+   "products": [
+    "gaming",
+    "video-streaming-ott",
+    "music-streaming"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "No open-source game interface was measured; this pattern is authored from common game interface conventions (HUD, menu, scoreboard, inventory)."
+   ],
+   "serif": false,
+   "bytes": 1558
+  },
+  {
+   "id": "game-main-menu-stack",
+   "slot": "game",
+   "name": "Main menu: title, a stack of wide buttons and a version line",
+   "recipe": "A large title at the top left, below it a stack of wide outlined buttons (Continue, New game, Settings, Quit) where the focused one is filled and has an arrow, and in the corner a tiny version and build line. Controller-friendly: one column, big targets.",
+   "tags": [
+    "menu",
+    "stacked-buttons",
+    "focus-state",
+    "controller"
+   ],
+   "products": [
+    "gaming",
+    "video-streaming-ott",
+    "music-streaming"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "No open-source game interface was measured; this pattern is authored from common game interface conventions (HUD, menu, scoreboard, inventory)."
+   ],
+   "serif": false,
+   "bytes": 909
+  },
+  {
+   "id": "game-scoreboard",
+   "slot": "game",
+   "name": "Match scoreboard with team columns and a highlighted player",
+   "recipe": "Two team columns side by side, each with a header showing the team score and rows of player, kills, deaths and a ping figure in tabular type. The player's own row is outlined and the leading team's header is filled.",
+   "tags": [
+    "scoreboard",
+    "teams",
+    "stats-table",
+    "highlight"
+   ],
+   "products": [
+    "gaming",
+    "video-streaming-ott",
+    "music-streaming"
+   ],
+   "surface": "web",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "No open-source game interface was measured; this pattern is authored from common game interface conventions (HUD, menu, scoreboard, inventory)."
+   ],
+   "serif": false,
+   "bytes": 1620
+  },
+  {
+   "id": "game-inventory-grid",
+   "slot": "game",
+   "name": "Inventory: a slot grid, an item detail panel and a weight bar",
+   "recipe": "A 6-by-4 grid of square slots (some filled with a tinted icon block and a stack count) beside a 260px item detail panel with name, rarity, stat lines and an equip button, and a carry-weight bar underneath the grid.",
+   "tags": [
+    "inventory",
+    "slot-grid",
+    "detail-panel",
+    "weight-bar"
+   ],
+   "products": [
+    "gaming",
+    "video-streaming-ott",
+    "music-streaming"
+   ],
+   "surface": "tablet",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "No open-source game interface was measured; this pattern is authored from common game interface conventions (HUD, menu, scoreboard, inventory)."
+   ],
+   "serif": false,
+   "bytes": 1915
+  },
+  {
+   "id": "portfolio-asymmetric-project-grid",
+   "slot": "portfolio",
+   "name": "Project grid with tiles of different sizes",
+   "recipe": "A 12-column grid where project tiles take 7, 5, 5, 7 columns in alternating rows so no two rows align. Each tile is a picture placeholder with the title and year beneath in small type. The irregularity is the point.",
+   "tags": [
+    "asymmetric-grid",
+    "project-tiles",
+    "12-col",
+    "image-led"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui bento-grid: grid-cols-3 with col-span cells, rounded-xl, hover reveal; twenty FeatureCard: columns 'auto minmax(0,1fr)'"
+   ],
+   "serif": false,
+   "bytes": 921
+  },
+  {
+   "id": "portfolio-case-study-header",
+   "slot": "portfolio",
+   "name": "Case study header: title, meta row and a wide hero image",
+   "recipe": "A large title, a one-line summary, then a four-part meta row (role, year, client, tools) separated by hairlines, then a full-width image. It is how each project page begins and gives the facts before the story.",
+   "tags": [
+    "case-study",
+    "meta-row",
+    "hairline",
+    "hero-image"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 943
+  },
+  {
+   "id": "portfolio-index-list-hover",
+   "slot": "portfolio",
+   "name": "A typographic project index that reveals a preview on hover",
+   "recipe": "Projects as a plain list of very large titles with year and category on the right, divided by hairlines. Hovering a row tints it and shows a small preview box beside the cursor. No images until you ask for them.",
+   "tags": [
+    "index-list",
+    "oversized-type",
+    "hover-preview",
+    "typographic"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 882
+  },
+  {
+   "id": "portfolio-about-split-portrait",
+   "slot": "portfolio",
+   "name": "About: portrait on one side, a short bio and a facts list on the other",
+   "recipe": "A tall portrait block on the left and on the right a short bio of two paragraphs, then a plain list of facts (based in, available, working with) as key/value lines. Personal, short and scannable.",
+   "tags": [
+    "about",
+    "portrait",
+    "bio",
+    "facts-list"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 988
+  },
+  {
+   "id": "portfolio-masonry-gallery",
+   "slot": "portfolio",
+   "name": "Image gallery in three staggered columns",
+   "recipe": "Pictures placed in three CSS columns so each keeps its own height and the bottoms do not line up, with a small caption under each. No JavaScript is needed and it reflows to two and one column naturally.",
+   "tags": [
+    "masonry",
+    "gallery",
+    "css-columns",
+    "image-led"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1363
+  },
+  {
+   "id": "portfolio-contact-minimal",
+   "slot": "portfolio",
+   "name": "Contact: one large email link and three secondary ways",
+   "recipe": "A single line of very large text that is the email address as a link, with a hairline under it, then a small row of three other ways to get in touch and a line about response time. No form at all.",
+   "tags": [
+    "contact",
+    "oversized-type",
+    "no-form",
+    "minimal"
+   ],
+   "products": [
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": false,
+   "bytes": 595
+  },
+  {
+   "id": "content-article-reading",
+   "slot": "content",
+   "name": "Reading page: narrow measure, large title, byline and a pull quote",
+   "recipe": "A single column about 680px wide with a large title, a byline row (author, date, reading time), body text at 18px with generous line height, and an occasional pull quote set larger and indented with an accent rule. Built for reading, nothing else on the page.",
+   "tags": [
+    "article",
+    "reading",
+    "measure",
+    "pull-quote"
+   ],
+   "products": [
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui hero: text-5xl font-semibold tracking-tighter with lg:flex-row; twenty hero copy blocks capped at 672px and 591px",
+    "121 flagship specs: display weight 500-700 in 80 of 121, tracking negative in 70 of 121, display about 4x body (median)"
+   ],
+   "serif": true,
+   "bytes": 1054
+  },
+  {
+   "id": "content-docs-three-column",
+   "slot": "content",
+   "name": "Docs page: nav tree, content and an on-this-page list",
+   "recipe": "A 240px navigation tree on the left, the article in a 720px column and a 200px 'On this page' list on the right that sticks while scrolling. Code blocks are monospace on the surface colour with a copy control. It is the proven shape for technical reading.",
+   "tags": [
+    "docs",
+    "three-column",
+    "on-this-page",
+    "code-block"
+   ],
+   "products": [
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "web",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1432
+  },
+  {
+   "id": "content-changelog-timeline",
+   "slot": "content",
+   "name": "Changelog: dated entries with version tags and grouped changes",
+   "recipe": "A column of entries, each with a date and version on the left (sticky), and on the right a title and grouped bullet lists (New, Improved, Fixed) with small coloured labels. It shows steady progress and is quick to scan.",
+   "tags": [
+    "changelog",
+    "versions",
+    "grouped-changes",
+    "sticky-date"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1249
+  },
+  {
+   "id": "content-comparison-two-product",
+   "slot": "content",
+   "name": "Two products side by side with a verdict row",
+   "recipe": "Two columns, one per option, each with a name, a one-line positioning statement and a short list of strengths; beneath, a single verdict row with a clear recommendation per audience. It is how to help someone choose without a long article.",
+   "tags": [
+    "comparison",
+    "verdict",
+    "2-col",
+    "decision"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 807
+  },
+  {
+   "id": "content-onboarding-checklist",
+   "slot": "content",
+   "name": "Getting-started checklist with progress and one highlighted next step",
+   "recipe": "A card with a progress line ('2 of 5 done' and a thin bar), a list of five steps where completed ones are ticked and muted and the next one is expanded with a short explanation and a button. It guides a first session without a tour.",
+   "tags": [
+    "onboarding",
+    "checklist",
+    "progress",
+    "next-step"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1309
+  },
+  {
+   "id": "overlay-confirm-destructive",
+   "slot": "overlay",
+   "name": "Destructive confirmation that makes the person type the name",
+   "recipe": "A small modal with a warning-tinted icon, a plain statement of what will be lost, an input that asks for the item's name to be typed, and a delete button that stays disabled until it matches. Cancel is the default focus.",
+   "tags": [
+    "modal",
+    "destructive",
+    "type-to-confirm",
+    "guard"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "knowledge-base-documentation",
+    "design-system-component-library",
+    "ai-chatbot-platform",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1042
+  },
+  {
+   "id": "overlay-tooltip-hovercard",
+   "slot": "overlay",
+   "name": "Tooltip and a richer hover card",
+   "recipe": "Two levels of hover help: a dark one-line tooltip with a small arrow for a button, and a 280px hover card for a name or link with avatar, two lines of detail and an action. Both appear after a short delay and never cover what they explain.",
+   "tags": [
+    "tooltip",
+    "hover-card",
+    "popover",
+    "arrow"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "magicui command: input h-10, items h-9 rounded-md text-sm, group labels text-xs tracking-widest"
+   ],
+   "serif": false,
+   "bytes": 1080
+  },
+  {
+   "id": "form-payment-checkout",
+   "slot": "form",
+   "name": "Checkout: contact, card fields and an order summary beside them",
+   "recipe": "Two columns. On the left, contact email, then a card number field with the expiry and CVC on one row, and a pay button stating the amount. On the right, a summary card with line items and a total. Short, calm and complete in one screen.",
+   "tags": [
+    "checkout",
+    "payment",
+    "order-summary",
+    "2-col"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1495
+  },
+  {
+   "id": "form-contact-split",
+   "slot": "form",
+   "name": "Contact: details and hours on the left, a short form on the right",
+   "recipe": "The left column holds the address, email, phone and opening hours as small labelled groups; the right column is a four-field form (name, email, topic select, message) and a send button. Two clear ways to reach someone.",
+   "tags": [
+    "contact",
+    "split",
+    "details",
+    "form"
+   ],
+   "products": [
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1045
+  },
+  {
+   "id": "form-profile-sections",
+   "slot": "form",
+   "name": "Profile form in sections with a sticky save bar",
+   "recipe": "Long forms are split into labelled sections (Profile, Contact, Preferences), each a card with label-over-field rows in two columns. A bar sticks to the bottom with 'Unsaved changes' and Save and Discard buttons, appearing only once something has changed.",
+   "tags": [
+    "sections",
+    "2-col-fields",
+    "sticky-save",
+    "dirty-state"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "responsive",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "dub logs-table: text-sm font-mono, filters stack to md:flex-row; dub sidebar-nav: grid '[rail] 1fr', border-l, rounded-lg items"
+   ],
+   "serif": false,
+   "bytes": 1278
+  },
+  {
+   "id": "table-week-calendar",
+   "slot": "table",
+   "name": "Week calendar with time rows and event blocks",
+   "recipe": "Seven day columns under a header with the date numbers (today circled), 48px hour rows divided by hairlines, and event blocks laid over the grid in tinted accent with a darker left edge. Time labels sit in a narrow left gutter.",
+   "tags": [
+    "calendar",
+    "week-view",
+    "events",
+    "time-grid"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "tablet",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1759
+  },
+  {
+   "id": "table-gantt-bars",
+   "slot": "table",
+   "name": "Timeline with task rows and horizontal bars",
+   "recipe": "A task list on the left (name, owner) and, beside it, a time axis with month labels and one horizontal bar per task whose position and length show its dates, tinted by status. A vertical line marks today.",
+   "tags": [
+    "gantt",
+    "timeline",
+    "bars",
+    "today-line"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment"
+   ],
+   "surface": "web",
+   "models": [
+    "saas"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1537
+  },
+  {
+   "id": "proof-testimonial-wall",
+   "slot": "proof",
+   "name": "A wall of short quotes in staggered columns",
+   "recipe": "Many short quotes of different lengths in three CSS columns, each a plain card with the quote and a one-line name and role. The uneven heights make it feel like real people talking, and it scales from six to thirty.",
+   "tags": [
+    "testimonials",
+    "wall",
+    "masonry",
+    "short-quotes"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "portfolio-personal",
+    "creative-agency",
+    "photography-studio",
+    "freelancer-platform",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1313
+  },
+  {
+   "id": "shell-tablet-two-pane",
+   "slot": "shell",
+   "name": "Tablet landscape: a navigable list pane and a content pane",
+   "recipe": "Built for 1024px landscape tablets: a 340px pane holding a search field and a list of items, and a content pane that fills the rest with a toolbar. In portrait the list becomes a drawer. Touch targets are 48px and nothing relies on hover.",
+   "tags": [
+    "tablet",
+    "two-pane",
+    "touch-targets",
+    "landscape"
+   ],
+   "products": [
+    "saas-general",
+    "micro-saas",
+    "productivity-tool",
+    "b2b-service",
+    "remote-work-collaboration-tool",
+    "online-course-e-learning",
+    "educational-app",
+    "job-board-recruitment",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "news-media-platform",
+    "magazine-blog",
+    "podcast-platform"
+   ],
+   "surface": "tablet",
+   "models": [
+    "saas",
+    "general"
+   ],
+   "evidence": [
+    "dub nav-mobile: fixed full-width panel, h-14 header, lg:hidden, rounded-lg rows; magicui sheet: fixed edge panel with side variants and shadow-lg"
+   ],
+   "serif": false,
+   "bytes": 1582
+  },
+  {
+   "id": "dashboard-map-list-split",
+   "slot": "dashboard",
+   "name": "A map beside a list, with the selected item pinned on both",
+   "recipe": "A 380px scrolling list of places or items with the selected one outlined, and a map area filling the rest with pins (the selected one larger and in the accent) and a small floating card at the bottom. Selection stays in sync, so either side can be the way in.",
+   "tags": [
+    "map",
+    "list-detail",
+    "pins",
+    "split"
+   ],
+   "products": [
+    "e-commerce",
+    "e-commerce-luxury",
+    "marketplace-p2p",
+    "subscription-box-service",
+    "healthcare-app",
+    "fitness-gym-app",
+    "mental-health-app",
+    "restaurant-food-service",
+    "analytics-dashboard",
+    "financial-dashboard",
+    "smart-home-iot-dashboard",
+    "social-media-app",
+    "dating-app",
+    "creator-economy-platform"
+   ],
+   "surface": "responsive",
+   "models": [
+    "general"
+   ],
+   "evidence": [
+    "authored from common interface conventions; no open-source example for this pattern was measured"
+   ],
+   "serif": false,
+   "bytes": 1775
+  }
+ ]
+}
