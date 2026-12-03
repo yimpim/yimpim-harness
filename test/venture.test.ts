@@ -1991,3 +1991,32 @@ test("a candidate saved before ideas declared a model is built as a hosted subsc
   assert.ok(got.idea.valueMoat.length > 10);
   assert.match(buildTask(got.idea), /SUBSCRIPTION PRODUCT/);
 });
+
+test("/venture rename changes an idea's label in the newest run, by name or folder, and leaves its folder alone", async () => {
+  const { renameFromWords, latestRun } = await import("../src/venture/setup.js");
+  const out = tmp();
+  assert.equal(latestRun(out), null);
+  assert.match(renameFromWords(["A", "B"], out).message, /no venture with saved ideas/);
+  const write = (run: string, names: string[]) => {
+    fs.mkdirSync(path.join(out, run, ...[names[0]!.toLowerCase().replace(/\s+/g, "-")]), { recursive: true });
+    fs.writeFileSync(path.join(out, run, "candidates.json"), JSON.stringify({ version: 1, candidates: names.map((n) => ({ slug: n.toLowerCase().replace(/\s+/g, "-"), name: n, idea: { ...idea(n), id: n.toLowerCase().replace(/\s+/g, "-") } })) }));
+  };
+  write("old-run", ["Ancient"]);
+  await new Promise((r) => setTimeout(r, 20));
+  write("new-run", ["ScrapFly", "Scrap Master"]);
+  assert.equal(latestRun(out), "new-run");
+  fs.writeFileSync(path.join(out, "new-run", "scrapfly", "index.html"), "<h1>ScrapFly</h1> ScrapFly");
+  const r = renameFromWords(["ScrapFly", "ScrapMasterT"], out);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.match(r.message, /Renamed "ScrapFly" to "ScrapMasterT" \(run new-run\)[^]*appears 2 times in 1 file/);
+  assert.equal(readCandidates(path.join(out, "new-run"))!.candidates[0]!.name, "ScrapMasterT");
+  assert.ok(fs.existsSync(path.join(out, "new-run", "scrapfly", "index.html")), "the folder keeps its name");
+  assert.equal(readCandidates(path.join(out, "old-run"))!.candidates[0]!.name, "Ancient", "an older run is not touched");
+  // the longest name wins, a folder name works, and a taken or missing name is refused with a reason
+  assert.equal(renameFromWords(["Scrap", "Master", "Pro", "Max"], out).ok, true);
+  assert.equal(readCandidates(path.join(out, "new-run"))!.candidates[1]!.name, "Pro Max");
+  assert.match(renameFromWords(["scrapfly", "Pro Max"], out).message, /"Pro Max" is already taken/);
+  assert.match(renameFromWords(["Nobody", "X"], out).message, /Usage[^]*ScrapMasterT, Pro Max/);
+  assert.match(renameFromWords(["ScrapMasterT"], out).message, /Usage/);
+  assert.equal(renameFromWords(["ScrapMasterT", "Pro Max"], out).ok, false, "a name another idea has is refused");
+});

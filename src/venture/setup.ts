@@ -3,7 +3,10 @@
  * rotating or removing a Brave Search key. The key is typed masked, checked live, saved to the credential store (never a config file) and
  * only ever shown masked. Nothing here runs without a person at a terminal: a piped or phone-driven run never reaches a prompt.
  */
+import fs from "node:fs";
 import path from "node:path";
+import { readCandidates } from "./candidates.js";
+import { renameIdea } from "./identity.js";
 import { globalConfigPath } from "../globalConfig.js";
 import { clearBraveKey, describeBackend, loadBraveKey, loadStoredBraveKey, storeBraveKey } from "../secrets.js";
 import { locateConfigFile, resolveConfig, writeSetting } from "../settings.js";
@@ -204,6 +207,7 @@ const VENTURE_USAGE = [
   "  /venture status       Is it on, and is a Brave key saved",
   "  /venture on | off     Switch it on or off",
   "  /venture run [flags]  Start a run, for example: /venture run --budget 6 --remote",
+  "  /venture rename <idea> <new name>   Change an idea's name (its folder and ledger stay as they are)",
   "  /venture help         This list (flags: /venture run --help)",
   "",
   "The same words work in a shell: yimpim venture ...",
@@ -239,6 +243,11 @@ export async function ventureCommand(args: string[]): Promise<number> {
       return 1;
     }
   }
+  if (sub === "rename") {
+    const out = renameFromWords(rest, readOutDir());
+    console.log(out.message);
+    return out.ok ? 0 : 1;
+  }
   if (sub === "run" || sub.startsWith("--")) {
     const { main } = await import("./cli.js");
     return main(sub === "run" ? rest : args);
@@ -257,6 +266,44 @@ export async function ventureCommand(args: string[]): Promise<number> {
   await askForBudget();
   console.log("Venture Studio is ready. Start a run with: /venture run   (add --budget 6, --remote, --ideas-only ...)");
   return 0;
+}
+
+/** The newest run in the folder that has saved ideas. */
+export function latestRun(outDir: string): string | null {
+  let best: { id: string; at: number } | null = null;
+  try {
+    for (const e of fs.readdirSync(outDir, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      const file = path.join(outDir, e.name, "candidates.json");
+      if (!fs.existsSync(file)) continue;
+      const at = fs.statSync(file).mtimeMs;
+      if (!best || at > best.at) best = { id: e.name, at };
+    }
+  } catch {
+    return null;
+  }
+  return best?.id ?? null;
+}
+
+/**
+ * `/venture rename ScrapFly ScrapMasterT`: the first words that name an idea (by name or folder, the longest match) are the old name, the rest
+ * is the new one. It changes the label only; what the product itself says is updated by a separate task the person reviews.
+ */
+export function renameFromWords(words: string[], outDir: string): { ok: boolean; message: string } {
+  const runId = latestRun(outDir);
+  if (!runId) return { ok: false, message: "There is no venture with saved ideas in this folder yet." };
+  const runDir = path.join(outDir, runId);
+  const saved = readCandidates(runDir);
+  if (!saved || saved.candidates.length === 0) return { ok: false, message: "That venture has no saved ideas." };
+  const text = words.join(" ").trim();
+  const options = saved.candidates.flatMap((c) => [c.name, c.slug].map((label) => ({ label, slug: c.slug }))).sort((a, b) => b.label.length - a.label.length);
+  const hit = options.find((o) => text.toLowerCase().startsWith(o.label.toLowerCase()) && /^\s/.test(text.slice(o.label.length) || " "));
+  const rest = hit ? text.slice(hit.label.length).trim() : "";
+  if (!hit || !rest) return { ok: false, message: `Usage: /venture rename <idea> <new name>. Ideas here: ${saved.candidates.map((c) => c.name).join(", ")}.` };
+  const r = renameIdea(runDir, hit.slug, rest);
+  if (!r.ok) return { ok: false, message: r.reason };
+  const more = r.mentions > 0 ? ` "${r.previous}" still appears ${r.mentions} time${r.mentions === 1 ? "" : "s"} in ${r.files} file${r.files === 1 ? "" : "s"} of the product; ask for a task to update the copy.` : "";
+  return { ok: true, message: `Renamed "${r.previous}" to "${r.name}" (run ${runId}). Its folder and ledger are unchanged.${more}` };
 }
 
 /** Where runs and the venture preferences are kept: .ventures in the folder the person is in. */
