@@ -107,7 +107,7 @@ const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas
   --split-evenly  Share the build allowance equally between the ideas to build, instead of the best idea first with the whole allowance. (--continue-within-budget is the default and is still accepted.)
   --remote     Put this run on your paired phone: it shows up as its own terminal and sends the run's progress. Needs YIMPIM Pro linked (yimpim link). The phone can watch and fetch hand-off pages, not change anything.
   --dismiss-brave-notice  Never show the note about Brave Search, or ask for a key, again (kept in <out>/preferences.json). Add or change the key any time with "yimpim brave-key".
-  --no-screenshot  Do not take a still picture of each built site for its hand-off page.
+  --no-screenshot  Do not take a still picture of each built site for its hand-off board.
   The Venture Studio skill must be on first: /venture in a session, or yimpim venture on (or yimpim config set venture.enabled true)
   --out        Where runs are written (default .ventures, which git ignores).`;
 

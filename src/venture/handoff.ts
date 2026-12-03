@@ -79,7 +79,7 @@ export function buildHandoffHtml(i: HandoffInput): string {
   const roles = Object.entries(i.rollup?.buildRoles[c.slug] ?? {});
   const costRows = c.runningCosts.map((l) => `<tr><td>${esc(l.service)}</td><td>${esc(l.plan)}</td><td class="n">${usd(l.at10)}</td><td class="n">${usd(l.at100)}</td><td>${l.basis === "from memory" ? "from memory, not checked" : "found by search"}</td></tr>`).join("");
   const quotes = (list: { id: string; quote: string }[]): string => (list.length ? `<ul>${list.map((q) => `<li><q>${esc(q.quote)}</q></li>`).join("")}</ul>` : "<p class=\"none\">None verified.</p>");
-  const shot = i.screenshotPng && i.screenshotPng.length > 0 ? `<img class="shot" alt="Still picture of ${esc(c.name)}" src="data:image/png;base64,${i.screenshotPng.toString("base64")}">` : `<p class="none">No still picture could be taken here; the live preview above is the site.</p>`;
+  const shot = i.screenshotPng && i.screenshotPng.length > 0 ? `<img class="shot" alt="Still picture of ${esc(c.name)}" src="data:${i.screenshotPng[0] === 0xff ? "image/jpeg" : "image/png"};base64,${i.screenshotPng.toString("base64")}">` : `<p class="none">No still picture could be taken here; the live preview above is the site.</p>`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(c.name)} hand-off</title>
@@ -139,7 +139,7 @@ export async function takeScreenshot(dir: string, timeoutMs = 20000): Promise<Bu
 }
 
 /** Writes HANDOFF.html into the venture's folder. Returns its path. The page is redacted like every other file the runner writes. */
-export async function writeHandoff(i: Omit<HandoffInput, "screenshotPng" | "launchKit"> & { screenshot?: boolean; write: (file: string, content: string) => void }): Promise<string> {
+export async function writeHandoff(i: Omit<HandoffInput, "screenshotPng" | "launchKit"> & { screenshot?: boolean; /** A picture already taken (for the board), so the browser is not started twice. */ shot?: Buffer | null; write: (file: string, content: string) => void }): Promise<string> {
   const kit = (() => {
     try {
       return fs.readFileSync(path.join(i.dir, "LAUNCH_KIT.md"), "utf8");
@@ -147,7 +147,7 @@ export async function writeHandoff(i: Omit<HandoffInput, "screenshotPng" | "laun
       return undefined;
     }
   })();
-  const shot = i.screenshot === true ? await takeScreenshot(i.dir) : null;
+  const shot = i.shot !== undefined ? i.shot : i.screenshot === true ? await takeScreenshot(i.dir) : null;
   const html = buildHandoffHtml({ candidate: i.candidate, dir: i.dir, rollup: i.rollup, runId: i.runId, ...(kit ? { launchKit: kit } : {}), screenshotPng: shot });
   const file = path.join(i.dir, HANDOFF_FILE);
   i.write(file, html);

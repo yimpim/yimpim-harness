@@ -88,7 +88,7 @@ export async function connectVentureLink(o: LinkOptions): Promise<VentureLink | 
     onSetModel: () => refuse("set_model", "Models cannot be changed during a venture run."),
     onFetchHandoff: (runId, idea) => {
       const got = readHandoff(o.outDir, wire.runs, runId, idea);
-      if ("html" in got) session.pushHandoff(runId, idea, got.html);
+      if ("board" in got) session.pushHandoff(runId, idea, got.board);
       else session.pushHandoffUnavailable(runId, idea, got.reason);
     },
     onPhonePaired: () => {

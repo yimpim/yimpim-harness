@@ -385,15 +385,15 @@ test("a rename from the phone answers with the new name and how many places in t
   });
 });
 
-test("a hand-off page can be fetched for any run folder this venture holds, and for nothing outside it", async () => {
+test("a hand-off board can be fetched for any run folder this venture holds, and for nothing outside it", async () => {
   const t = session();
-  fs.writeFileSync(path.join(t.runDir, "scrapfly", "HANDOFF.html"), "<html>page</html>");
+  fs.writeFileSync(path.join(t.runDir, "scrapfly", "HANDOFF_BOARD.json"), "{\"page\":1}");
   const h = t.s.handlers();
   h.onFetchHandoff!("run-1", "scrapfly");
   h.onFetchHandoff!("run-1", "menu-tamer");
   h.onFetchHandoff!("../run-1", "scrapfly");
   h.onFetchHandoff!("run-2", "scrapfly");
-  assert.deepEqual(t.handoffs[0], ["run-1", "scrapfly", { html: "<html>page</html>" }]);
+  assert.deepEqual(t.handoffs[0], ["run-1", "scrapfly", { board: "{\"page\":1}" }]);
   for (const i of [1, 2, 3]) assert.ok("reason" in (t.handoffs[i] as [string, string, { reason: string }])[2], String(i));
 });
 

@@ -19,7 +19,7 @@ export interface PhoneCtx {
   /** Wakes the idle prompt with a line, so the loop comes round and runs what is waiting. */
   wake(text: string): void;
   /** Sends a build's hand-off page in pieces, or says why it cannot be had. */
-  handoff(runId: string, idea: string, got: { html: string } | { reason: string }): void;
+  handoff(runId: string, idea: string, got: { board: string } | { reason: string }): void;
   /** Where runs are kept. */
   outDir(): string;
   /** A reason to stop now (a person pressed Stop), or nothing. */
@@ -138,6 +138,7 @@ export class PhoneVentureSession {
         idea: t.idea,
         text: t.text,
         allowance: t.allowance,
+        board: { screenshot: true },
         log: (l) => this.ctx.log(l),
         stopReason: () => this.ctx.stopReason(),
         onFeed: (e) => {

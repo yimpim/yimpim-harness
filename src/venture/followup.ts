@@ -11,6 +11,7 @@ import { followUpTask, ideaDir } from "./phone.js";
 import { buildPrototype, childEnv, sweepWorkspace } from "./sandbox.js";
 import { redactOutbound } from "../outputRedaction.js";
 import { writeBuildToLedger } from "./runner.js";
+import { writeBoard, type Shots } from "./board.js";
 
 export interface FollowUpOptions {
   outDir: string;
@@ -24,6 +25,8 @@ export interface FollowUpOptions {
   onFeed?: (e: FeedEvent & { at: string }) => void;
   /** Test seam: the build runner. */
   build?: typeof buildPrototype;
+  /** When set, a task that changed the site writes its hand-off board again (with new pictures when true), so a phone sees what it did. */
+  board?: { screenshot: boolean; capture?: (dir: string) => Promise<Shots> };
 }
 
 export type FollowUpResult = { ok: boolean; spent: number; reason?: string };
@@ -72,6 +75,14 @@ export async function runFollowUp(o: FollowUpOptions): Promise<FollowUpResult> {
       // the log is a convenience
     }
     sweepWorkspace(dir);
+    if (built.ok && o.board) {
+      try {
+        const made = await writeBoard({ candidate: cand, dir, rollup: readRollup(runDir), runId: o.runId, screenshot: o.board.screenshot, ...(o.board.capture ? { capture: o.board.capture } : {}) });
+        feed.emit({ type: "handoff_ready", idea: o.idea, file: made.file, bytes: made.bytes });
+      } catch {
+        // the board is a convenience: the task itself is done
+      }
+    }
     o.log(`[VENTURE] ${cand.name}: ${built.ok ? "done" : `stopped (${built.stopped ?? `exit ${built.exitCode}`})`} for $${built.spent.toFixed(2)}.`);
     return built.ok ? { ok: true, spent: built.spent } : { ok: false, spent: built.spent, reason: built.stopped ?? `exit ${built.exitCode}` };
   } finally {

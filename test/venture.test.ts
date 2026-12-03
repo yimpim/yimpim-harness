@@ -1667,21 +1667,21 @@ test("a feed line becomes a wire event with only the fields the contract names, 
   assert.equal(toWire("../x", { type: "stage", stage: "build" }), null, "a run id must be a plain name");
 });
 
-test("a phone can fetch the hand-off page of a build in a run this terminal is running, and nothing else on the disk", () => {
+test("a phone can fetch the hand-off board of a build in a run this terminal is running, and nothing else on the disk", () => {
   const out = tmp();
   fs.mkdirSync(path.join(out, "run-1", "alpha"), { recursive: true });
-  fs.writeFileSync(path.join(out, "run-1", "alpha", "HANDOFF.html"), "<html>page</html>");
+  fs.writeFileSync(path.join(out, "run-1", "alpha", "HANDOFF_BOARD.json"), "{\"page\":1}");
   fs.mkdirSync(path.join(out, "run-2", "alpha"), { recursive: true });
-  fs.writeFileSync(path.join(out, "run-2", "alpha", "HANDOFF.html"), "<html>another run</html>");
+  fs.writeFileSync(path.join(out, "run-2", "alpha", "HANDOFF_BOARD.json"), "{\"page\":2}");
   fs.writeFileSync(path.join(out, "secret.txt"), "private");
   const known = new Set(["run-1"]);
-  assert.deepEqual(readHandoff(out, known, "run-1", "alpha"), { html: "<html>page</html>" });
+  assert.deepEqual(readHandoff(out, known, "run-1", "alpha"), { board: "{\"page\":1}" });
   assert.match((readHandoff(out, known, "run-2", "alpha") as { reason: string }).reason, /not a run this terminal is running/, "another run's pages are not served");
   for (const [run, idea] of [["run-1", "../secret.txt"], ["run-1", ".."], ["../run-1", "alpha"], ["run-1", "alpha/../../secret.txt"], ["run-1", "a b"], ["", "alpha"]] as const) {
     assert.ok("reason" in readHandoff(out, new Set([run, "run-1"]), run, idea), `${run} / ${idea}`);
   }
-  assert.match((readHandoff(out, known, "run-1", "beta") as { reason: string }).reason, /No hand-off page/);
-  fs.writeFileSync(path.join(out, "run-1", "alpha", "HANDOFF.html"), "x".repeat(MAX_HANDOFF_BYTES + 1));
+  assert.match((readHandoff(out, known, "run-1", "beta") as { reason: string }).reason, /No hand-off board/);
+  fs.writeFileSync(path.join(out, "run-1", "alpha", "HANDOFF_BOARD.json"), "x".repeat(MAX_HANDOFF_BYTES + 1));
   assert.match((readHandoff(out, known, "run-1", "alpha") as { reason: string }).reason, /more than can be sent/);
   assert.ok(ALWAYS_ALLOWED.includes("venture.fetch_handoff"), "a pure read, like fetching a diff");
 });
@@ -1725,7 +1725,7 @@ test("the run's feed reports who is working, what each judge scored, and a hand-
   const slug = r.built[0]!.idea.id;
   const ready = lines.find((l) => l.type === "handoff_ready") as Extract<FeedEvent, { type: "handoff_ready" }>;
   assert.equal(ready.idea, slug);
-  assert.equal(ready.bytes, fs.statSync(path.join(r.runDir, slug, "HANDOFF.html")).size);
+  assert.equal(ready.bytes, fs.statSync(path.join(r.runDir, slug, "HANDOFF_BOARD.json")).size);
   assert.ok(lines.some((l) => l.type === "build_started" && l.floor === 1) && lines.some((l) => l.type === "build_finished" && l.ok === true));
   const wire = lines.map((l) => toWire("run1", l)).filter(Boolean);
   assert.ok(wire.length >= lines.length - 1, "every line the run writes can go out as a wire event");

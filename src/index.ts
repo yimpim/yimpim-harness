@@ -2006,7 +2006,7 @@ async function connectRemote(
     push: (kind, payload) => session.push(kind, payload),
     idle: () => runControl.pending().some((q) => q.idle),
     wake: (text) => void runControl.provideForNextQuestion(text),
-    handoff: (runId, idea, got) => ("html" in got ? session.pushHandoff(runId, idea, got.html) : session.pushHandoffUnavailable(runId, idea, got.reason)),
+    handoff: (runId, idea, got) => ("board" in got ? session.pushHandoff(runId, idea, got.board) : session.pushHandoffUnavailable(runId, idea, got.reason)),
     outDir: () => path.resolve(".ventures"),
     stopReason: () => (runControl.isAborted ? "stopped from the phone" : undefined),
     // Asked on the terminal and the phone at once; "wait" means it is never answered for the person, however long it takes.

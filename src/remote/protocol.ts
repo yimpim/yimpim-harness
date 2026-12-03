@@ -153,7 +153,7 @@ export type RemoteVerb =
    */
   | { verb: "set_model"; role: Persona; chain: string[] }
   /**
-   * Tier 1 — asks a venture run for the hand-off page of one finished build, answered with `venture.handoff.chunk` events (or
+   * Tier 1 — asks a venture run for the design hand-off board (HANDOFF_BOARD.json: desktop and mobile pictures, palette and fonts, scores, price, spend, how it earns money and the Build Judge checklist) of one finished build, answered with `venture.handoff.chunk` events (or
    * `venture.handoff.unavailable`). Pure read of a file the run already wrote; it can only name a run this terminal is itself
    * running and a build inside it, never a path.
    */
@@ -639,11 +639,11 @@ export type RemoteEvent =
   | { kind: "venture.build_finished"; runId: string; idea: string; floor: number; ok: boolean; cost: number }
   /** The money spent so far, kept apart: `discovery` is finding and judging ideas for the whole run, `build` is each idea's own build by slug. */
   | { kind: "venture.cost"; runId: string; discovery: number; build: Record<string, number> }
-  /** A finished build's hand-off page can now be fetched with `venture.fetch_handoff`. `bytes` is its size. */
+  /** A finished build's design hand-off board can now be fetched with `venture.fetch_handoff`. `bytes` is its size. */
   | { kind: "venture.handoff_ready"; runId: string; idea: string; bytes: number }
-  /** One chunk of a hand-off page requested with `venture.fetch_handoff`, reassembled the way `diff.chunk` is: `data` is base64 of a slice of the UTF-8 file. */
+  /** One chunk of a hand-off board requested with `venture.fetch_handoff`, reassembled the way `diff.chunk` is: `data` is base64 of a slice of the UTF-8 JSON file. */
   | { kind: "venture.handoff.chunk"; runId: string; idea: string; seq: number; total: number; data: string }
-  /** Sent instead of the chunks when the hand-off page cannot be served: not a run of this terminal, no such build, no page yet, or too large. */
+  /** Sent instead of the chunks when the hand-off board cannot be served: not a run of this terminal, no such build, no board yet, or too large. */
   | { kind: "venture.handoff.unavailable"; runId: string; idea: string; reason: string }
   /**
    * Where a `venture.start` stands: `queued` (a task is running; it starts when that ends, unless cancelled or stopped), `starting`,

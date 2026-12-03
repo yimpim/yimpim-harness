@@ -20,6 +20,7 @@ import { braveToEvidence, cleanSite } from "./brave.js";
 import { fixTask, ANGLES, ANGLE_SYSTEM, angleInput, blacklistText, CASE_SYSTEM, DOSSIER_SYSTEM, GENERATE_SYSTEM, RESEARCH_PLAN_SYSTEM, caseInput, researchPlanInput, JUDGE_SYSTEM, LAUNCH_SYSTEM, QUERY_SYSTEM, WEB_SCOUT_SYSTEM, brief, buildTask, critique, generate, judgeInput, launchInput, queryPlan, webScout } from "./prompts.js";
 import type { BuildResult, SweepResult } from "./sandbox.js";
 import type { BuildVerdict } from "./buildJudge.js";
+import { writeBoard, type Shots } from "./board.js";
 
 type Role = "PLANNER" | "ADVISOR" | "JUDGE";
 
@@ -104,6 +105,8 @@ export interface Deps {
   sweep(dir: string): SweepResult;
   /** The Build Judge's hard check of a finished build: does the pricing and copy agree with how it works? Left out, builds are not judged. */
   judge?(idea: Idea, dir: string): BuildVerdict;
+  /** Takes the pictures for a hand-off board; the real headless browser when left out. */
+  capture?(dir: string): Promise<Shots>;
   log(line: string): void;
 }
 
@@ -825,9 +828,14 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
     const cand = env.candidates.find((x) => x.slug === b.idea.id);
     if (!cand) continue;
     try {
-      const file = await writeHandoff({ candidate: cand, dir: b.dir, rollup: readRollup(runDir), runId: path.basename(runDir), screenshot: opts.screenshot, write: writeSafe });
-      deps.log(`[VENTURE] ${b.idea.name}: hand-off page written: ${file}`);
-      feed.emit({ type: "handoff_ready", idea: b.idea.id, file, bytes: fs.statSync(file).size });
+      const rollup = readRollup(runDir);
+      const runName = path.basename(runDir);
+      // The board is what a phone gets (pictures and facts, nothing to run); HANDOFF.html stays on the computer for the interactive page.
+      const made = await writeBoard({ candidate: cand, dir: b.dir, rollup, runId: runName, screenshot: opts.screenshot, ...(deps.capture ? { capture: deps.capture } : {}) });
+      const desktop = made.board.screens.find((s) => s.viewport === "desktop");
+      const file = await writeHandoff({ candidate: cand, dir: b.dir, rollup, runId: runName, shot: desktop ? Buffer.from(desktop.data, "base64") : null, write: writeSafe });
+      deps.log(`[VENTURE] ${b.idea.name}: design hand-off board written (${made.board.screens.length} picture${made.board.screens.length === 1 ? "" : "s"}): ${made.file}; interactive page: ${file}`);
+      feed.emit({ type: "handoff_ready", idea: b.idea.id, file: made.file, bytes: made.bytes });
     } catch (err) {
       deps.log(`[VENTURE] The hand-off page for ${b.idea.name} could not be written: ${String((err as Error).message).slice(0, 100)}`);
     }

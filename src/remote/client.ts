@@ -776,9 +776,10 @@ export class RemoteSession {
   }
 
   /** Streams one build's hand-off page in answer to `venture.fetch_handoff`, chunked like a diff. */
-  pushHandoff(runId: string, idea: string, html: string): void {
+  /** A finished build's hand-off board (JSON), in chunks. */
+  pushHandoff(runId: string, idea: string, board: string): void {
     if (!this.connected) return;
-    const bytes = Buffer.from(html, "utf-8");
+    const bytes = Buffer.from(board, "utf-8");
     const total = Math.max(1, Math.ceil(bytes.length / SCREENSHOT_CHUNK_BYTES));
     for (let seq = 0; seq < total; seq++) {
       const slice = bytes.subarray(seq * SCREENSHOT_CHUNK_BYTES, (seq + 1) * SCREENSHOT_CHUNK_BYTES);

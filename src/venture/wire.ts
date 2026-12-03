@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { FeedEvent } from "./feed.js";
-import { HANDOFF_FILE } from "./handoff.js";
+import { BOARD_FILE } from "./board.js";
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -90,18 +90,18 @@ export function toWire(runId: string, e: FeedEvent): WireEvent | null {
  * The hand-off page a phone asked for, or why it cannot be had. Only a run this terminal is itself running, and a build folder inside
  * it, can be named; the path is built from two checked names and the file must be the hand-off page itself, small enough to send.
  */
-export function readHandoff(outDir: string, knownRuns: ReadonlySet<string>, runId: string, idea: string): { html: string } | { reason: string } {
+export function readHandoff(outDir: string, knownRuns: ReadonlySet<string>, runId: string, idea: string): { board: string } | { reason: string } {
   if (!RUN_ID.test(runId) || !knownRuns.has(runId)) return { reason: "That is not a run this terminal is running." };
   if (!SLUG.test(idea)) return { reason: "That is not the name of a build." };
   const root = path.resolve(outDir);
-  const file = path.resolve(root, runId, idea, HANDOFF_FILE);
+  const file = path.resolve(root, runId, idea, BOARD_FILE);
   if (!file.startsWith(root + path.sep)) return { reason: "That is not the name of a build." };
   try {
     const stat = fs.statSync(file);
-    if (!stat.isFile()) return { reason: "No hand-off page has been written for that build." };
-    if (stat.size > MAX_HANDOFF_BYTES) return { reason: `The hand-off page is ${(stat.size / 1024 / 1024).toFixed(1)} MB, more than can be sent.` };
-    return { html: fs.readFileSync(file, "utf8") };
+    if (!stat.isFile()) return { reason: "No hand-off board has been written for that build." };
+    if (stat.size > MAX_HANDOFF_BYTES) return { reason: `The hand-off board is ${(stat.size / 1024 / 1024).toFixed(1)} MB, more than can be sent.` };
+    return { board: fs.readFileSync(file, "utf8") };
   } catch {
-    return { reason: "No hand-off page has been written for that build." };
+    return { reason: "No hand-off board has been written for that build." };
   }
 }
