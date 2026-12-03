@@ -423,6 +423,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     const queue = opts.continueWithinBudget !== false ? candidates.filter((c) => c.clearedBar) : candidates.filter((c) => c.kept);
     return await stageBuild({ opts, deps, budget, limits, ledger, feed, result, runDir, ask, setActive: (scope) => void (active = scope), candidates }, queue, "SUMMARY.md");
   } finally {
+    feed.emit({ type: "stage", stage: "done" });
     stop();
     ledger.close();
   }
@@ -852,6 +853,7 @@ export async function buildFromCandidate(opts: RunOptions & { buildFrom: { runId
     deps.log(`[VENTURE] Building ${cand.name} from run ${opts.buildFrom.runId}. Nothing will be posted or sent.`);
     return await stageBuild({ opts: { ...opts, survivors: 1, continueWithinBudget: false }, deps, budget, limits, ledger, feed, result, runDir, ask, setActive: (s) => void (active = s), candidates: saved.candidates }, [cand], `BUILD_SUMMARY-${cand.slug}.md`, `Built later from run ${opts.buildFrom.runId}: ${cand.slug}.`);
   } finally {
+    feed.emit({ type: "stage", stage: "done" });
     stop();
     ledger.close();
   }
