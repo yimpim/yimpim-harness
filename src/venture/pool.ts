@@ -22,12 +22,14 @@ export interface PoolOptions {
 export class BuildPool {
   private spent = 0;
   private held = 0;
+  /** Money put in after the start. */
+  private extra = 0;
   private running = 0;
 
   constructor(private readonly o: PoolOptions) {}
 
   get free(): number {
-    return Math.max(0, this.o.limit - this.spent - this.held);
+    return Math.max(0, this.o.limit + this.extra - this.spent - this.held);
   }
 
   get inFlight(): number {
@@ -46,6 +48,11 @@ export class BuildPool {
     this.held += cap;
     this.running++;
     return cap;
+  }
+
+  /** Adds money a person chose to put in, so a further idea can be started. */
+  invest(amount: number): void {
+    if (Number.isFinite(amount) && amount > 0) this.extra += amount;
   }
 
   finish(cap: number, spent: number): void {

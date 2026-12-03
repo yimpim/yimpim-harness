@@ -20,7 +20,7 @@ import { buildFromCandidate, runVenture, type Deps, type ResearchPlan } from "./
 import { parseBuildTarget, type Candidate } from "./candidates.js";
 import { connectVentureLink, type VentureLink } from "./remote.js";
 import { BRAVE_NOTICE, readPreferences, shouldShowBraveNotice, writePreferences } from "./preferences.js";
-import { enableVenture, offerBraveKey } from "./setup.js";
+import { askToInvest, enableVenture, offerBraveKey } from "./setup.js";
 import { loadBraveKey } from "../secrets.js";
 import readline from "node:readline/promises";
 
@@ -78,11 +78,11 @@ export function researchPlan(a: Pick<VentureArgs, "budget" | "webScout" | "evide
   return { publicSources: true, webScout: web, scoutTurns: a.scoutTurns, domains: a.domains, ...brave, ...(a.webScout === undefined && !web ? { note: braveKey && !a.noBrave ? "The OpenRouter web scout is off because Brave Search is on. Add --web-scout to use both." : `The web scout is off: a budget under $${WEB_SCOUT_MIN_BUDGET} is too small for paid searches. Add --web-scout to force it.` } : {}) };
 }
 
-const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas 6] [--survivors 2] [--topic "seed"] [--rounds 3] [--bar 6] [--on-fail cancel|dossier] [--evidence folder] [--web-scout|--no-web-scout] [--no-brave] [--out .ventures]
+const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas 6] [--survivors 4] [--topic "seed"] [--rounds 3] [--bar 6] [--on-fail cancel|dossier] [--evidence folder] [--web-scout|--no-web-scout] [--no-brave] [--out .ventures]
   --budget     Hard dollar cap for the whole run (default 6, or what /venture saved). No model call is made that could pass it.
   --build-budget  Dollars kept for building, apart from research and judging (default 5 when the budget is 6 or more; a smaller budget splits 40/40/20). The budget must exceed it by at least 1.
   --ideas      Most ideas to look for in a round (default 6, at most 20).
-  --survivors  How many get built (default 2, at most 4).
+  --survivors  The most ideas to build (default 4). The best idea is built first with the whole build allowance; the next is built if enough is left, and when the money runs out you are asked whether to put in more.
   --topic      An optional seed to follow loosely.
   --rounds     How many times the search starts over when the judges reject everything (default 3).
   --bar        The average score out of 10 an idea needs to be built (default 6).
@@ -101,7 +101,7 @@ const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas
   --build      <run-id>/<idea-slug>: build one candidate that an earlier run saved, with no new search. The build goes into that run's folder.
   --confirm-build  Ask before each build [y/N/pick-other]: yes builds it, no stops (the candidates stay saved), pick-other chooses another candidate. Needs a terminal.
   --max-parallel  Builds that run at once (1 to 4, default 1). They share the build allowance.
-  --continue-within-budget  Build the best idea first, then pull the next one that cleared the bar while at least $2 of the build allowance is left.
+  --split-evenly  Share the build allowance equally between the ideas to build, instead of the best idea first with the whole allowance. (--continue-within-budget is the default and is still accepted.)
   --remote     Put this run on your paired phone: it shows up as its own terminal and sends the run's progress. Needs YIMPIM Pro linked (yimpim link). The phone can watch and fetch hand-off pages, not change anything.
   --dismiss-brave-notice  Never show the note about Brave Search, or ask for a key, again (kept in <out>/preferences.json). Add or change the key any time with "yimpim brave-key".
   --no-screenshot  Do not take a still picture of each built site for its hand-off page.
@@ -130,7 +130,7 @@ ${HELP}`;
   const maxParallel = get("max-parallel") === undefined ? 1 : Math.floor(Number(get("max-parallel")));
   if (!(maxParallel >= 1 && maxParallel <= 4)) return "--max-parallel must be from 1 to 4.";
   const ideas = get("ideas") === undefined ? 6 : Math.floor(Number(get("ideas")));
-  const survivors = get("survivors") === undefined ? 2 : Math.floor(Number(get("survivors")));
+  const survivors = get("survivors") === undefined ? Math.min(4, ideas) : Math.floor(Number(get("survivors")));
   if (!(ideas >= 2 && ideas <= 20)) return "--ideas must be from 2 to 20.";
   if (!(survivors >= 1 && survivors <= 4 && survivors <= ideas)) return "--survivors must be from 1 to 4, and no more than --ideas.";
   const rounds = get("rounds") === undefined ? 3 : Math.floor(Number(get("rounds")));
@@ -155,7 +155,7 @@ ${HELP}`;
   if (!(braveMax >= 0 && braveMax <= 500)) return "--brave-max must be from 0 to 500.";
   if (!(bravePerIdea >= 1 && bravePerIdea <= 6)) return "--brave-per-idea must be from 1 to 6.";
   if (!(braveCost >= 0 && braveCost <= 0.05)) return "--brave-cost must be from 0 to 0.05 dollars.";
-  return { remote: argv.includes("--remote"), ...(buildFrom ? { buildFrom } : {}), confirmBuild: argv.includes("--confirm-build"), maxParallel, continueWithinBudget: argv.includes("--continue-within-budget"), dismissBraveNotice: argv.includes("--dismiss-brave-notice"), screenshot: !argv.includes("--no-screenshot"), ...(buildBudget !== undefined ? { buildBudget } : {}), noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, bravePool, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic"), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
+  return { remote: argv.includes("--remote"), ...(buildFrom ? { buildFrom } : {}), confirmBuild: argv.includes("--confirm-build"), maxParallel, continueWithinBudget: !argv.includes("--split-evenly"), dismissBraveNotice: argv.includes("--dismiss-brave-notice"), screenshot: !argv.includes("--no-screenshot"), ...(buildBudget !== undefined ? { buildBudget } : {}), noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, bravePool, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic"), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
 }
 
 /** The gate before a build, in the terminal: [y/N/pick-other]. Anything but yes, or a pick, is no. */
@@ -287,6 +287,8 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       runIdOverride = id;
     }
   }
+  // When the build allowance runs out with ideas waiting, a person at a terminal is asked whether to put in more. With no one to ask, the run stops and keeps them.
+  if (process.stdin.isTTY && process.stdout.isTTY) deps.invest = askToInvest;
   if (args.confirmBuild) {
     deps.confirm = async ({ candidate, others }) => askToBuild(candidate, others);
   }

@@ -26,9 +26,22 @@ export class Budget {
   inflight = 0;
   private readonly parts = new Map<string, number>();
 
+  private limit: number;
+
   /** `reserve` is what one more call is assumed to cost at most; a call is refused when spent + reserve would pass a limit. */
-  constructor(readonly cap: number, readonly reserve = 0.05) {
+  constructor(cap: number, readonly reserve = 0.05) {
     if (!(cap > 0)) throw new Error("The budget must be more than zero dollars.");
+    this.limit = cap;
+  }
+
+  /** The most the run may spend: what it started with, plus anything a person has put in since. */
+  get cap(): number {
+    return this.limit;
+  }
+
+  /** Adds money a person chose to put in. Only ever called with an amount they gave. */
+  raiseCap(by: number): void {
+    if (Number.isFinite(by) && by > 0) this.limit += by;
   }
 
   get spent(): number {

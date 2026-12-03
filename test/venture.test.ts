@@ -198,7 +198,7 @@ const read = (...p: string[]) => fs.readFileSync(path.join(...p), "utf8");
 test("a strong first round is built, and only ideas that clear the bar are", async () => {
   const out = tmp();
   const { deps, calls } = harness({ rounds: [{ names: ["Tax Counter", "Menu Costing", "Weak Tool"], scores: [8, 7, 7] }] });
-  const r = await runVenture(options(out, { survivors: 2 }), deps);
+  const r = await runVenture(options(out, { survivors: 2, continueWithinBudget: false }), deps);
   assert.equal(r.rounds.length, 1, "no second round is needed");
   assert.deepEqual(r.ranked.filter((x) => x.survived).length, 2);
   assert.ok(calls.some((c) => c.role === "PLANNER"), "the Planner's models find the ideas");
@@ -326,7 +326,7 @@ test("the command line keeps its numbers in range", () => {
   assert.match(parseVentureArgs(["--budget", "20", "--rounds", "9"]) as string, /--rounds/);
   assert.match(parseVentureArgs(["--budget", "20", "--on-fail", "spend"]) as string, /--on-fail/);
   const ok = parseVentureArgs(["--budget", "20", "--topic", "invoicing"]);
-  assert.ok(typeof ok === "object" && ok.budget === 20 && ok.ideas === 6 && ok.survivors === 2 && ok.rounds === 3 && ok.bar === 6 && ok.onFail === "cancel" && ok.topic === "invoicing");
+  assert.ok(typeof ok === "object" && ok.budget === 20 && ok.ideas === 6 && ok.survivors === 4 && ok.rounds === 3 && ok.bar === 6 && ok.onFail === "cancel" && ok.topic === "invoicing");
 });
 
 test("the runner is separate from the harness's own task code, and its output is ignored by git", () => {
@@ -1440,14 +1440,14 @@ test("the confirm gate: yes builds, no stops and keeps the candidates, pick-othe
   const asked: string[] = [];
   const yes = studio(names);
   yes.deps.confirm = async ({ candidate }) => (asked.push(candidate.slug), "yes");
-  const a = await runVenture(options(tmp(), { rounds: 1, survivors: 1, confirmBuild: true }), yes.deps);
+  const a = await runVenture(options(tmp(), { rounds: 1, survivors: 1, confirmBuild: true, continueWithinBudget: false }), yes.deps);
   assert.equal(a.built.length, 1);
   assert.equal(asked.length, 1);
 
   const no = studio(names);
   no.deps.confirm = async () => "no";
   const out = tmp();
-  const b = await runVenture(options(out, { rounds: 1, survivors: 1, confirmBuild: true }), no.deps);
+  const b = await runVenture(options(out, { rounds: 1, survivors: 1, confirmBuild: true, continueWithinBudget: false }), no.deps);
   assert.equal(no.starts.length, 0);
   assert.equal(b.built.length, 0);
   assert.ok(readCandidates(b.runDir)!.candidates.length >= 2, "the candidates are kept for a later --build");
@@ -1459,7 +1459,7 @@ test("the confirm gate: yes builds, no stops and keeps the candidates, pick-othe
     seen.push([candidate.slug, ...others.map((o) => o.slug)]);
     return step++ === 0 ? { pick: others[0]!.slug } : "yes";
   };
-  const c = await runVenture(options(tmp(), { rounds: 1, survivors: 1, confirmBuild: true }), pick.deps);
+  const c = await runVenture(options(tmp(), { rounds: 1, survivors: 1, confirmBuild: true, continueWithinBudget: false }), pick.deps);
   assert.equal(c.built.length, 1);
   assert.notEqual(c.built[0]!.idea.id, seen[0]![0], "the other candidate was built");
   assert.equal(c.built[0]!.idea.id, seen[0]![1]);
@@ -1511,10 +1511,13 @@ test("--max-parallel builds several at once, --continue-within-budget pulls more
   assert.ok(one.starts[1]!.limit < 5 && one.starts[1]!.limit >= MIN_FURTHER_BUILD, "the next only gets what is left");
 
   const plain = studio({ rounds: [{ names, scores: [8, 7, 8] }] });
-  const t = await runVenture(options(tmp(), { rounds: 1, survivors: 1, ideas: 3, budget: 12, buildBudget: 5 }), plain.deps);
-  assert.equal(t.built.length, 1, "without the flag only the asked-for number is built");
+  const t = await runVenture(options(tmp(), { rounds: 1, survivors: 1, ideas: 3, budget: 12, buildBudget: 5, continueWithinBudget: false }), plain.deps);
+  assert.equal(t.built.length, 1, "split evenly: only the asked-for number is built");
   const args = parseVentureArgs(["--max-parallel", "3", "--continue-within-budget"]);
-  assert.ok(typeof args === "object" && args.maxParallel === 3 && args.continueWithinBudget === true);
+  assert.ok(typeof args === "object" && args.maxParallel === 3 && args.continueWithinBudget === true, "the old flag is still accepted");
+  assert.equal((parseVentureArgs([]) as { continueWithinBudget: boolean }).continueWithinBudget, true, "best idea first with the whole allowance is the default");
+  assert.equal((parseVentureArgs(["--split-evenly"]) as { continueWithinBudget: boolean }).continueWithinBudget, false);
+  assert.equal((parseVentureArgs(["--ideas", "3"]) as { survivors: number }).survivors, 3, "by default every idea that clears the bar may be built, up to the ideas asked for");
   assert.equal((parseVentureArgs([]) as { maxParallel: number }).maxParallel, 1);
   assert.match(parseVentureArgs(["--max-parallel", "9"]) as string, /--max-parallel must be from 1 to 4/);
 });
@@ -1740,4 +1743,81 @@ test("--remote is off unless asked for, and the link answers the new command and
   assert.match(remote, /allowAnswer: false/, "the link takes no answers");
   assert.match(remote, /onFetchHandoff: \(runId, idea\) => \{\n\s+const got = readHandoff\(o\.outDir, wire\.runs, runId, idea\);/);
   assert.doesNotMatch(remote, /repoRoot/, "the venture terminal keeps no history log and takes no uploads");
+});
+
+// ------------------------------------------------------------------------------------------------ the best idea first, and asking for more
+
+import { parseInvestAmount, investOptions } from "../src/venture/setup.js";
+
+test("the best idea is built first with the whole allowance, the next with what is left, and when it runs out a person is asked", async () => {
+  const names = ["Fee Eater", "Margin Mate", "Tax Tamer"];
+  const h = studio({ rounds: [{ names, scores: [8, 7, 8] }] });
+  const asked: { next: string; waiting: string[]; remaining: number; suggested: number }[] = [];
+  h.deps.invest = async (o) => (asked.push({ next: o.next.slug, waiting: o.waiting.map((w) => w.slug), remaining: o.remaining, suggested: o.suggested }), null);
+  const r = await runVenture(options(tmp(), { rounds: 1, ideas: 3, survivors: 3, budget: 9, buildBudget: 8 }), h.deps);
+  assert.deepEqual(h.starts.map((x) => Math.round(x.limit * 100) / 100), [8, 7.5, 7], "each idea gets what is left, the best first");
+  assert.equal(r.built.length, 3, "with money left, every idea that cleared the bar is built");
+  assert.equal(asked.length, 0, "and nobody is asked while there is money");
+});
+
+test("with ideas waiting and the allowance spent, the person is asked, an amount put in is spent on the next idea, and no answer means no money", async () => {
+  const names = ["Fee Eater", "Margin Mate", "Tax Tamer"];
+  const bigSpender = (h: ReturnType<typeof studio>) => {
+    const real = h.deps.build;
+    h.deps.build = async (o) => ({ ...(await real(o)), spent: o.limitUsd - 0.1, byRole: { EDITOR: o.limitUsd - 0.1 } });
+  };
+  // the first build uses nearly all of $3, so the second cannot start without more
+  const yes = studio({ rounds: [{ names, scores: [8, 7, 8] }] });
+  bigSpender(yes);
+  const asks: number[] = [];
+  yes.deps.invest = async (o) => (asks.push(o.remaining), asks.length === 1 ? 3 : null);
+  const a = await runVenture(options(tmp(), { rounds: 1, ideas: 3, survivors: 3, budget: 5, buildBudget: 3.5, maxParallel: 1 }), yes.deps);
+  assert.equal(asks.length >= 2, true, "asked again after the money put in was spent");
+  assert.ok(a.invested === 3, `invested ${a.invested}`);
+  assert.equal(a.built.length, 2, "the first with its allowance, the second with what was put in");
+  assert.ok(a.spent <= 5 + 3 + 1e-9, "never more than the cap plus what was put in");
+  assert.match(read(a.runDir, "SUMMARY.md"), /\$8\.00 \(\$5\.00 to start, \$3\.00 put in during the run\)|of \$8\.00/);
+
+  const no = studio({ rounds: [{ names, scores: [8, 7, 8] }] });
+  bigSpender(no);
+  no.deps.invest = async () => null;
+  const b = await runVenture(options(tmp(), { rounds: 1, ideas: 3, survivors: 3, budget: 5, buildBudget: 3.5 }), no.deps);
+  assert.equal(b.built.length, 1, "a no leaves the rest as saved candidates");
+  assert.equal(b.invested, undefined);
+  assert.ok(readCandidates(b.runDir)!.candidates.filter((c) => c.clearedBar && !c.built).length >= 2, "and they can be built later");
+
+  const nobody = studio({ rounds: [{ names, scores: [8, 7, 8] }] });
+  bigSpender(nobody);
+  const c = await runVenture(options(tmp(), { rounds: 1, ideas: 3, survivors: 3, budget: 5, buildBudget: 3.5 }), nobody.deps);
+  assert.equal(c.built.length, 1, "with no one to ask, the run stops: nothing is spent or answered for them");
+  assert.ok(c.spent <= 5 + 1e-9);
+});
+
+test("the amount to put in is checked, and the offer starts at what one more build needs", () => {
+  assert.deepEqual(parseInvestAmount("5"), { ok: true, amount: 5 });
+  assert.deepEqual(parseInvestAmount("$12.5"), { ok: true, amount: 12.5 });
+  for (const bad of ["0", "0.5", "201", "abc", "", "-3"]) assert.equal(parseInvestAmount(bad).ok, false, bad);
+  assert.deepEqual(investOptions(2), [2, 5, 10]);
+  assert.deepEqual(investOptions(6), [6, 10, 20]);
+  assert.deepEqual(investOptions(25), [25]);
+  const src = fs.readFileSync("src/venture/setup.ts", "utf8");
+  assert.match(src, /never answered on anyone's behalf/);
+  assert.doesNotMatch(src.slice(src.indexOf("export async function askToInvest")), /setTimeout|timeout|AbortSignal/i, "the question has no timer that could answer it");
+});
+
+test("the budget can be raised only by what a person put in", () => {
+  const b = new Budget(5);
+  assert.equal(b.cap, 5);
+  b.raiseCap(3);
+  assert.equal(b.cap, 8);
+  b.raiseCap(-2);
+  b.raiseCap(Number.NaN);
+  b.raiseCap(0);
+  assert.equal(b.cap, 8, "nothing else changes the cap");
+  const pool = new BuildPool({ limit: 4, parallel: 1, fill: true, minNext: 0.5 });
+  const cap = pool.start(2);
+  pool.finish(cap, 3.9);
+  assert.equal(pool.start(1, 2), 0);
+  pool.invest(3);
+  assert.ok(pool.start(1, 2) > 2);
 });

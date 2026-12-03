@@ -69,6 +69,60 @@ export function parseBudgetInput(totalText: string, buildText = ""): BudgetAnswe
   return { ok: true, total, build };
 }
 
+/** What a person may put in at once: from $1 to $200. */
+export function parseInvestAmount(text: string): { ok: true; amount: number } | { ok: false; reason: string } {
+  const n = Number(text.trim().replace(/^\$/, ""));
+  if (!Number.isFinite(n) || n < 1 || n > 200) return { ok: false, reason: "Enter an amount from $1 to $200, for example 5." };
+  return { ok: true, amount: Math.round(n * 100) / 100 };
+}
+
+/** The amounts offered: what one more build needs first, then round figures above it. */
+export function investOptions(suggested: number): number[] {
+  return [...new Set([suggested, ...[5, 10, 20].filter((n) => n > suggested)])].slice(0, 3);
+}
+
+/**
+ * The build allowance is spent and ideas that cleared the bar are still waiting. Asks whether to put in more, with the amount one more build
+ * needs already chosen, a few round figures, or any amount. It waits for as long as it takes and is never answered on anyone's behalf:
+ * Esc, "no thanks" and anything unclear all mean no money. Returns the dollars to add, or null.
+ */
+export async function askToInvest(o: { next: { name: string }; waiting: { name: string }[]; remaining: number; suggested: number }): Promise<number | null> {
+  if (!canRunWizard()) return null;
+  return withExclusiveStdin(async () => {
+    try {
+      const names = o.waiting.map((w) => w.name).join(", ");
+      p.log.message(
+        [
+          "Pitch time!",
+          `${o.next.name} also cleared the bar, but the build allowance is spent (${dollars(o.remaining)} left).`,
+          o.waiting.length > 1 ? `Still waiting to be built: ${names}.` : "",
+          `One more build usually needs ${dollars(COST_EXAMPLES.build[0])}-${dollars(COST_EXAMPLES.build[1])}. Nothing is spent unless you say so.`,
+        ].filter(Boolean).join("\n")
+      );
+      const options = investOptions(o.suggested);
+      const choice = answered(
+        await p.select({
+          message: "Invest more to build it?",
+          initialValue: String(options[0]),
+          options: [
+            ...options.map((n, i) => ({ value: String(n), label: `Invest ${dollars(n)}`, hint: i === 0 ? "enough to start the next build" : undefined })),
+            { value: "custom", label: "A different amount…" },
+            { value: "no", label: "No thanks", hint: "the rest stay saved to build later" },
+          ],
+        })
+      );
+      if (choice === "no") return null;
+      if (choice !== "custom") return Number(choice);
+      const typed = answered(await p.text({ message: `How much to put in, in dollars  ${ESC_HINT}`, validate: (v) => (parseInvestAmount(v ?? "").ok ? undefined : "Enter an amount from $1 to $200, for example 5.") }));
+      const parsed = parseInvestAmount(typed);
+      return parsed.ok ? parsed.amount : null;
+    } catch (err) {
+      if (err instanceof WizardCancelled) return null;
+      throw err;
+    }
+  });
+}
+
 /** The saved caps, from the settings in force here. */
 export function savedBudget(): { total: number; build: number | undefined } {
   const v = resolveConfig({ repoRoot: process.cwd() }).config.venture;

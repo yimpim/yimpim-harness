@@ -34,7 +34,11 @@ export interface RunOptions {
   ideasOnly?: boolean;
   /** Builds that may run at once (default 1). */
   maxParallel?: number;
-  /** After the first build, start the next idea that cleared the bar while enough of the build allowance is left. */
+  /**
+   * The best idea that cleared the bar is built first with the whole build allowance; if money is left, the next idea is built, and so on.
+   * When it runs out with ideas still waiting, a person is asked whether to put in more (never assumed). On unless set to false, which
+   * splits the allowance evenly between the ideas asked for instead.
+   */
   continueWithinBudget?: boolean;
   /** Ask a person before each build: yes, no, or pick another candidate. Needs `deps.confirm`. */
   confirmBuild?: boolean;
@@ -69,6 +73,11 @@ export interface ResearchPlan {
 }
 
 export interface Deps {
+  /**
+   * The build allowance is spent and ideas that cleared the bar are still waiting: asks a person whether to put in more money. The answer is
+   * the dollars to add, or null for none. It is never answered on a person's behalf: with no one to ask, this is left out and the run stops.
+   */
+  invest?(o: { next: Candidate; waiting: Candidate[]; remaining: number; suggested: number }): Promise<number | null>;
   /** Told each line the run adds to events.jsonl, as it is written (a live link to a phone uses this). */
   onFeed?(e: FeedEvent & { at: string }): void;
   /** The gate before a build: what the person answers about this candidate, with the others they could pick instead. */
@@ -123,6 +132,8 @@ export interface RunResult {
   stoppedBy?: string;
   /** Set when the ideas stage ended without an idea worth building. */
   rejected?: boolean;
+  /** Dollars a person put in during the run, on top of the cap it started with. */
+  invested?: number;
 }
 
 type Ask = (scope: Scope, role: Role, models: string[], system: string, user: string, reason: string) => Promise<string>;
@@ -396,7 +407,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     if (opts.ideasOnly) return finish(result, runDir, opts, budget, deps, "Ideas only: nothing was built. The ideas that cleared the bar are saved with their evidence in candidates.json; build one with --build <run-id>/<idea-slug>.");
 
     // ------------------------------------------------------------------ stages 2 and 3: build, write the launch kits and the hand-off pages
-    const queue = opts.continueWithinBudget ? candidates.filter((c) => c.clearedBar) : candidates.filter((c) => c.kept);
+    const queue = opts.continueWithinBudget !== false ? candidates.filter((c) => c.clearedBar) : candidates.filter((c) => c.kept);
     return await stageBuild({ opts, deps, budget, limits, ledger, feed, result, runDir, ask, setActive: (scope) => void (active = scope), candidates }, queue, "SUMMARY.md");
   } finally {
     stop();
@@ -455,7 +466,7 @@ async function dossier(result: RunResult, runDir: string, scope: Scope, opts: Ru
 function finish(result: RunResult, runDir: string, opts: RunOptions, budget: Budget, deps: Deps, reason?: string, summaryName = "SUMMARY.md"): RunResult {
   result.spent = budget.spent;
   writeSafe(path.join(runDir, summaryName), summary(result, opts, budget, reason, readRollup(runDir)));
-  deps.log(`[VENTURE] Done. ${usd(budget.spent)} of ${usd(opts.budget)} spent. Read ${path.join(runDir, summaryName)}`);
+  deps.log(`[VENTURE] Done. ${usd(budget.spent)} of ${usd(budget.cap)} spent. Read ${path.join(runDir, summaryName)}`);
   return result;
 }
 
@@ -548,7 +559,7 @@ function table(r: Pick<RunResult, "ranked" | "built">, budget: Budget): string {
 }
 
 function summary(r: RunResult, opts: RunOptions, budget: Budget, reason?: string, rollup?: Rollup | null): string {
-  const lines: string[] = [`# Venture run ${opts.runId}`, "", `Spent ${usd(budget.spent)} of ${usd(opts.budget)}. Bar to build: ${opts.bar ?? 6}/10.${opts.topic ? ` Seed: ${opts.topic}` : ""}`, `Posts came from: ${[...new Set(r.rounds.flatMap((x) => Object.keys(x.sources)))].join(", ") || "none"}.`];
+  const lines: string[] = [`# Venture run ${opts.runId}`, "", `Spent ${usd(budget.spent)} of ${usd(budget.cap)}${r.invested ? ` (${usd(opts.budget)} to start, ${usd(r.invested)} put in during the run)` : ""}. Bar to build: ${opts.bar ?? 6}/10.${opts.topic ? ` Seed: ${opts.topic}` : ""}`, `Posts came from: ${[...new Set(r.rounds.flatMap((x) => Object.keys(x.sources)))].join(", ") || "none"}.`];
   if (reason) lines.push("", `**Result:** ${reason}`);
   if (r.stoppedBy) lines.push("", `**Budget stop:** ${r.stoppedBy}`);
   lines.push("", ...costLines(rollup ?? undefined, budget), "", "## Rounds", "", "| Round | Searched | Real posts | Proposed | Thrown out | Judged | Cleared the bar |", "|---|---|---|---|---|---|---|");
@@ -601,7 +612,8 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
   env.setActive(undefined);
   const buildLimit = Math.min(budget.remaining - limits.launch, limits.build);
   if (buildLimit < 0.5) return finish(result, runDir, opts, budget, deps, "Not enough budget is left to build anything.", summaryName);
-  const fill = !!opts.continueWithinBudget;
+  const fill = opts.continueWithinBudget !== false;
+  let invested = 0;
   const parallel = Math.max(1, Math.floor(opts.maxParallel ?? 1));
   const pool = new BuildPool({ limit: buildLimit, parallel, fill, minNext: 0.5 });
   const todo = fill ? [...queue] : queue.slice(0, Math.max(1, opts.survivors));
@@ -636,10 +648,23 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       todo.splice(next, 1, picked);
     }
     const c = todo[next]!;
-    const cap = pool.start(todo.length - next, started === 0 ? 0.5 : fill ? MIN_FURTHER_BUILD : 0.5);
+    const minNext = started === 0 ? 0.5 : fill ? MIN_FURTHER_BUILD : 0.5;
+    let cap = pool.start(todo.length - next, minNext);
+    // Out of money with ideas waiting: ask a person, as often as they keep saying yes. Never assumed, never answered for them.
+    while (cap === 0 && started > 0 && fill && deps.invest) {
+      const answer = await deps.invest({ next: c, waiting: todo.slice(next), remaining: pool.free, suggested: Math.max(1, Math.ceil(MIN_FURTHER_BUILD + 0.5 - pool.free)) });
+      if (answer === null || !(answer > 0)) break;
+      budget.raiseCap(answer);
+      pool.invest(answer);
+      invested += answer;
+      result.invested = invested;
+      feed.emit({ type: "investment", amount: answer, cap: budget.cap });
+      deps.log(`[VENTURE] ${usd(answer)} put in; the cap is now ${usd(budget.cap)}.`);
+      cap = pool.start(todo.length - next, minNext);
+    }
     if (cap === 0) {
       stopAll = true;
-      if (started > 0) deps.log(`[VENTURE] ${usd(pool.free)} of the build allowance is left, too little to start ${c.name}. Stopping here.`);
+      if (started > 0) deps.log(`[VENTURE] ${usd(pool.free)} of the build allowance is left, too little to start ${c.name}. ${todo.length - next} idea${todo.length - next === 1 ? " is" : "s are"} kept in candidates.json: build one later with --build <run-id>/<idea-slug>.`);
       return undefined;
     }
     next++;
@@ -666,7 +691,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         limitUsd: cap,
         shouldStop: (spentHere) => {
           live.set(idea.id, spentHere);
-          return budget.spent + total() >= opts.budget - limits.launch ? "the part of the budget set aside for building is used up" : undefined;
+          return budget.spent + total() >= budget.cap - limits.launch ? "the part of the budget set aside for building is used up" : undefined;
         },
         onLine: (line) => {
           log.push(line);
