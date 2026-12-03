@@ -25,7 +25,7 @@ import { globalConfigPath, hasGlobalConfig } from "./globalConfig.js";
 import { apiKeyStatus } from "./secrets.js";
 
 export interface ParsedArgs {
-  command: "run" | "doctor" | "config" | "init" | "help" | "version" | "setup" | "setup-env" | "link";
+  command: "run" | "doctor" | "config" | "init" | "help" | "version" | "setup" | "setup-env" | "link" | "brave-key";
   sub?: string;
   positionals: string[];
   repoRoot: string;
@@ -42,7 +42,7 @@ export interface ParsedArgs {
   attach: string[];
 }
 
-const COMMANDS = ["run", "doctor", "config", "init", "help", "version", "setup", "setup-env", "link"];
+const COMMANDS = ["run", "doctor", "config", "init", "help", "version", "setup", "setup-env", "link", "brave-key"];
 
 export function parseArgs(argv: string[]): ParsedArgs {
   const args = [...argv];
@@ -51,7 +51,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
 
   if (args.length > 0 && COMMANDS.includes(args[0])) {
     command = args.shift() as ParsedArgs["command"];
-    if (command === "config" && args.length > 0 && !args[0].startsWith("-")) {
+    if ((command === "config" || command === "brave-key") && args.length > 0 && !args[0].startsWith("-")) {
       sub = args.shift();
     }
   }
@@ -112,6 +112,7 @@ IN A SESSION
     /link             Link this machine to YIMPIM Pro (cloud-tunnel lease)
     /model            Change the model for one role
     /api-key          Rotate your OpenRouter key
+    /brave-key        Add, replace or remove your Brave Search key (Venture Studio)
     /ask              Ask a question, read-only — nothing gets changed
     /status           Models, settings and readiness
     /plan             The current plan
@@ -120,6 +121,7 @@ IN A SESSION
     /exit             Quit
 
 OTHER COMMANDS
+  yimpim brave-key          Add, replace or remove your Brave Search key for Venture Studio (set | clear | status)
   yimpim doctor             What works here, what a run will cost, and the state of this machine's toolchains
   yimpim setup-env          Install the toolchains a new machine needs (Node, Python, Java, Android, Flutter, Playwright); --dry-run shows it first
   yimpim config list        Every setting and its current value

@@ -20,6 +20,8 @@ import { buildFromCandidate, runVenture, type Deps, type ResearchPlan } from "./
 import { parseBuildTarget, type Candidate } from "./candidates.js";
 import { connectVentureLink, type VentureLink } from "./remote.js";
 import { BRAVE_NOTICE, readPreferences, shouldShowBraveNotice, writePreferences } from "./preferences.js";
+import { enableVenture, offerBraveKey } from "./setup.js";
+import { loadBraveKey } from "../secrets.js";
 import readline from "node:readline/promises";
 
 export interface VentureArgs {
@@ -89,7 +91,7 @@ const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas
   --web-scout  Use OpenRouter's server-side web search and fetch (reddit.com, news.ycombinator.com, community.shopify.com) to find real posts. On by default for budgets of $1 or more; --no-web-scout turns it off.
   --scout-turns  Most paid web searches in a round (1 to 3, default 2).
   --scout-domains  Sites the scout may search, comma separated.
-  --no-brave   Do not use Brave Search. With BRAVE_API_KEY set in the environment, the Planner tells the Scout where to check each idea's business case (a seller forum, a trade forum, an app store, a competitor's pricing page) and Brave searches there.
+  --no-brave   Do not use Brave Search. With a Brave key saved ("yimpim brave-key") or BRAVE_API_KEY set, the Planner tells the Scout where to check each idea's business case (a seller forum, a trade forum, an app store, a competitor's pricing page) and Brave searches there.
   --brave-mode  context (default: Brave's LLM Context, the relevant passages of each page, longer text) or search (results with short snippets, cheaper but thinner).
   --brave-pool  Brave searches per round that fill the pool of real posts before any idea is written (0 to 8, default 4).
   --brave-max  Most Brave searches in the whole run (default 60).
@@ -101,7 +103,7 @@ const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas
   --max-parallel  Builds that run at once (1 to 4, default 1). They share the build allowance.
   --continue-within-budget  Build the best idea first, then pull the next one that cleared the bar while at least $2 of the build allowance is left.
   --remote     Put this run on your paired phone: it shows up as its own terminal and sends the run's progress. Needs YIMPIM Pro linked (yimpim link). The phone can watch and fetch hand-off pages, not change anything.
-  --dismiss-brave-notice  Never show the note about Brave Search again (kept in <out>/preferences.json).
+  --dismiss-brave-notice  Never show the note about Brave Search, or ask for a key, again (kept in <out>/preferences.json). Add or change the key any time with "yimpim brave-key".
   --no-screenshot  Do not take a still picture of each built site for its hand-off page.
   The Venture Studio skill must be on first: yimpim config set venture.enabled true
   --out        Where runs are written (default .ventures, which git ignores).`;
@@ -186,9 +188,17 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   }
   const { config } = resolveConfig({ repoRoot: process.cwd() });
   if (!config.venture.enabled) {
-    console.error("The Venture Studio skill is off. Turn it on with: yimpim config set venture.enabled true");
-    return 1;
+    // At a terminal the person is asked; anywhere else this says how to turn it on.
+    if (!(await enableVenture())) {
+      console.error("The Venture Studio skill is off. Turn it on with: yimpim config set venture.enabled true");
+      return 1;
+    }
+    config.venture.enabled = true;
   }
+  if (args.dismissBraveNotice) writePreferences(args.outDir, { hideBraveDisclaimer: true });
+  // The Brave key is asked for once, like the OpenRouter key, and kept in the credential store. A run that builds from saved candidates searches nothing.
+  if (!args.buildFrom && !args.noBrave) await offerBraveKey(args.outDir);
+  const braveKey = loadBraveKey().key;
   if (args.confirmBuild && !process.stdin.isTTY) {
     console.error("--confirm-build asks you a question, so it needs a terminal. Run it yourself, or leave the flag off.");
     return 1;
@@ -235,7 +245,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       }
     },
     alternatives: (query) => findAlternatives(query),
-    ...(process.env.BRAVE_API_KEY ? { brave: ((search) => (o: { query: string; site: string | null }) => search(o.query, o.site))(braveSearcher({ key: process.env.BRAVE_API_KEY, mode: args.braveMode })) } : {}),
+    ...(braveKey ? { brave: ((search) => (o: { query: string; site: string | null }) => search(o.query, o.site))(braveSearcher({ key: braveKey, mode: args.braveMode })) } : {}),
     subscribeCost: (cb) => {
       listeners.add(cb);
       return () => listeners.delete(cb);
@@ -291,15 +301,15 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     }
   }
   const prefs = readPreferences(args.outDir);
-  if (shouldShowBraveNotice({ hasKey: !!process.env.BRAVE_API_KEY, noBrave: args.noBrave, prefs })) console.log(BRAVE_NOTICE);
+  if (shouldShowBraveNotice({ hasKey: !!braveKey, noBrave: args.noBrave, prefs })) console.log(BRAVE_NOTICE);
   if (args.dismissBraveNotice) {
     console.log(writePreferences(args.outDir, { hideBraveDisclaimer: true }) ? "[VENTURE] The Brave Search note is hidden from now on." : "[VENTURE] Could not save that preference.");
   }
   const runId = runIdOverride ?? new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   console.log(`[VENTURE] Run ${runId}. Budget ${args.budget.toFixed(2)} dollars${args.buildBudget ? ` (${args.buildBudget.toFixed(2)} of it for building)` : ""}, up to ${args.ideas} ideas a round, ${args.rounds} rounds, ${args.survivors} to build. Nothing will be posted or sent.`);
-  const plan = researchPlan(args, !!process.env.BRAVE_API_KEY);
+  const plan = researchPlan(args, !!braveKey);
   if (plan.brave) console.log(`[VENTURE] Brave Search is on: up to ${plan.brave.maxSearches} searches, ${plan.brave.perIdea} per idea.`);
-  else if (!args.noBrave && !process.env.BRAVE_API_KEY) console.log("[VENTURE] Brave Search is off: set BRAVE_API_KEY to let the Planner send the Scout to check each idea's business case.");
+  else if (!args.noBrave && !braveKey) console.log("[VENTURE] Brave Search is off: add a key with `yimpim brave-key` (or set BRAVE_API_KEY) to let the Planner send the Scout to check each idea's business case.");
   if (plan.note) console.log(`[VENTURE] ${plan.note}`);
   const local = args.evidenceDir ? loadLocalEvidence(args.evidenceDir) : [];
   if (args.evidenceDir) console.log(`[VENTURE] ${local.length} post(s) read from ${args.evidenceDir}.`);

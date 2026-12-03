@@ -422,6 +422,7 @@ Press Tab after typing a command's start (e.g. "/mo") to complete it.
   /files-per-phase  How many files one plan phase may change (1-8), e.g. /files-per-phase 2
   /model-sort       How OpenRouter picks a backend per call (default/throughput/price/latency)
   /api-key          Rotate your OpenRouter key (desktop only)
+  /brave-key        Add, replace or remove your Brave Search key (Venture Studio)
   /ask              Ask a question, read-only — nothing gets changed
   /status           Models, settings and readiness for this repo
   /usage [n]        Lifetime tokens and cost on this machine — by worker and
@@ -4298,6 +4299,11 @@ async function main(): Promise<void> {
     console.log(`yimpim ${pkg.version}`);
     return;
   }
+  if (args.command === "brave-key") {
+    const { braveKeyCommand } = await import("./venture/setup.js");
+    process.exitCode = await braveKeyCommand(args.sub);
+    return;
+  }
   if (args.command === "setup") {
     const { runSetup } = await import("./setup.js");
     process.exitCode = await runSetup(true);
@@ -6273,6 +6279,14 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
           pauseInput();
           try {
             await changeProviderSort(config, repoRoot);
+          } finally {
+            resumeInput();
+          }
+        } else if (trimmed === "/brave-key" || trimmed.startsWith("/brave-key ")) {
+          pauseInput();
+          try {
+            const { braveKeyCommand } = await import("./venture/setup.js");
+            await braveKeyCommand(trimmed.slice("/brave-key".length).trim() || undefined);
           } finally {
             resumeInput();
           }
