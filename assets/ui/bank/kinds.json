@@ -1,0 +1,750 @@
+{
+ "version": 1,
+ "kinds": [
+  {
+   "id": "local_service",
+   "label": "Local and real-world services",
+   "about": "a business people book, visit or phone: groomers, clinics, trades, restaurants, hotels, studios, venues; trust, hours, location and booking come first",
+   "words": "\\b(groom\\w*|salon|barber\\w*|spa|massage|clinic|dentist|dental|vet|veterinar\\w*|plumb\\w*|electrician|cleaners?|cleaning|landscap\\w*|locksmith|handyman|mechanic|garage|daycare|childcare|nanny|babysit\\w*|restaurant|cafe|bakery|brewery|winery|catering|florist|gym|yoga|pilates|dog|pets?|walker|boarding|laundry|movers?|removals?|storage|booking|appointments?|wedding\\w*|hotel|hostel|b&b|venue|plumber|physio\\w*|chiropract\\w*|tattoo|nails?|photobooth|taxi|courier)\\b"
+  },
+  {
+   "id": "software",
+   "label": "Digital services and software",
+   "about": "a product people use on a screen: SaaS, tools, apps, platforms, AI, developer tools; the interface and the reason to subscribe come first",
+   "words": "\\b(saas|software|app|apps|platform|tool|tools|automation|workflow|crm|erp|ai|assistant|chatbot|plugin|extension|developers?|sdk|api|cli|devops|subscription|dashboard|productivity|integration|no-code|low-code)\\b"
+  },
+  {
+   "id": "data",
+   "label": "Dashboards and data",
+   "about": "the product is a dashboard, a table or a monitor: analytics, reporting, logs, status, inventory; density and clarity come first",
+   "words": "\\b(analytics|dashboards?|metrics|kpis?|reporting|reports|monitor\\w*|telemetry|logs?|inventory|status page|bi|insights?|fleet|iot)\\b"
+  },
+  {
+   "id": "commerce",
+   "label": "Online shops and marketplaces",
+   "about": "something is sold: stores, marketplaces, trading cards, merch, digital downloads; products and the path to checkout come first",
+   "words": "\\b(shop|shops|store|stores|e-?commerce|marketplace|sales?|sell\\w*|buy\\w*|cart|checkout|merch|catalog\\w*|collectibles?|trading cards?|cards?|vintage|thrift|resale|auction|classifieds|dropship\\w*|wholesale|retail\\w*|boutique|subscription box)\\b"
+  },
+  {
+   "id": "portfolio",
+   "label": "Portfolios and creative services",
+   "about": "the work is the pitch: photographers, designers, agencies, studios, artists, freelancers; images and credibility come first",
+   "words": "\\b(portfolio|photograph\\w*|videograph\\w*|filmmaker|designer|illustrat\\w*|artist|studio|agency|freelanc\\w*|creative|showreel|gallery|architect\\w*|interior|copywrit\\w*|brand\\w*|creator|musician|band)\\b"
+  },
+  {
+   "id": "media",
+   "label": "Publishing, media and entertainment",
+   "about": "people read, watch or listen: news, magazines, newsletters, podcasts, streaming, journals; reading comfort and editorial voice come first",
+   "words": "\\b(magazine|news|blog|podcast|newsletter|journal|publication|streaming|music|radio|video|editorial|essay|encyclopedia|wiki|theatre|theater|cinema|film|book|books|recipes?)\\b"
+  },
+  {
+   "id": "finance",
+   "label": "Money and insurance",
+   "about": "people trust it with money: fintech, banking, accounting, invoicing, insurance, crypto; clarity and trust come first",
+   "words": "\\b(bank\\w*|fintech|invoic\\w*|accounting|bookkeeping|payments?|payroll|insurance|loans?|mortgage|crypto\\w*|wallet|invest\\w*|trading|tax|taxes|budget\\w*|expenses?|billing|finance|financial)\\b"
+  },
+  {
+   "id": "learning",
+   "label": "Learning and careers",
+   "about": "people learn or look for work: courses, schools, tutoring platforms, bootcamps, study tools, job boards; progress and clarity come first",
+   "words": "\\b(courses?|learn\\w*|school|academy|tutor\\w*|lessons?|curriculum|training|bootcamp|quiz\\w*|exams?|flashcards?|study|education\\w*|lms|jobs?|recruit\\w*|careers?|resume|cv|certif\\w*|language)\\b"
+  },
+  {
+   "id": "community",
+   "label": "Communities and social",
+   "about": "people meet and talk: social apps, dating, forums, memberships, clubs, creator communities; belonging and activity come first",
+   "words": "\\b(social|community|communities|dating|forum|network|fans?|membership|members|club|chat|messag\\w*|couples?|family|friends|meetup|q&a|reviews?|anonymous)\\b"
+  },
+  {
+   "id": "game",
+   "label": "Games",
+   "about": "something to play: games of every kind, esports, game studios; energy, feedback and a sense of progress come first",
+   "words": "\\b(game|games|gaming|esports?|players?|guild|leaderboards?|tabletop|puzzle|arcade|trivia|clicker)\\b"
+  },
+  {
+   "id": "institution",
+   "label": "Institutions and causes",
+   "about": "a public body or a cause: government, non-profits, charities, legal, churches, clubs, grants, research; credibility and plain access come first",
+   "words": "\\b(non-?profit|charity|donat\\w*|government|council|municipal|civic|public service|legal|law|lawyers?|attorney|solicitor|church|religio\\w*|temple|mosque|grants?|foundation|association|university|research|museum|patent|team)\\b"
+  }
+ ],
+ "products": {
+  "saas-general": [
+   "software"
+  ],
+  "micro-saas": [
+   "software"
+  ],
+  "e-commerce": [
+   "commerce"
+  ],
+  "e-commerce-luxury": [
+   "commerce",
+   "media"
+  ],
+  "b2b-service": [
+   "software",
+   "finance"
+  ],
+  "financial-dashboard": [
+   "finance",
+   "data"
+  ],
+  "analytics-dashboard": [
+   "data",
+   "software"
+  ],
+  "healthcare-app": [
+   "local_service",
+   "software"
+  ],
+  "educational-app": [
+   "learning",
+   "software"
+  ],
+  "creative-agency": [
+   "portfolio"
+  ],
+  "portfolio-personal": [
+   "portfolio"
+  ],
+  "gaming": [
+   "game"
+  ],
+  "government-public-service": [
+   "institution"
+  ],
+  "fintech-crypto": [
+   "finance"
+  ],
+  "social-media-app": [
+   "community",
+   "software"
+  ],
+  "productivity-tool": [
+   "software"
+  ],
+  "design-system-component-library": [
+   "software",
+   "portfolio"
+  ],
+  "ai-chatbot-platform": [
+   "community",
+   "software"
+  ],
+  "nft-web3-platform": [
+   "commerce",
+   "community"
+  ],
+  "creator-economy-platform": [
+   "community",
+   "commerce"
+  ],
+  "remote-work-collaboration-tool": [
+   "software"
+  ],
+  "mental-health-app": [
+   "software"
+  ],
+  "pet-tech-app": [
+   "local_service",
+   "software"
+  ],
+  "smart-home-iot-dashboard": [
+   "data",
+   "software"
+  ],
+  "ev-charging-ecosystem": [
+   "software"
+  ],
+  "subscription-box-service": [
+   "commerce"
+  ],
+  "podcast-platform": [
+   "media",
+   "software"
+  ],
+  "dating-app": [
+   "community",
+   "software"
+  ],
+  "micro-credentials-badges-platform": [
+   "learning",
+   "software"
+  ],
+  "knowledge-base-documentation": [
+   "software",
+   "media"
+  ],
+  "hyperlocal-services": [
+   "local_service",
+   "community"
+  ],
+  "beauty-spa-wellness-service": [
+   "local_service"
+  ],
+  "luxury-premium-brand": [
+   "commerce",
+   "portfolio"
+  ],
+  "restaurant-food-service": [
+   "local_service",
+   "commerce"
+  ],
+  "fitness-gym-app": [
+   "local_service",
+   "software"
+  ],
+  "real-estate-property": [
+   "local_service"
+  ],
+  "travel-tourism-agency": [
+   "local_service",
+   "commerce"
+  ],
+  "hotel-hospitality": [
+   "local_service"
+  ],
+  "wedding-event-planning": [
+   "local_service",
+   "portfolio"
+  ],
+  "legal-services": [
+   "institution"
+  ],
+  "insurance-platform": [
+   "finance",
+   "software"
+  ],
+  "banking-traditional-finance": [
+   "finance"
+  ],
+  "online-course-e-learning": [
+   "learning"
+  ],
+  "non-profit-charity": [
+   "institution"
+  ],
+  "music-streaming": [
+   "media"
+  ],
+  "video-streaming-ott": [
+   "media",
+   "software"
+  ],
+  "job-board-recruitment": [
+   "learning",
+   "community"
+  ],
+  "marketplace-p2p": [
+   "commerce"
+  ],
+  "logistics-delivery": [
+   "local_service",
+   "data"
+  ],
+  "agriculture-farm-tech": [
+   "data",
+   "local_service"
+  ],
+  "construction-architecture": [
+   "local_service",
+   "portfolio"
+  ],
+  "automotive-car-dealership": [
+   "commerce",
+   "local_service"
+  ],
+  "photography-studio": [
+   "portfolio",
+   "local_service"
+  ],
+  "coworking-space": [
+   "local_service",
+   "community"
+  ],
+  "home-services-plumber-electrician": [
+   "local_service"
+  ],
+  "childcare-daycare": [
+   "local_service"
+  ],
+  "senior-care-elderly": [
+   "local_service"
+  ],
+  "medical-clinic": [
+   "local_service"
+  ],
+  "pharmacy-drug-store": [
+   "commerce",
+   "local_service"
+  ],
+  "dental-practice": [
+   "local_service"
+  ],
+  "veterinary-clinic": [
+   "local_service"
+  ],
+  "florist-plant-shop": [
+   "commerce",
+   "local_service"
+  ],
+  "bakery-cafe": [
+   "local_service",
+   "commerce"
+  ],
+  "brewery-winery": [
+   "local_service",
+   "commerce"
+  ],
+  "airline": [
+   "local_service",
+   "commerce"
+  ],
+  "news-media-platform": [
+   "media",
+   "software"
+  ],
+  "magazine-blog": [
+   "media"
+  ],
+  "freelancer-platform": [
+   "portfolio",
+   "software"
+  ],
+  "marketing-agency": [
+   "portfolio",
+   "software"
+  ],
+  "event-management": [
+   "local_service"
+  ],
+  "membership-community": [
+   "community"
+  ],
+  "newsletter-platform": [
+   "media",
+   "software"
+  ],
+  "digital-products-downloads": [
+   "commerce"
+  ],
+  "church-religious-organization": [
+   "institution",
+   "community"
+  ],
+  "sports-team-club": [
+   "institution",
+   "community"
+  ],
+  "museum-gallery": [
+   "institution",
+   "media"
+  ],
+  "theater-cinema": [
+   "media",
+   "local_service"
+  ],
+  "language-learning-app": [
+   "learning",
+   "software"
+  ],
+  "coding-bootcamp": [
+   "learning"
+  ],
+  "cybersecurity-platform": [
+   "software"
+  ],
+  "developer-tool-ide": [
+   "software"
+  ],
+  "biotech-life-sciences": [
+   "institution",
+   "data"
+  ],
+  "space-tech-aerospace": [
+   "software",
+   "data"
+  ],
+  "architecture-interior": [
+   "portfolio",
+   "local_service"
+  ],
+  "quantum-computing-interface": [
+   "software",
+   "data"
+  ],
+  "biohacking-longevity-app": [
+   "software"
+  ],
+  "autonomous-drone-fleet-manager": [
+   "data",
+   "software"
+  ],
+  "generative-art-platform": [
+   "portfolio",
+   "software"
+  ],
+  "spatial-computing-os-app": [
+   "local_service",
+   "software"
+  ],
+  "sustainable-energy-climate-tech": [
+   "data"
+  ],
+  "personal-finance-tracker": [
+   "finance",
+   "software"
+  ],
+  "chat-and-messaging-app": [
+   "community",
+   "software"
+  ],
+  "notes-and-writing-app": [
+   "software"
+  ],
+  "habit-tracker": [
+   "software"
+  ],
+  "food-delivery-on-demand": [
+   "local_service",
+   "commerce"
+  ],
+  "ride-hailing-transportation": [
+   "local_service",
+   "software"
+  ],
+  "recipe-and-cooking-app": [
+   "media",
+   "software"
+  ],
+  "meditation-and-mindfulness": [
+   "software"
+  ],
+  "weather-app": [
+   "software",
+   "data"
+  ],
+  "diary-and-journal-app": [
+   "media",
+   "software"
+  ],
+  "crm-and-client-management": [
+   "software",
+   "data"
+  ],
+  "inventory-and-stock-management": [
+   "data",
+   "software"
+  ],
+  "flashcard-and-study-tool": [
+   "learning",
+   "software"
+  ],
+  "booking-and-appointment-app": [
+   "local_service",
+   "software"
+  ],
+  "invoice-and-billing-tool": [
+   "finance",
+   "software"
+  ],
+  "grocery-and-shopping-list": [
+   "commerce"
+  ],
+  "timer-and-pomodoro": [
+   "software"
+  ],
+  "parenting-and-baby-tracker": [
+   "software"
+  ],
+  "scanner-and-document-manager": [
+   "software"
+  ],
+  "calendar-and-scheduling-app": [
+   "software"
+  ],
+  "password-manager": [
+   "software"
+  ],
+  "expense-splitter-bill-split": [
+   "finance",
+   "software"
+  ],
+  "voice-recorder-and-memo": [
+   "software"
+  ],
+  "bookmark-and-read-later": [
+   "software"
+  ],
+  "translator-app": [
+   "software"
+  ],
+  "calculator-and-unit-converter": [
+   "software"
+  ],
+  "alarm-and-world-clock": [
+   "software"
+  ],
+  "file-manager-and-transfer": [
+   "software"
+  ],
+  "email-client": [
+   "software"
+  ],
+  "casual-puzzle-game": [
+   "game"
+  ],
+  "trivia-and-quiz-game": [
+   "game"
+  ],
+  "card-and-board-game": [
+   "game"
+  ],
+  "idle-and-clicker-game": [
+   "game"
+  ],
+  "word-and-crossword-game": [
+   "game"
+  ],
+  "arcade-and-retro-game": [
+   "game"
+  ],
+  "photo-editor-and-filters": [
+   "software",
+   "portfolio"
+  ],
+  "short-video-editor": [
+   "software",
+   "media"
+  ],
+  "drawing-and-sketching-canvas": [
+   "software"
+  ],
+  "music-creation-and-beat-maker": [
+   "software",
+   "media"
+  ],
+  "meme-and-sticker-maker": [
+   "community",
+   "software"
+  ],
+  "ai-photo-and-avatar-generator": [
+   "software"
+  ],
+  "link-in-bio-page-builder": [
+   "portfolio",
+   "software"
+  ],
+  "wardrobe-and-outfit-planner": [
+   "commerce",
+   "software"
+  ],
+  "plant-care-tracker": [
+   "software"
+  ],
+  "book-and-reading-tracker": [
+   "media",
+   "software"
+  ],
+  "couple-and-relationship-app": [
+   "community",
+   "software"
+  ],
+  "family-calendar-and-chores": [
+   "community"
+  ],
+  "mood-tracker": [
+   "software"
+  ],
+  "gift-and-wishlist": [
+   "commerce"
+  ],
+  "running-and-cycling-gps": [
+   "software"
+  ],
+  "yoga-and-stretching-guide": [
+   "local_service",
+   "software"
+  ],
+  "sleep-tracker": [
+   "software"
+  ],
+  "calorie-and-nutrition-counter": [
+   "software"
+  ],
+  "period-and-cycle-tracker": [
+   "software"
+  ],
+  "medication-and-pill-reminder": [
+   "software"
+  ],
+  "water-and-hydration-reminder": [
+   "software"
+  ],
+  "fasting-and-intermittent-timer": [
+   "software"
+  ],
+  "anonymous-community-confession": [
+   "community"
+  ],
+  "local-events-and-discovery": [
+   "local_service",
+   "community"
+  ],
+  "study-together-virtual-coworking": [
+   "local_service",
+   "learning"
+  ],
+  "coding-challenge-and-practice": [
+   "learning"
+  ],
+  "kids-learning-abc-and-math": [
+   "learning"
+  ],
+  "music-instrument-learning": [
+   "learning"
+  ],
+  "parking-finder": [
+   "local_service",
+   "software"
+  ],
+  "public-transit-guide": [
+   "software"
+  ],
+  "road-trip-planner": [
+   "software"
+  ],
+  "vpn-and-privacy-tool": [
+   "software"
+  ],
+  "emergency-sos-and-safety": [
+   "software"
+  ],
+  "wallpaper-and-theme-app": [
+   "software"
+  ],
+  "white-noise-and-ambient-sound": [
+   "software"
+  ],
+  "home-decoration-and-interior-design": [
+   "portfolio",
+   "software"
+  ],
+  "academic-journal-scholarly-publishing": [
+   "media",
+   "institution"
+  ],
+  "api-developer-portal": [
+   "data",
+   "software"
+  ],
+  "forum-discussion-board": [
+   "community"
+  ],
+  "directory-listing-site": [
+   "community",
+   "commerce"
+  ],
+  "status-page-incident-management": [
+   "data",
+   "software"
+  ],
+  "wiki-encyclopedia": [
+   "media"
+  ],
+  "auction-platform": [
+   "commerce",
+   "community"
+  ],
+  "changelog-release-notes": [
+   "media"
+  ],
+  "citizen-science-platform": [
+   "institution",
+   "community"
+  ],
+  "classifieds-buy-sell": [
+   "commerce",
+   "community"
+  ],
+  "conference-symposium-landing-page": [
+   "institution",
+   "learning"
+  ],
+  "crowdfunding-platform": [
+   "commerce",
+   "community"
+  ],
+  "digital-signage-kiosk": [
+   "software",
+   "data"
+  ],
+  "e-signature-document-workflow": [
+   "software",
+   "institution"
+  ],
+  "feature-flag-config-management": [
+   "data"
+  ],
+  "government-portal-civic-services": [
+   "institution",
+   "software"
+  ],
+  "grant-funding-portal": [
+   "institution",
+   "finance"
+  ],
+  "lms-learning-management-system": [
+   "learning"
+  ],
+  "no-code-low-code-builder": [
+   "software"
+  ],
+  "open-source-project-landing": [
+   "software",
+   "community"
+  ],
+  "patient-portal-health-records": [
+   "software",
+   "institution"
+  ],
+  "patent-ip-database": [
+   "institution"
+  ],
+  "q-and-a-community-platform": [
+   "community",
+   "software"
+  ],
+  "research-lab-university-department": [
+   "institution",
+   "learning"
+  ],
+  "resume-cv-builder": [
+   "learning",
+   "software"
+  ],
+  "review-platform": [
+   "community",
+   "software"
+  ],
+  "rpa-automation-dashboard": [
+   "data"
+  ],
+  "survey-form-builder": [
+   "software"
+  ],
+  "telemedicine-platform": [
+   "local_service",
+   "software"
+  ],
+  "testimonial-and-social-proof-widget": [
+   "software",
+   "commerce"
+  ],
+  "ticketing-box-office": [
+   "local_service",
+   "commerce"
+  ]
+ }
+}

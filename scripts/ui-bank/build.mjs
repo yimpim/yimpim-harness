@@ -16,6 +16,8 @@ import { PRODUCT } from "./families/product.mjs";
 import { SPECIAL } from "./families/special.mjs";
 import { EXTRA } from "./families/extra.mjs";
 import { buildPalettes } from "./palettes-gen.mjs";
+import { KINDS, KIND_IDS, kindsOfProduct, kindsOfProducts } from "./kinds.mjs";
+import { TRAITS } from "./traits.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, "..", "..", "assets", "ui", "bank");
@@ -24,6 +26,7 @@ const SURFACES = new Set(["web", "tablet", "mobile", "responsive"]);
 const MODELS = new Set(["saas", "licensed_tool", "general"]);
 
 const patterns = [...NAV, ...HERO, ...PROOF, ...FEATURES, ...PRICING, ...CLOSING, ...WORKBENCH, ...PRODUCT, ...SPECIAL, ...EXTRA];
+const productRows = JSON.parse(fs.readFileSync(path.join(here, "..", "..", "assets", "ui", "products.json"), "utf8")).map((p) => p.id);
 const products = new Set(JSON.parse(fs.readFileSync(path.join(here, "..", "..", "assets", "ui", "products.json"), "utf8")).map((p) => p.id));
 
 // What a skeleton may never contain (the runtime loader applies the same rules again).
@@ -53,9 +56,39 @@ for (const p of patterns) {
   const s = sanitize(p);
   for (const b of s.bad) problems.push(`${p.id}: ${b}`);
   p.bytes = s.bytes;
+  p.kinds = kindsOfProducts(p.products);
+  if (p.kinds.length === 0) problems.push(`${p.id}: no kind`);
 }
+// Kinds that the product rows a pattern was authored for do not name, set by hand where a pattern plainly suits them.
+const EXTRA_KINDS = {
+  institution: ["nav-sticky-hairline", "nav-centered-logo-split", "nav-underline-tabs", "hero-centered-column-shot-below", "hero-headline-and-stat-row", "hero-editorial-type", "proof-stat-strip-hairline", "proof-logo-grid-hairline", "proof-three-quote-cards", "features-2x2-hairline", "features-icon-text-rows", "features-checklist-columns", "features-steps-three", "cta-centered-band", "cta-split-with-form", "faq-accordion-hairline", "faq-two-column-static", "faq-searchable-list", "faq-contact-card-beside", "footer-divided-columns", "footer-sitemap-dense", "footer-brand-left-links-right", "form-contact-split", "form-stepper-multistep", "content-article-reading", "content-comparison-two-product", "content-onboarding-checklist", "table-list-detail", "dashboard-kpi-hairline-tiles", "dashboard-status-board", "overlay-modal-dialog", "drawer-accordion-nav"],
+  game: ["dashboard-heat-strip-calendar", "drawer-action-sheet-list", "shell-mobile-large-title-fab", "features-horizontal-scroll-cards", "form-auth-card-centered", "dashboard-leaderboard-list"],
+};
+for (const [kind, ids] of Object.entries(EXTRA_KINDS)) for (const id of ids) {
+  const p = patterns.find((x) => x.id === id);
+  if (!p) problems.push(`extra kind ${kind}: no pattern ${id}`);
+  else if (!p.kinds.includes(kind)) p.kinds = [...p.kinds, kind];
+}
+const perKind = Object.fromEntries(KIND_IDS.map((k) => [k, patterns.filter((p) => p.kinds.includes(k)).length]));
+for (const [k, n] of Object.entries(perKind)) if (n < 6) problems.push(`kind ${k} has only ${n} patterns`);
+for (const row of productRows) if (!kindsOfProduct(row).length) problems.push(`product ${row} has no kind`);
 const { palettes, problems: palProblems } = buildPalettes();
 problems.push(...palProblems);
+// every trait must point at things that exist: kinds, pattern tags and palette mood words
+{
+  const tagSet = new Set(patterns.flatMap((p) => p.tags));
+  const moodSet = new Set(palettes.flatMap((p) => p.mood.toLowerCase().split(/[^a-z]+/).filter(Boolean)));
+  for (const t of TRAITS) {
+    for (const k of Object.keys(t.kinds)) if (!KIND_IDS.includes(k)) problems.push(`trait ${t.id}: unknown kind ${k}`);
+    for (const g of t.tags) if (!tagSet.has(g)) problems.push(`trait ${t.id}: no pattern has the tag ${g}`);
+    for (const m of t.moods) for (const w of m.toLowerCase().split(/[^a-z]+/).filter(Boolean)) if (!moodSet.has(w)) problems.push(`trait ${t.id}: no palette has the mood word ${w}`);
+    if (t.mode && t.mode !== "dark" && t.mode !== "light") problems.push(`trait ${t.id}: mode ${t.mode}`);
+  }
+}
+for (const k of KIND_IDS) {
+  const n = palettes.filter((p) => p.fit.includes(k)).length;
+  if (n < 2) problems.push(`kind ${k} has only ${n} palettes that fit it`);
+}
 if (problems.length) {
   console.error("Not written. Problems:\n" + problems.join("\n"));
   process.exit(1);
@@ -72,10 +105,19 @@ const slots = {};
 for (const p of patterns) slots[p.slot] = (slots[p.slot] ?? 0) + 1;
 fs.writeFileSync(
   path.join(out, "index.json"),
-  JSON.stringify({ version: 1, kit: "shells/_kit.css", groups: G, slots, count: patterns.length, patterns: patterns.map(({ html, css, ...card }) => card) }, null, 1) + "\n"
+  JSON.stringify({ version: 1, kit: "shells/_kit.css", slots, kinds: perKind, count: patterns.length, patterns: patterns.map(({ html, css, products: _products, ...card }) => card) }, null, 1) + "\n"
+);
+fs.writeFileSync(
+  path.join(out, "kinds.json"),
+  JSON.stringify({ version: 1, kinds: KINDS.map((k) => ({ id: k.id, label: k.label, about: k.about, words: k.words.source })), products: Object.fromEntries(productRows.map((id) => [id, kindsOfProduct(id)])) }, null, 1) + "\n"
+);
+fs.writeFileSync(
+  path.join(out, "traits.json"),
+  JSON.stringify({ version: 1, traits: TRAITS.map((t) => ({ id: t.id, label: t.label, words: t.words.source, kinds: t.kinds, moods: t.moods, mode: t.mode, tags: t.tags })) }, null, 1) + "\n"
 );
 fs.writeFileSync(path.join(out, "palettes.json"), JSON.stringify({ version: 1, palettes }, null, 1) + "\n");
 console.log(`${patterns.length} patterns, ${palettes.length} palettes written to assets/ui/bank`);
 console.log("slots:", JSON.stringify(slots));
+console.log("patterns per kind:", JSON.stringify(perKind));
 const sizes = patterns.map((p) => p.bytes).sort((a, b) => a - b);
 console.log(`skeleton bytes: min ${sizes[0]}, median ${sizes[sizes.length >> 1]}, max ${sizes.at(-1)}; over 1500: ${sizes.filter((x) => x > 1500).length}`);

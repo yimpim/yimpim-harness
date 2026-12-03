@@ -1,0 +1,659 @@
+{
+ "version": 1,
+ "traits": [
+  {
+   "id": "animal",
+   "label": "Animals and pets",
+   "words": "\\b(animals?|pets?|dogs?|cats?|puppy|puppies|kitten\\w*|snails?|breed(?:er|ers|ing)?|kennels?|aquariums?|fish|reptiles?|birds?|rabbits?|hamsters?|horses?|equestrian|stables?|livestock|poultry|chickens?|bees?|beekeep\\w*|apiary|vet|veterinar\\w*|groom\\w*)\\b",
+   "kinds": {
+    "local_service": 0.5,
+    "commerce": 0.5
+   },
+   "moods": [
+    "friendly",
+    "playful",
+    "approachable",
+    "soft"
+   ],
+   "mode": null,
+   "tags": [
+    "image-led",
+    "cards",
+    "gallery"
+   ]
+  },
+  {
+   "id": "nature",
+   "label": "Nature, garden and outdoors",
+   "words": "\\b(gardens?|gardening|plants?|florist|flowers?|nursery|outdoors?|camping|hiking|forest|organic|eco|sustainab\\w*|botanic\\w*|landscap\\w*|farm|farms)\\b",
+   "kinds": {},
+   "moods": [
+    "calm",
+    "soft",
+    "friendly"
+   ],
+   "mode": "light",
+   "tags": [
+    "image-led",
+    "gallery"
+   ]
+  },
+  {
+   "id": "food",
+   "label": "Food and drink",
+   "words": "\\b(restaurants?|cafe|coffee|bakery|bread|cakes?|chocolate|catering|food|recipes?|kitchen|menus?|brew\\w*|wine|beer|tea|grocer\\w*|deli|pizza|bbq)\\b",
+   "kinds": {
+    "local_service": 0.5,
+    "commerce": 0.5
+   },
+   "moods": [
+    "friendly",
+    "optimistic",
+    "approachable"
+   ],
+   "mode": null,
+   "tags": [
+    "image-led",
+    "cards",
+    "carousel"
+   ]
+  },
+  {
+   "id": "beauty",
+   "label": "Beauty and wellness",
+   "words": "\\b(salons?|spa|barber\\w*|beauty|cosmetics?|skincare|nails?|makeup|hair|massage|wellness|tattoo\\w*)\\b",
+   "kinds": {
+    "local_service": 1
+   },
+   "moods": [
+    "soft",
+    "friendly",
+    "premium"
+   ],
+   "mode": null,
+   "tags": [
+    "image-led",
+    "gallery",
+    "testimonials"
+   ]
+  },
+  {
+   "id": "health",
+   "label": "Health and care",
+   "words": "\\b(clinics?|doctors?|dentists?|dental|medical|health\\w*|therapy|therapists?|physio\\w*|pharmacy|patients?|care)\\b",
+   "kinds": {
+    "local_service": 0.7,
+    "institution": 0.3
+   },
+   "moods": [
+    "trustworthy",
+    "clear",
+    "calm"
+   ],
+   "mode": "light",
+   "tags": [
+    "faq",
+    "contact",
+    "steps"
+   ]
+  },
+  {
+   "id": "trades",
+   "label": "Home and trades",
+   "words": "\\b(plumb\\w*|electric\\w*|roof\\w*|builders?|construction|cleaning|cleaners?|handyman|renovat\\w*|painters?|carpent\\w*|hvac|locksmith|removals?|movers?|repairs?)\\b",
+   "kinds": {
+    "local_service": 1
+   },
+   "moods": [
+    "trustworthy",
+    "clear",
+    "approachable"
+   ],
+   "mode": null,
+   "tags": [
+    "contact",
+    "testimonials",
+    "steps"
+   ]
+  },
+  {
+   "id": "travel",
+   "label": "Travel and hospitality",
+   "words": "\\b(travel|tours?|tourism|hotels?|hostels?|holidays?|trips?|airline|flights?|resorts?|b&b|vacations?|hospitality)\\b",
+   "kinds": {
+    "local_service": 0.7,
+    "commerce": 0.3
+   },
+   "moods": [
+    "optimistic",
+    "friendly"
+   ],
+   "mode": null,
+   "tags": [
+    "image-led",
+    "gallery",
+    "search"
+   ]
+  },
+  {
+   "id": "events",
+   "label": "Events and weddings",
+   "words": "\\b(weddings?|events?|parties|party|venues?|festivals?|conferences?|tickets?|planner|planning)\\b",
+   "kinds": {
+    "local_service": 0.6,
+    "portfolio": 0.4
+   },
+   "moods": [
+    "soft",
+    "premium",
+    "optimistic"
+   ],
+   "mode": null,
+   "tags": [
+    "gallery",
+    "image-led",
+    "testimonials"
+   ]
+  },
+  {
+   "id": "kids",
+   "label": "Children and family",
+   "words": "\\b(kids?|children|child|babies|baby|parents?|parenting|toddlers?|nurser(?:y|ies)|family|families)\\b",
+   "kinds": {
+    "learning": 0.4,
+    "local_service": 0.3
+   },
+   "moods": [
+    "playful",
+    "friendly",
+    "optimistic"
+   ],
+   "mode": "light",
+   "tags": []
+  },
+  {
+   "id": "fashion",
+   "label": "Fashion and accessories",
+   "words": "\\b(fashion|clothing|apparel|jewel\\w*|boutiques?|shoes?|bags?|vintage|thrift|accessories|watch(?:es)?|streetwear)\\b",
+   "kinds": {
+    "commerce": 1
+   },
+   "moods": [
+    "premium",
+    "bold",
+    "soft"
+   ],
+   "mode": null,
+   "tags": [
+    "image-led",
+    "catalogue",
+    "carousel"
+   ]
+  },
+  {
+   "id": "collectibles",
+   "label": "Collectibles and hobbies",
+   "words": "\\b(collect\\w*|trading cards?|cards?|comics?|toys?|figurines?|memorabilia|antiques?|coins?|stamps?|hobby|hobbies|miniatures?)\\b",
+   "kinds": {
+    "commerce": 1,
+    "community": 0.3
+   },
+   "moods": [
+    "playful",
+    "bold"
+   ],
+   "mode": null,
+   "tags": [
+    "catalogue",
+    "results",
+    "filters"
+   ]
+  },
+  {
+   "id": "auto",
+   "label": "Cars and transport",
+   "words": "\\b(cars?|auto\\w*|motor\\w*|bikes?|bicycles?|garage|mechanics?|dealerships?|tyres?|tires?|parts|taxi|courier)\\b",
+   "kinds": {
+    "commerce": 0.5,
+    "local_service": 0.5
+   },
+   "moods": [
+    "bold",
+    "serious"
+   ],
+   "mode": null,
+   "tags": [
+    "catalogue",
+    "results"
+   ]
+  },
+  {
+   "id": "tech",
+   "label": "Software and technology",
+   "words": "\\b(software|apps?|saas|platform|api|developers?|code|coding|ai|automation|startups?|tools?|devops|cloud)\\b",
+   "kinds": {
+    "software": 1
+   },
+   "moods": [
+    "technical",
+    "modern",
+    "precise"
+   ],
+   "mode": null,
+   "tags": [
+    "developer",
+    "technical"
+   ]
+  },
+  {
+   "id": "creative",
+   "label": "Creative work",
+   "words": "\\b(designers?|design|artists?|illustrat\\w*|photograph\\w*|studio|portfolio|film|filmmaker|video|music|musicians?|bands?|art|gallery|creative|architect\\w*)\\b",
+   "kinds": {
+    "portfolio": 1
+   },
+   "moods": [
+    "expressive",
+    "soft",
+    "bold"
+   ],
+   "mode": null,
+   "tags": [
+    "gallery",
+    "image-led",
+    "masonry"
+   ]
+  },
+  {
+   "id": "money",
+   "label": "Money and finance",
+   "words": "\\b(banks?|banking|invoic\\w*|accounting|insurance|invest\\w*|loans?|mortgages?|tax|taxes|payroll|budget\\w*|crypto\\w*|fintech)\\b",
+   "kinds": {
+    "finance": 1
+   },
+   "moods": [
+    "trustworthy",
+    "precise",
+    "calm"
+   ],
+   "mode": null,
+   "tags": []
+  },
+  {
+   "id": "public",
+   "label": "Law, public bodies and causes",
+   "words": "\\b(law|legal|solicitors?|attorneys?|court|council|government|municipal|charity|non-?profit|church|foundation|grants?|association)\\b",
+   "kinds": {
+    "institution": 1
+   },
+   "moods": [
+    "trustworthy",
+    "serious",
+    "calm"
+   ],
+   "mode": "light",
+   "tags": []
+  },
+  {
+   "id": "education",
+   "label": "Education",
+   "words": "\\b(courses?|learn\\w*|tutors?|tutoring|schools?|academy|training|lessons?|study|exams?|bootcamp)\\b",
+   "kinds": {
+    "learning": 1
+   },
+   "moods": [
+    "clear",
+    "approachable",
+    "optimistic"
+   ],
+   "mode": null,
+   "tags": []
+  },
+  {
+   "id": "sport",
+   "label": "Sport and fitness",
+   "words": "\\b(gym|fitness|yoga|pilates|running|cycling|sports?|clubs?|coach\\w*|personal trainers?)\\b",
+   "kinds": {
+    "local_service": 0.6,
+    "community": 0.4
+   },
+   "moods": [
+    "energetic",
+    "bold"
+   ],
+   "mode": null,
+   "tags": []
+  },
+  {
+   "id": "property",
+   "label": "Property",
+   "words": "\\b(real estate|properties|property|estate agents?|landlords?|rentals?|lettings|realtors?)\\b",
+   "kinds": {
+    "local_service": 0.6,
+    "commerce": 0.4
+   },
+   "moods": [
+    "trustworthy",
+    "premium",
+    "clear"
+   ],
+   "mode": null,
+   "tags": [
+    "search",
+    "catalogue",
+    "map"
+   ]
+  },
+  {
+   "id": "publishing",
+   "label": "News and publishing",
+   "words": "\\b(news|magazines?|blogs?|podcasts?|newsletters?|journals?|publications?|editorial|radio|streaming|essays?)\\b",
+   "kinds": {
+    "media": 1
+   },
+   "moods": [
+    "editorial-tech",
+    "confident",
+    "minimal"
+   ],
+   "mode": null,
+   "tags": [
+    "article",
+    "reading",
+    "editorial"
+   ]
+  },
+  {
+   "id": "gaming",
+   "label": "Games",
+   "words": "\\b(games?|gaming|esports?|players?|guilds?|puzzles?|arcade|trivia)\\b",
+   "kinds": {
+    "game": 1
+   },
+   "moods": [
+    "energetic",
+    "expressive",
+    "bold"
+   ],
+   "mode": null,
+   "tags": [
+    "hud",
+    "key-art",
+    "leaderboard"
+   ]
+  },
+  {
+   "id": "sales",
+   "label": "Selling",
+   "words": "\\b(sell\\w*|sales?|sellers?|vendors?|buy\\w*|purchas\\w*|wholesale|retail\\w*|stock)\\b",
+   "kinds": {
+    "commerce": 1
+   },
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "offer",
+    "purchase",
+    "rating",
+    "reviews"
+   ]
+  },
+  {
+   "id": "shopping",
+   "label": "Shopping",
+   "words": "\\b(shop\\w*|stores?|e-?commerce|cart|checkout|catalog\\w*|merch\\w*|marketplace|online shop)\\b",
+   "kinds": {
+    "commerce": 1
+   },
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "catalogue",
+    "results",
+    "filters",
+    "carousel",
+    "cards",
+    "checkout"
+   ]
+  },
+  {
+   "id": "shipping",
+   "label": "Shipping and delivery",
+   "words": "\\b(shipping|ship|shipped|delivery|deliver\\w*|postage|mail order|dispatch|courier|freight)\\b",
+   "kinds": {
+    "commerce": 0.7
+   },
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "order-summary",
+    "checkout",
+    "faq",
+    "help-centre"
+   ]
+  },
+  {
+   "id": "services",
+   "label": "Services",
+   "words": "\\b(services?|consult\\w*|agency|contractors?|specialists?|professionals?)\\b",
+   "kinds": {
+    "local_service": 0.8
+   },
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "contact",
+    "testimonials",
+    "steps",
+    "faq"
+   ]
+  },
+  {
+   "id": "booking",
+   "label": "Booking and appointments",
+   "words": "\\b(book\\w*|appointments?|reserv\\w*|schedul\\w*|slots?|bookings)\\b",
+   "kinds": {
+    "local_service": 0.8
+   },
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "calendar",
+    "week-view",
+    "stepper",
+    "multi-step",
+    "contact"
+   ]
+  },
+  {
+   "id": "subscription",
+   "label": "Subscriptions",
+   "words": "\\b(subscri\\w*|monthly plan|membership plans?|recurring|saas)\\b",
+   "kinds": {
+    "software": 0.6,
+    "commerce": 0.3
+   },
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "billing-toggle",
+    "3-tier",
+    "usage-based"
+   ]
+  },
+  {
+   "id": "membership",
+   "label": "Membership and community",
+   "words": "\\b(members?|membership|community|communities|forum|clubs?|supporters?)\\b",
+   "kinds": {
+    "community": 0.8
+   },
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "social-proof",
+    "testimonials"
+   ]
+  },
+  {
+   "id": "showcase",
+   "label": "Showing work",
+   "words": "\\b(portfolio|showcase|gallery|case stud\\w*|our work|projects)\\b",
+   "kinds": {
+    "portfolio": 1
+   },
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "gallery",
+    "masonry",
+    "case-study",
+    "image-led"
+   ]
+  },
+  {
+   "id": "content",
+   "label": "Reading and content",
+   "words": "\\b(articles?|posts?|guides?|tutorials?|docs?|documentation|blog)\\b",
+   "kinds": {
+    "media": 0.8
+   },
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "article",
+    "reading",
+    "editorial",
+    "newsletter"
+   ]
+  },
+  {
+   "id": "support",
+   "label": "Help and support",
+   "words": "\\b(support|help desk|helpdesk|faq|help centre|help center|customer care)\\b",
+   "kinds": {},
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "faq",
+    "help-centre",
+    "contact"
+   ]
+  },
+  {
+   "id": "donate",
+   "label": "Donations",
+   "words": "\\b(donat\\w*|fundrais\\w*|give|giving|sponsor\\w*)\\b",
+   "kinds": {
+    "institution": 0.8
+   },
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "single-action",
+    "banner",
+    "stats"
+   ]
+  },
+  {
+   "id": "dark",
+   "label": "Dark look",
+   "words": "\\b(dark(?: mode| theme| ui| look| site)?|night|noir|black background|moody)\\b",
+   "kinds": {},
+   "moods": [],
+   "mode": "dark",
+   "tags": []
+  },
+  {
+   "id": "light",
+   "label": "Light look",
+   "words": "\\b(light(?: mode| theme| ui| look| site)|bright|airy|white background|clean white)\\b",
+   "kinds": {},
+   "moods": [],
+   "mode": "light",
+   "tags": []
+  },
+  {
+   "id": "playful",
+   "label": "Playful",
+   "words": "\\b(playful|fun|cheerful|quirky|whimsical|cute)\\b",
+   "kinds": {},
+   "moods": [
+    "playful",
+    "friendly",
+    "soft"
+   ],
+   "mode": null,
+   "tags": []
+  },
+  {
+   "id": "serious",
+   "label": "Serious",
+   "words": "\\b(serious|corporate|formal|professional|authoritative)\\b",
+   "kinds": {},
+   "moods": [
+    "serious",
+    "trustworthy",
+    "precise",
+    "calm"
+   ],
+   "mode": null,
+   "tags": []
+  },
+  {
+   "id": "bold",
+   "label": "Bold",
+   "words": "\\b(bold|loud|striking|dramatic|edgy)\\b",
+   "kinds": {},
+   "moods": [
+    "bold",
+    "expressive",
+    "energetic"
+   ],
+   "mode": null,
+   "tags": []
+  },
+  {
+   "id": "minimal",
+   "label": "Minimal",
+   "words": "\\b(minimal\\w*|clean|simple|uncluttered|understated)\\b",
+   "kinds": {},
+   "moods": [
+    "minimal",
+    "severe",
+    "calm",
+    "clean"
+   ],
+   "mode": null,
+   "tags": [
+    "minimal"
+   ]
+  },
+  {
+   "id": "premium",
+   "label": "Premium",
+   "words": "\\b(luxur\\w*|premium|high-?end|elegant|upmarket|exclusive|boutique)\\b",
+   "kinds": {},
+   "moods": [
+    "premium",
+    "soft",
+    "minimal"
+   ],
+   "mode": null,
+   "tags": []
+  },
+  {
+   "id": "techy",
+   "label": "Technical",
+   "words": "\\b(techy|technical|futuristic|cyber|hacker|engineering)\\b",
+   "kinds": {},
+   "moods": [
+    "technical",
+    "precise",
+    "modern"
+   ],
+   "mode": null,
+   "tags": []
+  }
+ ]
+}

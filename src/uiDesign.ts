@@ -21,7 +21,7 @@ import {
 } from "./uiData.js";
 import { hexToOklch } from "./colorlib.js";
 import { globalConfigPath } from "./globalConfig.js";
-import { HISTORY_FILE, PIN_FILE, loadBank, lookForSeed, masterSection, mixHex, pinFiles, pinOf, readPin, readRecent, recordLook, selectLook, type Bank, type Pin } from "./uiBank.js";
+import { HISTORY_FILE, PIN_FILE, loadBank, lookForSeed, masterSection, mixHex, pinFiles, pinOf, readPin, readRecent, recordLook, selectLook, traitsMenu, type Bank, type Pin } from "./uiBank.js";
 import { findFont, loadCatalog } from "./wordmark.js";
 import { CORE_ICONS, WEIGHTS, fetchIconPaths, iconNamesTxt, iconsDoc, iconsTs, packageFor, readIcon, resolveIconWords, type FetchText, type IconWeight } from "./phosphor.js";
 
@@ -99,6 +99,8 @@ export interface UiDecision {
   /** A row of the product reference table (musts, conditions, category palette), or null. */
   product: string | null;
   why: string;
+  /** Trait ids the model named for the request (checked against the bank's list when used); only present when it named some. */
+  traits?: string[];
 }
 
 export const DECIDE_SYSTEM =
@@ -115,12 +117,14 @@ export function parseUiDecision(text: string, stack: UiStack): UiDecision | null
   if (!j) return null;
   const ui = j.ui === "new" || j.ui === "restyle" || j.ui === "extend" ? j.ui : "none";
   const platform = j.platform === "web" || j.platform === "native" || j.platform === "both" ? j.platform : stack.platform;
+  const traits = Array.isArray(j.traits) ? [...new Set((j.traits as unknown[]).filter((t): t is string => typeof t === "string" && /^[a-z_]{2,30}$/.test(t)))].slice(0, 8) : [];
   return {
     ui,
     platform,
     playbook: findPlaybook(j.playbook) ? String(j.playbook) : null,
     product: findProduct(j.product) ? String(j.product) : null,
     why: typeof j.why === "string" ? j.why.slice(0, 200) : "",
+    ...(traits.length ? { traits } : {}),
   };
 }
 
@@ -674,6 +678,8 @@ export async function ensureDesignSystem(ctx: EnsureContext): Promise<EnsureResu
   const brief = readDesignBrief(ctx.repoRoot);
   const request = brief ? `${ctx.request.slice(0, 1500)}\n\nThe person's own words about the look and feel (follow them; a line marked "decided" was not answered by them):\n${brief}` : ctx.request.slice(0, 1500);
   const dir = path.join(ctx.repoRoot, DESIGN_DIR);
+  // With the bank on, the decide call also names traits for the request (what it is about, what the page must do, any look asked for).
+  const looksBank = ctx.looks ? (ctx.looks.bank ?? loadBank()) : null;
   let decision: UiDecision | null = null;
   try {
     decision = parseUiDecision(
@@ -686,7 +692,7 @@ export async function ensureDesignSystem(ctx: EnsureContext): Promise<EnsureResu
             content:
               `The request:\n${request.slice(0, 3200)}\n\nThe project: ${stack.platform}; ${stack.frameworks.join(", ") || "no framework found"}; ${stack.hasUi ? "has existing UI" : "no UI yet"}.\n\nPlaybooks (id: name — kinds of product):\n` +
               PLAYBOOKS.map((p) => `${p.id}: ${p.name} — ${p.aka.split(" ").slice(0, 8).join(" ")}`).join("\n") +
-              `\n\nProduct list (id: name), pick the closest row or null:\n${productMenu()}`,
+              `\n\nProduct list (id: name), pick the closest row or null:\n${productMenu()}` + (looksBank ? traitsMenu(looksBank) : ""),
           },
         ],
         "design decision",
@@ -781,7 +787,7 @@ export async function ensureDesignSystem(ctx: EnsureContext): Promise<EnsureResu
       const seed = `${path.basename(ctx.repoRoot)}|${ctx.request.slice(0, 240)}`;
       const chosen =
         lookForSeed(file, seed) ??
-        selectLook(bank, { seed, productId: product?.id ?? null, surface: platform === "native" ? "mobile" : "responsive", model: "general", domain: `${ctx.request.slice(0, 400)} ${product?.name ?? ""}`, recent: readRecent(file) });
+        selectLook(bank, { seed, productId: product?.id ?? null, surface: platform === "native" ? "mobile" : "responsive", model: "general", domain: ctx.request.slice(0, 400), recent: readRecent(file), ...(decision.traits ? { traits: decision.traits } : {}) });
       pin = chosen ? pinOf(bank, chosen) : null;
       if (chosen && pin && !lookForSeed(file, seed)) recordLook(file, chosen);
     }

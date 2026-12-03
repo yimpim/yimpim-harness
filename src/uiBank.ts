@@ -24,7 +24,8 @@ export interface PatternCard {
   recipe: string;
   evidence: string[];
   tags: string[];
-  products: string[];
+  /** The kinds of product it suits (see kinds.json), the most fitting first. */
+  kinds: string[];
   surface: Surface;
   models: BankModel[];
   /** Uses an editorial serif, so it is only offered where the product's domain suits that. */
@@ -45,12 +46,41 @@ export interface BankPalette {
   type: { displayWeight: number; displayTracking: string; displayLineHeight: number; scaleRatio: number };
 }
 
+/** One kind of product: a level above any single business, such as local services, online shops or portfolios. */
+export interface KindDef {
+  id: string;
+  label: string;
+  about: string;
+  /** The words that point at this kind when they appear in an idea or a request. */
+  words: RegExp;
+}
+
+/**
+ * A trait: one of a small, fixed list of tags that a request is turned into (animal, sales, shipping, shopping, dark, playful ...). What the bank holds is
+ * what each trait leans towards, so it never needs to know about a particular niche.
+ */
+export interface TraitDef {
+  id: string;
+  label: string;
+  words: RegExp;
+  /** Kinds it adds weight to. */
+  kinds: Record<string, number>;
+  /** Palette mood words it prefers. */
+  moods: string[];
+  /** A palette mode it asks for (a stated dark or light look decides; any other trait only leans). */
+  mode: "dark" | "light" | null;
+  /** Pattern tags it favours. */
+  tags: string[];
+}
+
 export interface Bank {
   dir: string;
   patterns: PatternCard[];
   palettes: BankPalette[];
-  /** Product groups (saas, data, dev, ...) to the product ids in each, from the index. */
-  groups: Record<string, string[]>;
+  /** The kinds the bank is organised by, and the one or two kinds of every product row. */
+  kinds: KindDef[];
+  productKinds: Record<string, string[]>;
+  traits: TraitDef[];
   /** Entries that failed their checks and were left out, so a damaged bank is visible, not silent. */
   dropped: string[];
 }
@@ -61,6 +91,7 @@ export const BANK_DIR = fileURLToPath(new URL("../assets/ui/bank/", import.meta.
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const ID = /^[a-z0-9][a-z0-9-]{1,60}$/;
+const KIND_ID = /^[a-z_]{2,30}$/;
 const isStr = (v: unknown, max = 600): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
 const strs = (v: unknown, max = 12): string[] | null => (Array.isArray(v) && v.length <= max && v.every((x) => isStr(x, 400)) ? (v as string[]) : null);
 export const MAX_SKELETON_BYTES = 2200;
@@ -78,12 +109,12 @@ export function skeletonProblems(html: string, css: string): string[] {
 function readCard(raw: any): PatternCard | null {
   if (!raw || typeof raw !== "object") return null;
   const tags = strs(raw.tags, 12);
-  const products = strs(raw.products, 40);
+  const kinds = strs(raw.kinds, 6);
   const evidence = strs(raw.evidence, 6);
   const models = strs(raw.models, 3);
-  if (!ID.test(String(raw.id)) || !isStr(raw.slot, 30) || !isStr(raw.name, 160) || !isStr(raw.recipe, 700) || !tags || !products || !evidence || !models) return null;
+  if (!ID.test(String(raw.id)) || !isStr(raw.slot, 30) || !isStr(raw.name, 160) || !isStr(raw.recipe, 700) || !tags || !kinds || kinds.length === 0 || !kinds.every((k) => KIND_ID.test(k)) || !evidence || !models) return null;
   if (!SURFACES.includes(raw.surface) || !models.every((m) => (MODELS as readonly string[]).includes(m))) return null;
-  return { id: raw.id, slot: raw.slot, name: raw.name, recipe: raw.recipe, evidence, tags, products, surface: raw.surface, models: models as BankModel[], serif: raw.serif === true, bytes: Number(raw.bytes) || 0 };
+  return { id: raw.id, slot: raw.slot, name: raw.name, recipe: raw.recipe, evidence, tags, kinds, surface: raw.surface, models: models as BankModel[], serif: raw.serif === true, bytes: Number(raw.bytes) || 0 };
 }
 
 function readPalette(raw: any): BankPalette | null {
@@ -97,13 +128,23 @@ function readPalette(raw: any): BankPalette | null {
   return { id: raw.id, name: raw.name, mode: raw.mode, roles: { bg: r.bg, surface: r.surface, text: r.text, muted: r.muted, accent: r.accent, border: r.border, onAccent: r.onAccent }, fit, mood: raw.mood, typeKinds: kinds, accentUse: raw.accentUse, fillOnlyAccent: raw.fillOnlyAccent === true, type: { displayWeight: t.displayWeight, displayTracking: t.displayTracking, displayLineHeight: Number(t.displayLineHeight) || 1.05, scaleRatio: Number(t.scaleRatio) || 4 } };
 }
 
+/** A kind's words, compiled; a pattern that is missing, too long or does not compile means that kind is left out. */
+function compileWords(src: unknown): RegExp | null {
+  if (typeof src !== "string" || src.length === 0 || src.length > 3000) return null;
+  try {
+    return new RegExp(src, "i");
+  } catch {
+    return null;
+  }
+}
+
 const cache = new Map<string, Bank>();
 
 /** Loads the bank, dropping any entry that fails its checks. A missing or damaged bank is an empty one, never an error. */
 export function loadBank(dir: string = BANK_DIR): Bank {
   const hit = cache.get(dir);
   if (hit) return hit;
-  const bank: Bank = { dir, patterns: [], palettes: [], groups: {}, dropped: [] };
+  const bank: Bank = { dir, patterns: [], palettes: [], kinds: [], productKinds: {}, traits: [], dropped: [] };
   const json = (file: string): any => {
     try {
       return JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
@@ -133,7 +174,26 @@ export function loadBank(dir: string = BANK_DIR): Bank {
     if (p) bank.palettes.push(p);
     else bank.dropped.push(`palette ${String(raw?.id)}`);
   }
-  for (const [g, ids] of Object.entries(index?.groups ?? {})) if (/^[a-z]+$/.test(g)) bank.groups[g] = (strs(ids, 80) ?? []);
+  const td = json("traits.json");
+  for (const raw of Array.isArray(td?.traits) ? td.traits : []) {
+    const words = compileWords(raw?.words);
+    const kinds = raw?.kinds && typeof raw.kinds === "object" ? Object.entries(raw.kinds as Record<string, unknown>) : [];
+    const moods = strs(raw?.moods ?? [], 10);
+    const tags = strs(raw?.tags ?? [], 14);
+    if (KIND_ID.test(String(raw?.id)) && isStr(raw?.label, 80) && words && moods && tags && (raw.mode === null || raw.mode === "dark" || raw.mode === "light") && kinds.every(([k, v]) => KIND_ID.test(k) && typeof v === "number" && v > 0 && v <= 1.5)) {
+      bank.traits.push({ id: raw.id, label: raw.label, words, kinds: Object.fromEntries(kinds) as Record<string, number>, moods, mode: raw.mode, tags });
+    } else bank.dropped.push(`trait ${String(raw?.id)}`);
+  }
+  const kd = json("kinds.json");
+  for (const raw of Array.isArray(kd?.kinds) ? kd.kinds : []) {
+    const words = compileWords(raw?.words);
+    if (KIND_ID.test(String(raw?.id)) && isStr(raw?.label, 80) && isStr(raw?.about, 400) && words) bank.kinds.push({ id: raw.id, label: raw.label, about: raw.about, words });
+    else bank.dropped.push(`kind ${String(raw?.id)}`);
+  }
+  for (const [id, ks] of Object.entries(kd?.products ?? {})) {
+    const list = strs(ks, 3);
+    if (ID.test(id) && list && list.every((k) => KIND_ID.test(k))) bank.productKinds[id] = list;
+  }
   cache.set(dir, bank);
   return bank;
 }
@@ -160,6 +220,10 @@ export const kitCss = (bank: Bank): string => {
 
 export interface Look {
   version: 1;
+  /** The traits that shaped this look, strongest first. */
+  traits?: string[];
+  /** The kinds this look was chosen for, most important first. */
+  kinds?: string[];
   seed: string;
   at: string;
   palette: string;
@@ -174,10 +238,14 @@ export interface Look {
 
 export interface LookInput {
   seed: string;
+  /** Kinds named outright (they win over everything else). */
+  kinds?: readonly string[];
+  /** Traits named outright (ids from traits.json), for instance by the design step's own reading of the request. Unknown ids are ignored. */
+  traits?: readonly string[];
   productId?: string | null;
   surface?: Surface;
   model?: BankModel;
-  /** Words about the product, used only to notice an editorial domain. */
+  /** Words about the product: matched to kinds, and used to notice an editorial domain. */
   domain?: string;
   /** Looks chosen lately, newest first. */
   recent?: readonly Look[];
@@ -207,7 +275,16 @@ export const fontKind = (family: string): "serif" | "mono" | "sans" => (MONO.tes
 
 const EDITORIAL_IDS = new Set(["magazine-blog", "news-media-platform", "luxury-premium-brand", "e-commerce-luxury", "photography-studio", "wedding-event-planning", "podcast-platform"]);
 const EDITORIAL_WORDS = /\b(magazine|editorial|publication|journal|newsletter|essay|literary|book|poetry|gallery|atelier|heritage|artisan)\b/i;
-export const suitsSerif = (productId: string | null | undefined, domain = ""): boolean => (productId != null && EDITORIAL_IDS.has(productId)) || EDITORIAL_WORDS.test(domain);
+export const suitsSerif = (productId: string | null | undefined, domain = "", kinds?: ReadonlyMap<string, number>): boolean => (productId != null && EDITORIAL_IDS.has(productId)) || EDITORIAL_WORDS.test(domain) || topKind(kinds) === "media";
+const topKind = (w?: ReadonlyMap<string, number>): string | null => {
+  let top: string | null = null;
+  let best = 0;
+  for (const [k, v] of w ?? []) if (v > best) {
+    top = k;
+    best = v;
+  }
+  return top;
+};
 
 const SURFACE_OK: Record<Surface, Surface[]> = { web: ["web", "responsive"], tablet: ["tablet", "responsive", "web"], mobile: ["mobile", "responsive"], responsive: ["responsive", "web"] };
 
@@ -218,7 +295,7 @@ interface SlotSpec {
 }
 
 /** The sections a look is asked to supply, in the order they appear, for a surface and a way of earning money. */
-export function slotsFor(surface: Surface, model: BankModel, groups: ReadonlySet<string>): SlotSpec[] {
+export function slotsFor(surface: Surface, model: BankModel, kinds: ReadonlySet<string>): SlotSpec[] {
   const s = (name: string, from: string[] = [name], need?: (c: PatternCard) => boolean): SlotSpec => ({ name, from, ...(need ? { need } : {}) });
   const out: SlotSpec[] = [];
   if (surface === "mobile") {
@@ -233,17 +310,57 @@ export function slotsFor(surface: Surface, model: BankModel, groups: ReadonlySet
     return out.slice(0, 7);
   }
   out.push(s("nav"), s("hero"));
-  if (["saas", "fin", "dev", "creative", "commerce", "media"].some((g) => groups.has(g))) out.push(s("proof"));
+  if (["software", "finance", "portfolio", "commerce", "media", "local_service"].some((k) => kinds.has(k))) out.push(s("proof"));
   out.push(s("features"));
   if (model === "saas") out.push(s("pricing"));
   if (model === "licensed_tool") out.push(s("license", ["form", "pricing"], (c) => c.tags.includes("licence")));
-  if (groups.has("data") || (groups.has("dev") && model === "saas")) out.push(s("tool", ["table", "dashboard"]));
+  if (kinds.has("data")) out.push(s("tool", ["table", "dashboard"]));
   if (surface === "responsive") out.push(s("drawer"));
   out.push(s("footer"));
   return out.slice(0, 9);
 }
 
-const groupsOf = (bank: Bank, productId: string | null | undefined): Set<string> => new Set(Object.entries(bank.groups).filter(([, ids]) => productId != null && ids.includes(productId)).map(([g]) => g));
+/** The traits as a menu for a model to choose from: ids and what they mean, with the instruction for how to answer. */
+export function traitsMenu(bank: Bank): string {
+  if (bank.traits.length === 0) return "";
+  return (
+    "\n\nTraits: in \"traits\" list up to eight of these ids that describe what the product is about, what its page has to do and any look the person asked for. Use only these ids; leave out any that do not apply:\n" +
+    bank.traits.map((t) => `${t.id}: ${t.label}`).join("\n")
+  );
+}
+
+/** The traits a piece of text carries: named outright, or found by their words. Words the bank has never heard of are simply ignored. */
+export function traitWeights(bank: Bank, input: { traits?: readonly string[]; domain?: string }): Map<string, number> {
+  const w = new Map<string, number>();
+  const known = new Map(bank.traits.map((t) => [t.id, t]));
+  for (const id of input.traits ?? []) if (known.has(id)) w.set(id, 1);
+  if (input.domain) for (const t of bank.traits) if (!w.has(t.id) && new RegExp(t.words.source, "i").test(input.domain)) w.set(t.id, 1);
+  return w;
+}
+
+/** The kinds a piece of text is about, by the words each kind uses: the best match counts 1, the others in proportion, and any under a third of it are left out. */
+export function kindsOfText(bank: Bank, text: string): Map<string, number> {
+  const counts = bank.kinds.map((k): [string, number] => [k.id, (text.match(new RegExp(k.words.source, "gi")) ?? []).length]).filter(([, n]) => n > 0);
+  const top = Math.max(0, ...counts.map(([, n]) => n));
+  return new Map(counts.filter(([, n]) => n / top >= 1 / 3).map(([k, n]): [string, number] => [k, +(n / top).toFixed(2)]));
+}
+
+/**
+ * How much each kind matters to a look: kinds named outright win; otherwise what the words say; otherwise what the product row says. Software that is
+ * sold (a subscription or a licensed tool) is always at least partly software, whatever its customers do for a living.
+ */
+export function kindWeights(bank: Bank, input: { kinds?: readonly string[]; traits?: readonly string[]; productId?: string | null; domain?: string; model?: BankModel }): Map<string, number> {
+  const w = new Map<string, number>();
+  const known = new Set(bank.kinds.map((k) => k.id));
+  for (const k of input.kinds ?? []) if (known.has(k)) w.set(k, 1);
+  if (w.size === 0) {
+    if (input.domain) for (const [k, v] of kindsOfText(bank, input.domain)) w.set(k, v);
+    for (const [id, tw] of traitWeights(bank, input)) for (const [k, v] of Object.entries(bank.traits.find((t) => t.id === id)?.kinds ?? {})) if (known.has(k)) w.set(k, Math.min(1.5, (w.get(k) ?? 0) + v * tw));
+  }
+  if (w.size === 0 && input.productId) (bank.productKinds[input.productId] ?? []).forEach((k, i) => w.set(k, i === 0 ? 1 : 0.5));
+  if ((input.model === "saas" || input.model === "licensed_tool") && (w.get("software") ?? 0) < 1) w.set("software", 1);
+  return w;
+}
 
 /**
  * Chooses a palette, a type pairing and one pattern for each section. Seeded: the same seed and history give the same look. Anything chosen in the
@@ -256,8 +373,15 @@ export function selectLook(bank: Bank, input: LookInput): Look | null {
   const surface = input.surface ?? "responsive";
   const model = input.model ?? "general";
   const recent = [...(input.recent ?? [])].slice(0, 12);
-  const groups = groupsOf(bank, input.productId);
-  const serifOk = suitsSerif(input.productId, input.domain);
+  const W = kindWeights(bank, { ...input, model });
+  const kinds = new Set(W.keys());
+  const TW = traitWeights(bank, input);
+  const traitDefs = [...TW].flatMap(([id, weight]) => bank.traits.filter((t) => t.id === id).map((t) => ({ t, weight })));
+  // A stated dark or light look decides the mode; another trait's preference only leans.
+  const stated = TW.has("dark") && !TW.has("light") ? "dark" : TW.has("light") && !TW.has("dark") ? "light" : null;
+  const lean = (mode: "dark" | "light"): number => traitDefs.reduce((n, { t, weight }) => (t.mode && t.id !== "dark" && t.id !== "light" ? n + (t.mode === mode ? 0.8 : -0.8) * weight : n), 0);
+  const tokens = (text: string): string[] => text.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2);
+  const serifOk = suitsSerif(input.productId, input.domain, W);
   const age = (pred: (l: Look) => boolean): number => {
     const i = recent.findIndex(pred);
     return i < 0 ? 0 : i < 3 ? 2 : 1;
@@ -266,10 +390,14 @@ export function selectLook(bank: Bank, input: LookInput): Look | null {
   // palette
   const lastAccents = recent.slice(0, 3).map((l) => bank.palettes.find((p) => p.id === l.palette)?.roles.accent).filter((x): x is string => !!x).map((h) => hexToOklch(h).h);
   const palette = best(bank.palettes, (p) => {
-    const fit = p.fit.filter((g) => groups.has(g)).length;
+    const fit = p.fit.reduce((n, k) => n + (W.get(k) ?? 0), 0);
     const hue = hexToOklch(p.roles.accent).h;
     const near = lastAccents.some((h) => Math.min(Math.abs(h - hue), 360 - Math.abs(h - hue)) < 30);
-    return (fit > 0 ? 1.5 + 0.5 * fit : 0) - 2.2 * age((l) => l.palette === p.id) - (near ? 1.2 : 0) + rng() * 1.4;
+    const pm = new Set(tokens(p.mood));
+    const mood = Math.min(2.5, traitDefs.reduce((n, { t, weight }) => n + 0.4 * weight * t.moods.flatMap(tokens).filter((m) => pm.has(m)).length, 0));
+    const mode = (stated ? (p.mode === stated ? 2.2 : -2.5) : 0) + lean(p.mode);
+    const affinity = Math.min(2.0, (fit > 0 ? 0.6 + 0.4 * fit : 0) + mood);
+    return affinity + mode - 2.2 * age((l) => l.palette === p.id) - (near ? 1.2 : 0) + rng() * 2.2;
   })!;
 
   // type pairing
@@ -278,7 +406,7 @@ export function selectLook(bank: Bank, input: LookInput): Look | null {
   const moodWords = new Set(palette.mood.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3));
   const pairing = best(pairings, (p) => {
     const kind = fontKind(p.heading);
-    let sc = serifOk ? (kind === "serif" ? 0.45 : kind === "sans" ? 0.2 : -2) : kind === "sans" ? 1 : kind === "serif" ? -3 : groups.has("dev") ? 0.5 : -2;
+    let sc = serifOk ? (kind === "serif" ? 0.35 : kind === "sans" ? 0.2 : -2) : kind === "sans" ? 1 : kind === "serif" ? -3 : (W.get("software") ?? 0) >= 1 || W.has("data") ? 0.5 : -2;
     if (palette.typeKinds.includes(kind) && !(serifOk && kind === "sans")) sc += 1;
     sc += 0.4 * p.mood.toLowerCase().split(/[^a-z]+/).filter((w) => moodWords.has(w)).length;
     sc -= 3 * (recent.slice(0, 8).some((l) => l.pairing === p.id) ? 1 : 0);
@@ -289,24 +417,24 @@ export function selectLook(bank: Bank, input: LookInput): Look | null {
 
   // sections
   const chosen: PatternCard[] = [];
-  for (const slot of slotsFor(surface, model, groups)) {
+  for (const slot of slotsFor(surface, model, kinds)) {
     const pick = best(
       bank.patterns.filter((c) => slot.from.includes(c.slot) && (SURFACE_OK[surface].includes(c.surface) || (slot.name === "drawer" && c.surface === "mobile" && surface !== "web")) && (c.models.includes(model) || c.models.includes("general")) && (!slot.need || slot.need(c)) && !chosen.some((x) => x.id === c.id)),
       (c) => {
-        let sc = (input.productId && c.products.includes(input.productId) ? 2 : 0) + (c.products.some((id) => groupsHas(groups, bank, id)) ? 1 : 0);
+        let sc = Math.min(3, 1.5 * c.kinds.reduce((n, k) => n + (W.get(k) ?? 0), 0));
+        sc += Math.min(1.8, traitDefs.reduce((n, { t, weight }) => n + 0.45 * weight * t.tags.filter((g) => c.tags.includes(g)).length, 0));
+        sc = Math.min(2.4, sc);
         sc -= 3 * age((l) => l.patterns.includes(c.id));
         if (c.serif && !serifOk) sc -= 3;
         const overlap = Math.max(0, ...chosen.map((x) => x.tags.filter((t) => c.tags.includes(t)).length));
         sc -= overlap > 1 ? overlap - 1 : 0;
-        return sc + rng() * 1.3;
+        return sc + rng() * 2.2;
       }
     );
     if (pick) chosen.push(pick);
   }
-  return { version: 1, seed: input.seed, at: new Date().toISOString(), palette: palette.id, pairing: pairing.id, patterns: chosen.map((c) => c.id), surface, model, productId: input.productId ?? null, allowSerif: serifOk };
+  return { version: 1, traits: [...TW.keys()].slice(0, 6), kinds: [...W.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k).slice(0, 3), seed: input.seed, at: new Date().toISOString(), palette: palette.id, pairing: pairing.id, patterns: chosen.map((c) => c.id), surface, model, productId: input.productId ?? null, allowSerif: serifOk };
 }
-
-const groupsHas = (groups: ReadonlySet<string>, bank: Bank, productId: string): boolean => [...groups].some((g) => bank.groups[g]?.includes(productId));
 
 function best<T>(items: readonly T[], score: (t: T) => number): T | undefined {
   let top: T | undefined;

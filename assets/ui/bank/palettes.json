@@ -15,8 +15,7 @@
     "onAccent": "#0a0a0a"
    },
    "fit": [
-    "dev",
-    "saas",
+    "software",
     "data"
    ],
    "mood": "technical, focused, modern",
@@ -58,11 +57,11 @@
     "onAccent": "#0a0a0a"
    },
    "fit": [
-    "dev",
+    "software",
     "data",
     "game"
    ],
-   "mood": "austere, precise, quick",
+   "mood": "austere, precise, quick, serious",
    "typeKinds": [
     "sans",
     "mono"
@@ -102,8 +101,8 @@
    },
    "fit": [
     "data",
-    "fin",
-    "dev"
+    "finance",
+    "software"
    ],
    "mood": "calm, analytical, night-shift",
    "typeKinds": [
@@ -144,12 +143,12 @@
     "onAccent": "#0a0a0a"
    },
    "fit": [
-    "creative",
+    "portfolio",
     "game",
-    "social",
+    "community",
     "media"
    ],
-   "mood": "expressive, nocturnal, bold",
+   "mood": "expressive, nocturnal, bold, premium",
    "typeKinds": [
     "sans"
    ],
@@ -188,10 +187,10 @@
    },
    "fit": [
     "game",
-    "creative",
-    "dev"
+    "portfolio",
+    "software"
    ],
-   "mood": "sharp, energetic, utilitarian",
+   "mood": "sharp, energetic, utilitarian, bold",
    "typeKinds": [
     "sans",
     "mono"
@@ -230,11 +229,12 @@
     "onAccent": "#0a0a0a"
    },
    "fit": [
-    "saas",
-    "fin",
-    "learn"
+    "software",
+    "finance",
+    "learning",
+    "data"
    ],
-   "mood": "deep, electric, focused",
+   "mood": "deep, electric, focused, modern",
    "typeKinds": [
     "sans"
    ],
@@ -276,7 +276,7 @@
     "game",
     "commerce"
    ],
-   "mood": "urgent, cinematic, warm-dark",
+   "mood": "urgent, cinematic, warm-dark, bold, premium",
    "typeKinds": [
     "sans"
    ],
@@ -314,12 +314,12 @@
     "onAccent": "#ffffff"
    },
    "fit": [
-    "saas",
-    "fin",
-    "dev",
-    "learn"
+    "software",
+    "finance",
+    "learning",
+    "institution"
    ],
-   "mood": "trustworthy, light, precise",
+   "mood": "trustworthy, light, precise, serious, clean, clear",
    "typeKinds": [
     "sans"
    ],
@@ -357,12 +357,12 @@
     "onAccent": "#0a0a0a"
    },
    "fit": [
-    "fin",
-    "saas",
+    "finance",
+    "software",
     "commerce",
-    "creative"
+    "portfolio"
    ],
-   "mood": "loud, modern, plain",
+   "mood": "loud, modern, plain, playful, energetic",
    "typeKinds": [
     "sans"
    ],
@@ -400,12 +400,12 @@
     "onAccent": "#ffffff"
    },
    "fit": [
-    "life",
-    "social",
+    "local_service",
+    "community",
     "commerce",
-    "learn"
+    "learning"
    ],
-   "mood": "friendly, consumer, rounded",
+   "mood": "friendly, consumer, rounded, playful, warm, soft, approachable",
    "typeKinds": [
     "sans"
    ],
@@ -443,12 +443,13 @@
     "onAccent": "#ffffff"
    },
    "fit": [
-    "saas",
-    "learn",
+    "software",
+    "learning",
     "media",
-    "fin"
+    "finance",
+    "institution"
    ],
-   "mood": "editorial-tech, confident, ink-like",
+   "mood": "editorial-tech, confident, ink-like, serious, premium",
    "typeKinds": [
     "sans",
     "serif"
@@ -487,12 +488,11 @@
     "onAccent": "#ffffff"
    },
    "fit": [
-    "dev",
-    "saas",
-    "creative",
+    "software",
+    "portfolio",
     "data"
    ],
-   "mood": "minimal, severe, print-like",
+   "mood": "minimal, severe, print-like, premium, calm, clean",
    "typeKinds": [
     "sans",
     "mono"
@@ -532,10 +532,10 @@
    },
    "fit": [
     "commerce",
-    "learn",
-    "life"
+    "learning",
+    "local_service"
    ],
-   "mood": "optimistic, clear, approachable",
+   "mood": "optimistic, clear, approachable, friendly, trustworthy",
    "typeKinds": [
     "sans"
    ],
@@ -573,12 +573,12 @@
     "onAccent": "#ffffff"
    },
    "fit": [
-    "creative",
-    "social",
-    "life",
-    "saas"
+    "portfolio",
+    "community",
+    "local_service",
+    "software"
    ],
-   "mood": "soft, creative, contemporary",
+   "mood": "soft, creative, contemporary, playful, gentle, premium",
    "typeKinds": [
     "sans"
    ],
@@ -617,11 +617,11 @@
    },
    "fit": [
     "data",
-    "fin",
-    "dev",
-    "saas"
+    "finance",
+    "software",
+    "institution"
    ],
-   "mood": "neutral, technical, cool",
+   "mood": "neutral, technical, cool, calm, clean, precise, clear",
    "typeKinds": [
     "sans",
     "mono"

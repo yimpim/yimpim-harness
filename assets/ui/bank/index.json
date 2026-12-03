@@ -1,69 +1,6 @@
 {
  "version": 1,
  "kit": "shells/_kit.css",
- "groups": {
-  "saas": [
-   "saas-general",
-   "micro-saas",
-   "productivity-tool",
-   "b2b-service",
-   "remote-work-collaboration-tool"
-  ],
-  "data": [
-   "analytics-dashboard",
-   "financial-dashboard",
-   "smart-home-iot-dashboard"
-  ],
-  "dev": [
-   "knowledge-base-documentation",
-   "design-system-component-library",
-   "ai-chatbot-platform"
-  ],
-  "creative": [
-   "portfolio-personal",
-   "creative-agency",
-   "photography-studio",
-   "freelancer-platform"
-  ],
-  "commerce": [
-   "e-commerce",
-   "e-commerce-luxury",
-   "marketplace-p2p",
-   "subscription-box-service"
-  ],
-  "fin": [
-   "fintech-crypto",
-   "banking-traditional-finance",
-   "insurance-platform",
-   "financial-dashboard"
-  ],
-  "game": [
-   "gaming",
-   "video-streaming-ott",
-   "music-streaming"
-  ],
-  "media": [
-   "news-media-platform",
-   "magazine-blog",
-   "podcast-platform"
-  ],
-  "learn": [
-   "online-course-e-learning",
-   "educational-app",
-   "job-board-recruitment"
-  ],
-  "life": [
-   "healthcare-app",
-   "fitness-gym-app",
-   "mental-health-app",
-   "restaurant-food-service"
-  ],
-  "social": [
-   "social-media-app",
-   "dating-app",
-   "creator-economy-platform"
-  ]
- },
  "slots": {
   "nav": 12,
   "hero": 16,
@@ -83,6 +20,19 @@
   "portfolio": 6,
   "content": 5
  },
+ "kinds": {
+  "local_service": 26,
+  "software": 133,
+  "data": 42,
+  "commerce": 37,
+  "portfolio": 35,
+  "media": 21,
+  "finance": 39,
+  "learning": 27,
+  "community": 21,
+  "game": 11,
+  "institution": 32
+ },
  "count": 153,
  "patterns": [
   {
@@ -96,19 +46,6 @@
     "pill-active",
     "blur"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -119,7 +56,12 @@
     "hairlines in a neutral grey are the commonest border; sm, md and lg are the only breakpoints in use (44, 33 and 20 of 250 files)"
    ],
    "serif": false,
-   "bytes": 767
+   "bytes": 767,
+   "kinds": [
+    "software",
+    "data",
+    "institution"
+   ]
   },
   {
    "id": "nav-floating-glass-dock",
@@ -132,15 +74,6 @@
     "pill",
     "centered"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "gaming",
-    "video-streaming-ott",
-    "music-streaming"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -149,7 +82,11 @@
     "floating glass bars use a blur of about 12px over a 10-30% tint, a rounded-2xl container and fully rounded items"
    ],
    "serif": false,
-   "bytes": 599
+   "bytes": 599,
+   "kinds": [
+    "portfolio",
+    "media"
+   ]
   },
   {
    "id": "nav-centered-logo-split",
@@ -161,19 +98,6 @@
     "centered-brand",
     "hairline"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -182,7 +106,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 666
+   "bytes": 666,
+   "kinds": [
+    "commerce",
+    "portfolio",
+    "media",
+    "institution"
+   ]
   },
   {
    "id": "nav-underline-tabs",
@@ -195,19 +125,6 @@
     "sub-nav",
     "hairline"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -218,7 +135,13 @@
     "hairlines in a neutral grey are the commonest border; sm, md and lg are the only breakpoints in use (44, 33 and 20 of 250 files)"
    ],
    "serif": false,
-   "bytes": 491
+   "bytes": 491,
+   "kinds": [
+    "software",
+    "learning",
+    "data",
+    "institution"
+   ]
   },
   {
    "id": "nav-island-top",
@@ -231,20 +154,6 @@
     "glass",
     "top"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -254,7 +163,11 @@
     "floating glass bars use a blur of about 12px over a 10-30% tint, a rounded-2xl container and fully rounded items"
    ],
    "serif": false,
-   "bytes": 720
+   "bytes": 720,
+   "kinds": [
+    "software",
+    "portfolio"
+   ]
   },
   {
    "id": "nav-app-topbar-workspace",
@@ -267,16 +180,6 @@
     "search",
     "compact"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "web",
    "models": [
     "saas"
@@ -285,7 +188,11 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1337
+   "bytes": 1337,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "nav-search-forward",
@@ -297,18 +204,6 @@
     "wide-input",
     "catalogue"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -317,7 +212,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1028
+   "bytes": 1028,
+   "kinds": [
+    "commerce",
+    "software",
+    "learning"
+   ]
   },
   {
    "id": "nav-announcement-plus-bar",
@@ -329,20 +229,6 @@
     "two-tier",
     "tint"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -353,7 +239,11 @@
     "hairlines in a neutral grey are the commonest border; sm, md and lg are the only breakpoints in use (44, 33 and 20 of 250 files)"
    ],
    "serif": false,
-   "bytes": 834
+   "bytes": 834,
+   "kinds": [
+    "software",
+    "finance"
+   ]
   },
   {
    "id": "nav-two-row-categories",
@@ -365,15 +255,6 @@
     "categories",
     "scroll-x"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -382,7 +263,11 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 822
+   "bytes": 822,
+   "kinds": [
+    "commerce",
+    "media"
+   ]
   },
   {
    "id": "nav-transparent-over-hero",
@@ -394,19 +279,6 @@
     "overlay",
     "full-bleed"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "gaming",
-    "video-streaming-ott",
-    "music-streaming",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -415,7 +287,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 624
+   "bytes": 624,
+   "kinds": [
+    "portfolio",
+    "local_service",
+    "software"
+   ]
   },
   {
    "id": "nav-left-labelled-rail",
@@ -428,19 +305,6 @@
     "labelled",
     "collapsible"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "tablet",
    "models": [
     "saas",
@@ -450,7 +314,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 968
+   "bytes": 968,
+   "kinds": [
+    "software",
+    "learning",
+    "data"
+   ]
   },
   {
    "id": "nav-bottom-tab-bar",
@@ -463,22 +332,6 @@
     "thumb-reach",
     "safe-area"
    ],
-   "products": [
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "mobile",
    "models": [
     "general"
@@ -487,7 +340,12 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 652
+   "bytes": 652,
+   "kinds": [
+    "commerce",
+    "community",
+    "software"
+   ]
   },
   {
    "id": "hero-left-oversized-split",
@@ -500,16 +358,6 @@
     "tight-tracking",
     "arrow-cta"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -520,7 +368,10 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 949
+   "bytes": 949,
+   "kinds": [
+    "software"
+   ]
   },
   {
    "id": "hero-centered-column-shot-below",
@@ -532,17 +383,6 @@
     "narrow-column",
     "cropped-frame"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -553,7 +393,12 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 590
+   "bytes": 590,
+   "kinds": [
+    "software",
+    "finance",
+    "institution"
+   ]
   },
   {
    "id": "hero-centered-huge-type",
@@ -566,21 +411,6 @@
     "centered",
     "minimal"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -590,7 +420,12 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 462
+   "bytes": 462,
+   "kinds": [
+    "software",
+    "finance",
+    "portfolio"
+   ]
   },
   {
    "id": "hero-left-with-code-card",
@@ -603,14 +438,6 @@
     "monospace",
     "developer"
    ],
-   "products": [
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -622,7 +449,11 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 1051
+   "bytes": 1051,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "hero-grid-backdrop-centered",
@@ -635,17 +466,6 @@
     "mask-fade",
     "technical"
    ],
-   "products": [
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "gaming",
-    "video-streaming-ott",
-    "music-streaming"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -654,7 +474,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 649
+   "bytes": 649,
+   "kinds": [
+    "software",
+    "media",
+    "data"
+   ]
   },
   {
    "id": "hero-split-reversed",
@@ -666,20 +491,6 @@
     "reversed",
     "image-left"
    ],
-   "products": [
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -688,7 +499,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 648
+   "bytes": 648,
+   "kinds": [
+    "commerce",
+    "portfolio",
+    "local_service"
+   ]
   },
   {
    "id": "hero-headline-and-stat-row",
@@ -700,19 +516,6 @@
     "proof-first",
     "hairline-dividers"
    ],
-   "products": [
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "analytics-dashboard",
-    "smart-home-iot-dashboard",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -723,7 +526,13 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 1045
+   "bytes": 1045,
+   "kinds": [
+    "software",
+    "finance",
+    "data",
+    "institution"
+   ]
   },
   {
    "id": "hero-centered-with-logo-row",
@@ -735,20 +544,6 @@
     "social-proof",
     "logo-row"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -759,7 +554,11 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 796
+   "bytes": 796,
+   "kinds": [
+    "software",
+    "finance"
+   ]
   },
   {
    "id": "hero-search-first",
@@ -772,18 +571,6 @@
     "pills",
     "catalogue"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -792,7 +579,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 778
+   "bytes": 778,
+   "kinds": [
+    "commerce",
+    "learning",
+    "software"
+   ]
   },
   {
    "id": "hero-tabbed-product",
@@ -805,16 +597,6 @@
     "use-cases",
     "frame"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -825,7 +607,11 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 840
+   "bytes": 840,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "hero-poster-video-frame",
@@ -838,19 +624,6 @@
     "centered",
     "play-button"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -860,7 +633,12 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 768
+   "bytes": 768,
+   "kinds": [
+    "software",
+    "media",
+    "learning"
+   ]
   },
   {
    "id": "hero-editorial-type",
@@ -873,15 +651,6 @@
     "rule",
     "two-column-intro"
    ],
-   "products": [
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -891,7 +660,13 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": true,
-   "bytes": 695
+   "bytes": 695,
+   "kinds": [
+    "portfolio",
+    "media",
+    "software",
+    "institution"
+   ]
   },
   {
    "id": "hero-portfolio-intro",
@@ -904,12 +679,6 @@
     "status-dot",
     "text-links"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -918,7 +687,10 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 889
+   "bytes": 889,
+   "kinds": [
+    "portfolio"
+   ]
   },
   {
    "id": "hero-key-art-hud",
@@ -931,11 +703,6 @@
     "hud",
     "full-bleed"
    ],
-   "products": [
-    "gaming",
-    "video-streaming-ott",
-    "music-streaming"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -944,7 +711,11 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1241
+   "bytes": 1241,
+   "kinds": [
+    "media",
+    "game"
+   ]
   },
   {
    "id": "hero-app-download-phone",
@@ -957,18 +728,6 @@
     "store-buttons",
     "split"
    ],
-   "products": [
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -978,7 +737,12 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 959
+   "bytes": 959,
+   "kinds": [
+    "community",
+    "software",
+    "local_service"
+   ]
   },
   {
    "id": "hero-waitlist-email",
@@ -991,20 +755,6 @@
     "avatars",
     "centered"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -1014,7 +764,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 875
+   "bytes": 875,
+   "kinds": [
+    "software",
+    "portfolio",
+    "community"
+   ]
   },
   {
    "id": "proof-logo-marquee",
@@ -1027,21 +782,6 @@
     "edge-fade",
     "reduced-motion"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1050,7 +790,12 @@
     "logo rows are a single flex track with its items repeated for a seamless loop"
    ],
    "serif": false,
-   "bytes": 888
+   "bytes": 888,
+   "kinds": [
+    "software",
+    "finance",
+    "portfolio"
+   ]
   },
   {
    "id": "proof-logo-grid-hairline",
@@ -1062,20 +807,6 @@
     "hairline-grid",
     "ledger"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1084,7 +815,12 @@
     "logo rows are a single flex track with its items repeated for a seamless loop"
    ],
    "serif": false,
-   "bytes": 745
+   "bytes": 745,
+   "kinds": [
+    "software",
+    "finance",
+    "institution"
+   ]
   },
   {
    "id": "proof-single-big-quote",
@@ -1097,25 +833,6 @@
     "centered",
     "single"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1124,7 +841,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 712
+   "bytes": 712,
+   "kinds": [
+    "software",
+    "finance",
+    "portfolio"
+   ]
   },
   {
    "id": "proof-three-quote-cards",
@@ -1136,21 +858,6 @@
     "cards",
     "3-col"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1159,7 +866,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1094
+   "bytes": 1094,
+   "kinds": [
+    "software",
+    "commerce",
+    "local_service",
+    "institution"
+   ]
   },
   {
    "id": "proof-stat-strip-hairline",
@@ -1171,22 +884,6 @@
     "hairline-dividers",
     "band"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1196,7 +893,12 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 882
+   "bytes": 882,
+   "kinds": [
+    "software",
+    "finance",
+    "institution"
+   ]
   },
   {
    "id": "proof-rating-row",
@@ -1209,22 +911,6 @@
     "reviews",
     "centered"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1233,7 +919,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 526
+   "bytes": 526,
+   "kinds": [
+    "commerce",
+    "software",
+    "community"
+   ]
   },
   {
    "id": "proof-case-study-cards",
@@ -1246,21 +937,6 @@
     "cards",
     "3-col"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -1270,7 +946,12 @@
     "bento grids are three columns with column-span cells, rounded-xl cards and a hover reveal; icon-and-text cells use an auto track and a flexible one"
    ],
    "serif": false,
-   "bytes": 918
+   "bytes": 918,
+   "kinds": [
+    "software",
+    "finance",
+    "portfolio"
+   ]
   },
   {
    "id": "proof-press-strip",
@@ -1282,25 +963,6 @@
     "strip",
     "editorial-type"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1309,7 +971,12 @@
     "authored from common interface conventions"
    ],
    "serif": true,
-   "bytes": 447
+   "bytes": 447,
+   "kinds": [
+    "software",
+    "commerce",
+    "portfolio"
+   ]
   },
   {
    "id": "features-3col-asymmetric",
@@ -1322,16 +989,6 @@
     "hover-reveal",
     "3-col"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -1341,7 +998,10 @@
     "bento grids are three columns with column-span cells, rounded-xl cards and a hover reveal; icon-and-text cells use an auto track and a flexible one"
    ],
    "serif": false,
-   "bytes": 1163
+   "bytes": 1163,
+   "kinds": [
+    "software"
+   ]
   },
   {
    "id": "features-4col-tall-cell",
@@ -1354,19 +1014,6 @@
     "4-col",
     "dense"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -1376,7 +1023,11 @@
     "bento grids are three columns with column-span cells, rounded-xl cards and a hover reveal; icon-and-text cells use an auto track and a flexible one"
    ],
    "serif": false,
-   "bytes": 972
+   "bytes": 972,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "features-2x2-hairline",
@@ -1389,20 +1040,6 @@
     "no-shadow",
     "restrained"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1411,7 +1048,12 @@
     "bento grids are three columns with column-span cells, rounded-xl cards and a hover reveal; icon-and-text cells use an auto track and a flexible one"
    ],
    "serif": false,
-   "bytes": 1155
+   "bytes": 1155,
+   "kinds": [
+    "software",
+    "finance",
+    "institution"
+   ]
   },
   {
    "id": "features-icon-text-rows",
@@ -1424,20 +1066,6 @@
     "hairline",
     "single-column"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1446,7 +1074,12 @@
     "bento grids are three columns with column-span cells, rounded-xl cards and a hover reveal; icon-and-text cells use an auto track and a flexible one"
    ],
    "serif": false,
-   "bytes": 1047
+   "bytes": 1047,
+   "kinds": [
+    "software",
+    "local_service",
+    "institution"
+   ]
   },
   {
    "id": "features-tabs-left-list-right-panel",
@@ -1459,16 +1092,6 @@
     "split",
     "interactive"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -1478,7 +1101,11 @@
     "bento grids are three columns with column-span cells, rounded-xl cards and a hover reveal; icon-and-text cells use an auto track and a flexible one"
    ],
    "serif": false,
-   "bytes": 858
+   "bytes": 858,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "features-zigzag-rows",
@@ -1490,23 +1117,6 @@
     "alternating",
     "image-text"
    ],
-   "products": [
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1515,7 +1125,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 984
+   "bytes": 984,
+   "kinds": [
+    "commerce",
+    "portfolio",
+    "local_service"
+   ]
   },
   {
    "id": "features-number-bento",
@@ -1527,19 +1142,6 @@
     "numbers",
     "mixed-spans"
    ],
-   "products": [
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "analytics-dashboard",
-    "smart-home-iot-dashboard",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -1549,7 +1151,12 @@
     "bento grids are three columns with column-span cells, rounded-xl cards and a hover reveal; icon-and-text cells use an auto track and a flexible one"
    ],
    "serif": false,
-   "bytes": 961
+   "bytes": 961,
+   "kinds": [
+    "software",
+    "finance",
+    "data"
+   ]
   },
   {
    "id": "features-screenshot-plus-bullets",
@@ -1561,19 +1168,6 @@
     "3-col",
     "explainer"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -1583,7 +1177,11 @@
     "bento grids are three columns with column-span cells, rounded-xl cards and a hover reveal; icon-and-text cells use an auto track and a flexible one"
    ],
    "serif": false,
-   "bytes": 519
+   "bytes": 519,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "features-horizontal-scroll-cards",
@@ -1596,22 +1194,6 @@
     "cards",
     "peek"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1620,7 +1202,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1119
+   "bytes": 1119,
+   "kinds": [
+    "commerce",
+    "media",
+    "software",
+    "game"
+   ]
   },
   {
    "id": "features-before-after-split",
@@ -1633,21 +1221,6 @@
     "split",
     "2-col"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1656,7 +1229,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 710
+   "bytes": 710,
+   "kinds": [
+    "software",
+    "finance",
+    "local_service"
+   ]
   },
   {
    "id": "features-steps-three",
@@ -1669,24 +1247,6 @@
     "timeline",
     "3-col"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1695,7 +1255,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 912
+   "bytes": 912,
+   "kinds": [
+    "software",
+    "commerce",
+    "institution"
+   ]
   },
   {
    "id": "features-checklist-columns",
@@ -1708,23 +1273,6 @@
     "dense",
     "no-cards"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1733,7 +1281,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 687
+   "bytes": 687,
+   "kinds": [
+    "software",
+    "finance",
+    "learning",
+    "institution"
+   ]
   },
   {
    "id": "features-sticky-heading-list",
@@ -1746,19 +1300,6 @@
     "long-list",
     "hairline"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -1769,7 +1310,11 @@
     "hairlines in a neutral grey are the commonest border; sm, md and lg are the only breakpoints in use (44, 33 and 20 of 250 files)"
    ],
    "serif": false,
-   "bytes": 985
+   "bytes": 985,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "features-icon-text-cells",
@@ -1782,16 +1327,6 @@
     "2-col",
     "no-shadow"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -1800,7 +1335,10 @@
     "bento grids are three columns with column-span cells, rounded-xl cards and a hover reveal; icon-and-text cells use an auto track and a flexible one"
    ],
    "serif": false,
-   "bytes": 1333
+   "bytes": 1333,
+   "kinds": [
+    "software"
+   ]
   },
   {
    "id": "pricing-3tier-toggle",
@@ -1813,16 +1351,6 @@
     "outlined-featured",
     "equal-columns"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -1831,7 +1359,10 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 1967
+   "bytes": 1967,
+   "kinds": [
+    "software"
+   ]
   },
   {
    "id": "pricing-2tier-simple",
@@ -1844,20 +1375,6 @@
     "checklist",
     "simple"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -1867,7 +1384,12 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 1260
+   "bytes": 1260,
+   "kinds": [
+    "software",
+    "portfolio",
+    "learning"
+   ]
   },
   {
    "id": "pricing-4tier-compact",
@@ -1879,19 +1401,6 @@
     "compact",
     "size-steps"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "analytics-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -1900,7 +1409,12 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 1444
+   "bytes": 1444,
+   "kinds": [
+    "software",
+    "finance",
+    "data"
+   ]
   },
   {
    "id": "pricing-compare-table",
@@ -1913,20 +1427,6 @@
     "hairline-rows",
     "4-col"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -1935,7 +1435,12 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 1413
+   "bytes": 1413,
+   "kinds": [
+    "software",
+    "finance",
+    "learning"
+   ]
   },
   {
    "id": "pricing-usage-slider",
@@ -1948,19 +1453,6 @@
     "calculator",
     "single-card"
    ],
-   "products": [
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -1969,7 +1461,11 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 935
+   "bytes": 935,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "pricing-single-license-card",
@@ -1982,24 +1478,6 @@
     "key-entry",
     "single-card"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "licensed_tool"
@@ -2008,7 +1486,11 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 1087
+   "bytes": 1087,
+   "kinds": [
+    "software",
+    "finance"
+   ]
   },
   {
    "id": "pricing-free-vs-licensed-split",
@@ -2021,22 +1503,6 @@
     "split",
     "comparison"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "analytics-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "licensed_tool"
@@ -2045,7 +1511,11 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 1157
+   "bytes": 1157,
+   "kinds": [
+    "software",
+    "finance"
+   ]
   },
   {
    "id": "pricing-tier-rows-horizontal",
@@ -2058,20 +1528,6 @@
     "scan-fast",
     "outlined-featured"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -2080,7 +1536,12 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 1265
+   "bytes": 1265,
+   "kinds": [
+    "software",
+    "finance",
+    "learning"
+   ]
   },
   {
    "id": "pricing-enterprise-banner-plus-plans",
@@ -2093,19 +1554,6 @@
     "2-tier",
     "sales-led"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "analytics-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -2114,7 +1562,12 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 1254
+   "bytes": 1254,
+   "kinds": [
+    "software",
+    "finance",
+    "data"
+   ]
   },
   {
    "id": "pricing-feature-checklist-cards",
@@ -2126,20 +1579,6 @@
     "pinned-buttons",
     "3-col"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -2148,7 +1587,12 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 1543
+   "bytes": 1543,
+   "kinds": [
+    "software",
+    "local_service",
+    "learning"
+   ]
   },
   {
    "id": "pricing-seat-calculator",
@@ -2161,16 +1605,6 @@
     "stepper",
     "total"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -2179,7 +1613,11 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 1146
+   "bytes": 1146,
+   "kinds": [
+    "software",
+    "learning"
+   ]
   },
   {
    "id": "pricing-lifetime-deal-banner",
@@ -2192,20 +1630,6 @@
     "one-time",
     "launch"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "licensed_tool",
@@ -2215,7 +1639,11 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 964
+   "bytes": 964,
+   "kinds": [
+    "software",
+    "portfolio"
+   ]
   },
   {
    "id": "cta-centered-band",
@@ -2227,25 +1655,6 @@
     "centered",
     "single-action"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2254,7 +1663,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 305
+   "bytes": 305,
+   "kinds": [
+    "software",
+    "finance",
+    "portfolio",
+    "institution"
+   ]
   },
   {
    "id": "cta-split-with-form",
@@ -2267,20 +1682,6 @@
     "lead-capture",
     "card"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -2290,7 +1691,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 697
+   "bytes": 697,
+   "kinds": [
+    "software",
+    "finance",
+    "learning",
+    "institution"
+   ]
   },
   {
    "id": "cta-inline-email",
@@ -2303,23 +1710,6 @@
     "strip",
     "newsletter"
    ],
-   "products": [
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2328,7 +1718,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 512
+   "bytes": 512,
+   "kinds": [
+    "software",
+    "portfolio",
+    "media"
+   ]
   },
   {
    "id": "cta-outlined-card-two-buttons",
@@ -2340,19 +1735,6 @@
     "two-actions",
     "outlined"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2361,7 +1743,11 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 466
+   "bytes": 466,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "cta-giant-type",
@@ -2373,20 +1759,6 @@
     "editorial",
     "arrow-link"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2396,7 +1768,12 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 428
+   "bytes": 428,
+   "kinds": [
+    "software",
+    "portfolio",
+    "media"
+   ]
   },
   {
    "id": "cta-sticky-bottom-bar",
@@ -2409,19 +1786,6 @@
     "mobile",
     "purchase"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "mobile",
    "models": [
     "general"
@@ -2430,7 +1794,12 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 529
+   "bytes": 529,
+   "kinds": [
+    "commerce",
+    "local_service",
+    "learning"
+   ]
   },
   {
    "id": "faq-accordion-hairline",
@@ -2443,24 +1812,6 @@
     "hairline",
     "narrow"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2469,7 +1820,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1028
+   "bytes": 1028,
+   "kinds": [
+    "software",
+    "commerce",
+    "institution"
+   ]
   },
   {
    "id": "faq-two-column-static",
@@ -2481,20 +1837,6 @@
     "static",
     "findable"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2503,7 +1845,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 950
+   "bytes": 950,
+   "kinds": [
+    "software",
+    "local_service",
+    "institution"
+   ]
   },
   {
    "id": "faq-searchable-list",
@@ -2515,20 +1862,6 @@
     "list",
     "help-centre"
    ],
-   "products": [
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2537,7 +1870,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1015
+   "bytes": 1015,
+   "kinds": [
+    "software",
+    "commerce",
+    "institution"
+   ]
   },
   {
    "id": "faq-category-tabs",
@@ -2549,21 +1887,6 @@
     "grouped",
     "faq"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2573,7 +1896,12 @@
     "hairlines in a neutral grey are the commonest border; sm, md and lg are the only breakpoints in use (44, 33 and 20 of 250 files)"
    ],
    "serif": false,
-   "bytes": 917
+   "bytes": 917,
+   "kinds": [
+    "software",
+    "finance",
+    "local_service"
+   ]
   },
   {
    "id": "faq-contact-card-beside",
@@ -2585,25 +1913,6 @@
     "support",
     "two-column"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2612,7 +1921,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1011
+   "bytes": 1011,
+   "kinds": [
+    "software",
+    "finance",
+    "commerce",
+    "institution"
+   ]
   },
   {
    "id": "footer-divided-columns",
@@ -2624,20 +1939,6 @@
     "hairline",
     "4-col"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2646,7 +1947,12 @@
     "link columns are separated by 1px lines held in their own narrow grid tracks, so the columns stay equal"
    ],
    "serif": false,
-   "bytes": 837
+   "bytes": 837,
+   "kinds": [
+    "software",
+    "finance",
+    "institution"
+   ]
   },
   {
    "id": "footer-minimal-one-row",
@@ -2658,21 +1964,6 @@
     "one-row",
     "thin"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2681,7 +1972,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 456
+   "bytes": 456,
+   "kinds": [
+    "software",
+    "portfolio",
+    "local_service"
+   ]
   },
   {
    "id": "footer-big-wordmark",
@@ -2694,18 +1990,6 @@
     "cropped",
     "decorative"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform",
-    "gaming",
-    "video-streaming-ott",
-    "music-streaming"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2714,7 +1998,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 561
+   "bytes": 561,
+   "kinds": [
+    "media",
+    "portfolio",
+    "software"
+   ]
   },
   {
    "id": "footer-newsletter-plus-columns",
@@ -2726,20 +2015,6 @@
     "split",
     "3-col"
    ],
-   "products": [
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2748,7 +2023,12 @@
     "link columns are separated by 1px lines held in their own narrow grid tracks, so the columns stay equal"
    ],
    "serif": false,
-   "bytes": 847
+   "bytes": 847,
+   "kinds": [
+    "software",
+    "commerce",
+    "media"
+   ]
   },
   {
    "id": "footer-sitemap-dense",
@@ -2760,22 +2040,6 @@
     "dense",
     "6-col"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2784,7 +2048,13 @@
     "link columns are separated by 1px lines held in their own narrow grid tracks, so the columns stay equal"
    ],
    "serif": false,
-   "bytes": 1205
+   "bytes": 1205,
+   "kinds": [
+    "commerce",
+    "media",
+    "software",
+    "institution"
+   ]
   },
   {
    "id": "footer-brand-left-links-right",
@@ -2796,24 +2066,6 @@
     "conventional",
     "calm"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2822,7 +2074,12 @@
     "link columns are separated by 1px lines held in their own narrow grid tracks, so the columns stay equal"
    ],
    "serif": false,
-   "bytes": 789
+   "bytes": 789,
+   "kinds": [
+    "software",
+    "finance",
+    "institution"
+   ]
   },
   {
    "id": "footer-app-compact-legal",
@@ -2835,19 +2092,6 @@
     "compact",
     "version"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "web",
    "models": [
     "saas"
@@ -2856,7 +2100,11 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 597
+   "bytes": 597,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "footer-social-centered",
@@ -2868,19 +2116,6 @@
     "social",
     "personal"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -2889,7 +2124,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 573
+   "bytes": 573,
+   "kinds": [
+    "portfolio",
+    "local_service",
+    "software"
+   ]
   },
   {
    "id": "table-mono-log",
@@ -2903,14 +2143,6 @@
     "status-dot",
     "filter-bar"
    ],
-   "products": [
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -2921,7 +2153,11 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1801
+   "bytes": 1801,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "table-selectable-grid",
@@ -2934,20 +2170,6 @@
     "sort",
     "toolbar"
    ],
-   "products": [
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -2958,7 +2180,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1854
+   "bytes": 1854,
+   "kinds": [
+    "software",
+    "commerce",
+    "data"
+   ]
   },
   {
    "id": "table-kanban-board",
@@ -2971,19 +2198,6 @@
     "cards",
     "pipeline"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "web",
    "models": [
     "saas"
@@ -2992,7 +2206,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1944
+   "bytes": 1944,
+   "kinds": [
+    "software",
+    "learning",
+    "data"
+   ]
   },
   {
    "id": "table-list-detail",
@@ -3005,20 +2224,6 @@
     "list",
     "selected-row"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "tablet",
    "models": [
     "saas"
@@ -3027,7 +2232,13 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1659
+   "bytes": 1659,
+   "kinds": [
+    "software",
+    "local_service",
+    "learning",
+    "institution"
+   ]
   },
   {
    "id": "table-inbox-three-pane",
@@ -3040,20 +2251,6 @@
     "triage",
     "unread"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "web",
    "models": [
     "saas"
@@ -3062,7 +2259,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1966
+   "bytes": 1966,
+   "kinds": [
+    "software",
+    "community",
+    "local_service"
+   ]
   },
   {
    "id": "table-activity-feed",
@@ -3075,19 +2277,6 @@
     "rail",
     "events"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -3096,7 +2285,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 893
+   "bytes": 893,
+   "kinds": [
+    "software",
+    "community",
+    "data"
+   ]
   },
   {
    "id": "table-inspector-key-value",
@@ -3109,19 +2303,6 @@
     "panel",
     "properties"
    ],
-   "products": [
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -3132,7 +2313,11 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1047
+   "bytes": 1047,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "table-tree-table",
@@ -3145,19 +2330,6 @@
     "expanders",
     "hierarchy"
    ],
-   "products": [
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -3168,7 +2340,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1226
+   "bytes": 1226,
+   "kinds": [
+    "software",
+    "finance",
+    "data"
+   ]
   },
   {
    "id": "table-result-cards-filters",
@@ -3181,19 +2358,6 @@
     "catalogue",
     "grid"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -3202,7 +2366,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1863
+   "bytes": 1863,
+   "kinds": [
+    "commerce",
+    "learning",
+    "local_service"
+   ]
   },
   {
    "id": "table-spreadsheet-grid",
@@ -3215,19 +2384,6 @@
     "gridlines",
     "formula-bar"
    ],
-   "products": [
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -3238,7 +2394,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1371
+   "bytes": 1371,
+   "kinds": [
+    "software",
+    "finance",
+    "data"
+   ]
   },
   {
    "id": "shell-icon-rail-plus-panel",
@@ -3251,16 +2412,6 @@
     "icon-rail",
     "split-pane"
    ],
-   "products": [
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -3271,7 +2422,11 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1415
+   "bytes": 1415,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "shell-topbar-and-sidebar",
@@ -3284,19 +2439,6 @@
     "sidebar",
     "classic"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -3307,7 +2449,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1452
+   "bytes": 1452,
+   "kinds": [
+    "software",
+    "finance",
+    "data"
+   ]
   },
   {
    "id": "shell-workspace-switcher",
@@ -3320,16 +2467,6 @@
     "no-topbar",
     "account-pinned"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "web",
    "models": [
     "saas"
@@ -3338,7 +2475,10 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1591
+   "bytes": 1591,
+   "kinds": [
+    "software"
+   ]
   },
   {
    "id": "shell-tabbed-workspace",
@@ -3351,20 +2491,6 @@
     "toolbar",
     "editor"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -3375,7 +2501,11 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1051
+   "bytes": 1051,
+   "kinds": [
+    "software",
+    "portfolio"
+   ]
   },
   {
    "id": "shell-split-editor",
@@ -3388,20 +2518,6 @@
     "canvas",
     "no-header"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -3412,7 +2528,11 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1153
+   "bytes": 1153,
+   "kinds": [
+    "software",
+    "portfolio"
+   ]
   },
   {
    "id": "shell-command-first-minimal",
@@ -3425,19 +2545,6 @@
     "minimal",
     "keyboard"
    ],
-   "products": [
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -3448,7 +2555,11 @@
     "command palettes use a 40-44px input, 36px rows, 13-14px text and small widely-spaced group labels"
    ],
    "serif": false,
-   "bytes": 1180
+   "bytes": 1180,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "shell-dashboard-right-inspector",
@@ -3461,19 +2572,6 @@
     "dashboard",
     "collapsible"
    ],
-   "products": [
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -3484,7 +2582,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1455
+   "bytes": 1455,
+   "kinds": [
+    "software",
+    "finance",
+    "data"
+   ]
   },
   {
    "id": "shell-mobile-bottom-tabs",
@@ -3497,22 +2600,6 @@
     "bottom-tabs",
     "safe-area"
    ],
-   "products": [
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "mobile",
    "models": [
     "general",
@@ -3522,7 +2609,12 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 1254
+   "bytes": 1254,
+   "kinds": [
+    "commerce",
+    "community",
+    "software"
+   ]
   },
   {
    "id": "overlay-command-palette",
@@ -3535,19 +2627,6 @@
     "key-hints",
     "overlay"
    ],
-   "products": [
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "web",
    "models": [
     "saas"
@@ -3556,7 +2635,11 @@
     "command palettes use a 40-44px input, 36px rows, 13-14px text and small widely-spaced group labels"
    ],
    "serif": false,
-   "bytes": 1336
+   "bytes": 1336,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "overlay-modal-dialog",
@@ -3569,21 +2652,6 @@
     "scrim",
     "footer-actions"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -3592,7 +2660,13 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 755
+   "bytes": 755,
+   "kinds": [
+    "software",
+    "finance",
+    "commerce",
+    "institution"
+   ]
   },
   {
    "id": "overlay-popover-menu",
@@ -3605,19 +2679,6 @@
     "shortcuts",
     "destructive"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -3626,7 +2687,12 @@
     "command palettes use a 40-44px input, 36px rows, 13-14px text and small widely-spaced group labels"
    ],
    "serif": false,
-   "bytes": 1002
+   "bytes": 1002,
+   "kinds": [
+    "software",
+    "community",
+    "data"
+   ]
   },
   {
    "id": "overlay-toast-stack",
@@ -3639,20 +2705,6 @@
     "undo",
     "live-region"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -3661,7 +2713,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 684
+   "bytes": 684,
+   "kinds": [
+    "software",
+    "local_service",
+    "data"
+   ]
   },
   {
    "id": "overlay-empty-state",
@@ -3674,23 +2731,6 @@
     "single-action",
     "centered"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -3699,7 +2739,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 576
+   "bytes": 576,
+   "kinds": [
+    "software",
+    "commerce",
+    "learning"
+   ]
   },
   {
    "id": "drawer-accordion-nav",
@@ -3712,21 +2757,6 @@
     "full-width",
     "44px-targets"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "mobile",
    "models": [
     "general"
@@ -3735,7 +2765,13 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 1190
+   "bytes": 1190,
+   "kinds": [
+    "software",
+    "finance",
+    "commerce",
+    "institution"
+   ]
   },
   {
    "id": "drawer-edge-sheet",
@@ -3748,20 +2784,6 @@
     "pinned-actions",
     "scrim"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "mobile",
    "models": [
     "general"
@@ -3770,7 +2792,12 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 1419
+   "bytes": 1419,
+   "kinds": [
+    "software",
+    "commerce",
+    "data"
+   ]
   },
   {
    "id": "drawer-bottom-sheet-snap",
@@ -3783,22 +2810,6 @@
     "snap-points",
     "mobile"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "mobile",
    "models": [
     "general"
@@ -3807,7 +2818,12 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 1015
+   "bytes": 1015,
+   "kinds": [
+    "commerce",
+    "software",
+    "community"
+   ]
   },
   {
    "id": "drawer-slide-down-menu",
@@ -3820,20 +2836,6 @@
     "full-width",
     "short-motion"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform"
-   ],
    "surface": "mobile",
    "models": [
     "general"
@@ -3842,7 +2844,12 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 911
+   "bytes": 911,
+   "kinds": [
+    "software",
+    "portfolio",
+    "media"
+   ]
   },
   {
    "id": "drawer-fullscreen-big-type",
@@ -3855,22 +2862,6 @@
     "brand-led",
     "overlay"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform",
-    "gaming",
-    "video-streaming-ott",
-    "music-streaming",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service"
-   ],
    "surface": "mobile",
    "models": [
     "general"
@@ -3880,7 +2871,12 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 663
+   "bytes": 663,
+   "kinds": [
+    "media",
+    "portfolio",
+    "commerce"
+   ]
   },
   {
    "id": "drawer-filter-sheet-chips",
@@ -3893,19 +2889,6 @@
     "sheet",
     "result-count"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "mobile",
    "models": [
     "general"
@@ -3914,7 +2897,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1392
+   "bytes": 1392,
+   "kinds": [
+    "commerce",
+    "learning",
+    "local_service"
+   ]
   },
   {
    "id": "drawer-action-sheet-list",
@@ -3927,19 +2915,6 @@
     "cancel-separate",
     "mobile"
    ],
-   "products": [
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "mobile",
    "models": [
     "general"
@@ -3948,7 +2923,13 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 831
+   "bytes": 831,
+   "kinds": [
+    "commerce",
+    "community",
+    "software",
+    "game"
+   ]
   },
   {
    "id": "drawer-side-drawer-sections",
@@ -3961,23 +2942,6 @@
     "grouped-links",
     "tablet"
    ],
-   "products": [
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "tablet",
    "models": [
     "general"
@@ -3986,7 +2950,12 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 1155
+   "bytes": 1155,
+   "kinds": [
+    "software",
+    "community",
+    "learning"
+   ]
   },
   {
    "id": "dashboard-stat-row-sparklines",
@@ -3999,19 +2968,6 @@
     "css-chart",
     "4-col"
    ],
-   "products": [
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -4022,7 +2978,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1756
+   "bytes": 1756,
+   "kinds": [
+    "software",
+    "finance",
+    "data"
+   ]
   },
   {
    "id": "dashboard-kpi-hairline-tiles",
@@ -4035,19 +2996,6 @@
     "band",
     "quiet"
    ],
-   "products": [
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -4058,7 +3006,13 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 979
+   "bytes": 979,
+   "kinds": [
+    "software",
+    "finance",
+    "data",
+    "institution"
+   ]
   },
   {
    "id": "dashboard-chart-card-legend",
@@ -4071,19 +3025,6 @@
     "segmented-control",
     "css-chart"
    ],
-   "products": [
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -4094,7 +3035,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1417
+   "bytes": 1417,
+   "kinds": [
+    "software",
+    "finance",
+    "data"
+   ]
   },
   {
    "id": "dashboard-table-plus-summary",
@@ -4107,19 +3053,6 @@
     "totals",
     "sticky-column"
    ],
-   "products": [
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "analytics-dashboard",
-    "smart-home-iot-dashboard",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -4130,7 +3063,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1631
+   "bytes": 1631,
+   "kinds": [
+    "software",
+    "finance",
+    "data"
+   ]
   },
   {
    "id": "dashboard-usage-meters",
@@ -4143,19 +3081,6 @@
     "progress",
     "upgrade-nudge"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "web",
    "models": [
     "saas"
@@ -4164,7 +3089,11 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 952
+   "bytes": 952,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "dashboard-status-board",
@@ -4177,19 +3106,6 @@
     "tiles",
     "strip"
    ],
-   "products": [
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "web",
    "models": [
     "saas"
@@ -4198,7 +3114,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 2087
+   "bytes": 2087,
+   "kinds": [
+    "software",
+    "data",
+    "institution"
+   ]
   },
   {
    "id": "dashboard-leaderboard-list",
@@ -4211,20 +3132,6 @@
     "bars",
     "highlighted-row"
    ],
-   "products": [
-    "gaming",
-    "video-streaming-ott",
-    "music-streaming",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4233,7 +3140,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1215
+   "bytes": 1215,
+   "kinds": [
+    "community",
+    "software",
+    "learning",
+    "game"
+   ]
   },
   {
    "id": "dashboard-heat-strip-calendar",
@@ -4246,21 +3159,6 @@
     "streak",
     "legend"
    ],
-   "products": [
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4269,7 +3167,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 2003
+   "bytes": 2003,
+   "kinds": [
+    "software",
+    "learning",
+    "local_service",
+    "game"
+   ]
   },
   {
    "id": "form-auth-card-centered",
@@ -4282,23 +3186,6 @@
     "social-login",
     "centered"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4307,7 +3194,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1047
+   "bytes": 1047,
+   "kinds": [
+    "software",
+    "commerce",
+    "community",
+    "game"
+   ]
   },
   {
    "id": "form-auth-split-panel",
@@ -4320,21 +3213,6 @@
     "brand-panel",
     "full-height"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4343,7 +3221,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1110
+   "bytes": 1110,
+   "kinds": [
+    "software",
+    "finance",
+    "portfolio"
+   ]
   },
   {
    "id": "form-stepper-multistep",
@@ -4356,24 +3239,6 @@
     "progress",
     "onboarding"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4382,7 +3247,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1459
+   "bytes": 1459,
+   "kinds": [
+    "software",
+    "finance",
+    "institution"
+   ]
   },
   {
    "id": "form-settings-rows",
@@ -4395,23 +3265,6 @@
     "switches",
     "grouped"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -4420,7 +3273,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1199
+   "bytes": 1199,
+   "kinds": [
+    "software",
+    "community",
+    "local_service"
+   ]
   },
   {
    "id": "form-license-unlock-gate",
@@ -4434,22 +3292,6 @@
     "key-entry",
     "sample-key"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "fintech-crypto",
-    "banking-traditional-finance",
-    "insurance-platform",
-    "financial-dashboard",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "analytics-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "licensed_tool"
@@ -4458,7 +3300,11 @@
     "pricing is three equal flexible columns that fall back to one, with a transparent 1px border recoloured on the featured plan; comparison tables give the label column about 1.2 parts to 1"
    ],
    "serif": false,
-   "bytes": 1025
+   "bytes": 1025,
+   "kinds": [
+    "software",
+    "finance"
+   ]
   },
   {
    "id": "game-hud-overlay",
@@ -4472,11 +3318,6 @@
     "hotbar",
     "overlay"
    ],
-   "products": [
-    "gaming",
-    "video-streaming-ott",
-    "music-streaming"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4485,7 +3326,11 @@
     "authored from common game interface conventions (HUD, menu, scoreboard, inventory)"
    ],
    "serif": false,
-   "bytes": 1558
+   "bytes": 1558,
+   "kinds": [
+    "media",
+    "game"
+   ]
   },
   {
    "id": "game-main-menu-stack",
@@ -4498,11 +3343,6 @@
     "focus-state",
     "controller"
    ],
-   "products": [
-    "gaming",
-    "video-streaming-ott",
-    "music-streaming"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4511,7 +3351,11 @@
     "authored from common game interface conventions (HUD, menu, scoreboard, inventory)"
    ],
    "serif": false,
-   "bytes": 909
+   "bytes": 909,
+   "kinds": [
+    "media",
+    "game"
+   ]
   },
   {
    "id": "game-scoreboard",
@@ -4524,11 +3368,6 @@
     "stats-table",
     "highlight"
    ],
-   "products": [
-    "gaming",
-    "video-streaming-ott",
-    "music-streaming"
-   ],
    "surface": "web",
    "models": [
     "general"
@@ -4537,7 +3376,11 @@
     "authored from common game interface conventions (HUD, menu, scoreboard, inventory)"
    ],
    "serif": false,
-   "bytes": 1620
+   "bytes": 1620,
+   "kinds": [
+    "media",
+    "game"
+   ]
   },
   {
    "id": "game-inventory-grid",
@@ -4550,11 +3393,6 @@
     "detail-panel",
     "weight-bar"
    ],
-   "products": [
-    "gaming",
-    "video-streaming-ott",
-    "music-streaming"
-   ],
    "surface": "tablet",
    "models": [
     "general"
@@ -4563,7 +3401,11 @@
     "authored from common game interface conventions (HUD, menu, scoreboard, inventory)"
    ],
    "serif": false,
-   "bytes": 1915
+   "bytes": 1915,
+   "kinds": [
+    "media",
+    "game"
+   ]
   },
   {
    "id": "portfolio-asymmetric-project-grid",
@@ -4576,12 +3418,6 @@
     "12-col",
     "image-led"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4590,7 +3426,10 @@
     "bento grids are three columns with column-span cells, rounded-xl cards and a hover reveal; icon-and-text cells use an auto track and a flexible one"
    ],
    "serif": false,
-   "bytes": 921
+   "bytes": 921,
+   "kinds": [
+    "portfolio"
+   ]
   },
   {
    "id": "portfolio-case-study-header",
@@ -4603,12 +3442,6 @@
     "hairline",
     "hero-image"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4618,7 +3451,10 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 943
+   "bytes": 943,
+   "kinds": [
+    "portfolio"
+   ]
   },
   {
    "id": "portfolio-index-list-hover",
@@ -4631,15 +3467,6 @@
     "hover-preview",
     "typographic"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4649,7 +3476,12 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 882
+   "bytes": 882,
+   "kinds": [
+    "portfolio",
+    "media",
+    "software"
+   ]
   },
   {
    "id": "portfolio-about-split-portrait",
@@ -4662,12 +3494,6 @@
     "bio",
     "facts-list"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4676,7 +3502,10 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 988
+   "bytes": 988,
+   "kinds": [
+    "portfolio"
+   ]
   },
   {
    "id": "portfolio-masonry-gallery",
@@ -4689,20 +3518,6 @@
     "css-columns",
     "image-led"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4711,7 +3526,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1363
+   "bytes": 1363,
+   "kinds": [
+    "commerce",
+    "portfolio",
+    "local_service"
+   ]
   },
   {
    "id": "portfolio-contact-minimal",
@@ -4724,12 +3544,6 @@
     "no-form",
     "minimal"
    ],
-   "products": [
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4739,7 +3553,10 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": false,
-   "bytes": 595
+   "bytes": 595,
+   "kinds": [
+    "portfolio"
+   ]
   },
   {
    "id": "content-article-reading",
@@ -4752,11 +3569,6 @@
     "measure",
     "pull-quote"
    ],
-   "products": [
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4766,7 +3578,12 @@
     "display weight 500-700 in 80 of 121 specs, negative tracking in 70 of 121, display about 4x body (median)"
    ],
    "serif": true,
-   "bytes": 1054
+   "bytes": 1054,
+   "kinds": [
+    "media",
+    "software",
+    "institution"
+   ]
   },
   {
    "id": "content-docs-three-column",
@@ -4779,11 +3596,6 @@
     "on-this-page",
     "code-block"
    ],
-   "products": [
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "web",
    "models": [
     "saas",
@@ -4793,7 +3605,11 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1432
+   "bytes": 1432,
+   "kinds": [
+    "software",
+    "community"
+   ]
   },
   {
    "id": "content-changelog-timeline",
@@ -4806,16 +3622,6 @@
     "grouped-changes",
     "sticky-date"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform"
-   ],
    "surface": "responsive",
    "models": [
     "saas",
@@ -4825,7 +3631,10 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1249
+   "bytes": 1249,
+   "kinds": [
+    "software"
+   ]
   },
   {
    "id": "content-comparison-two-product",
@@ -4838,20 +3647,6 @@
     "2-col",
     "decision"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4860,7 +3655,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 807
+   "bytes": 807,
+   "kinds": [
+    "software",
+    "commerce",
+    "institution"
+   ]
   },
   {
    "id": "content-onboarding-checklist",
@@ -4873,20 +3673,6 @@
     "progress",
     "next-step"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -4895,7 +3681,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1309
+   "bytes": 1309,
+   "kinds": [
+    "software",
+    "learning",
+    "local_service",
+    "institution"
+   ]
   },
   {
    "id": "overlay-confirm-destructive",
@@ -4908,19 +3700,6 @@
     "type-to-confirm",
     "guard"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "knowledge-base-documentation",
-    "design-system-component-library",
-    "ai-chatbot-platform",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -4929,7 +3708,11 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1042
+   "bytes": 1042,
+   "kinds": [
+    "software",
+    "data"
+   ]
   },
   {
    "id": "overlay-tooltip-hovercard",
@@ -4942,19 +3725,6 @@
     "popover",
     "arrow"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4963,7 +3733,12 @@
     "command palettes use a 40-44px input, 36px rows, 13-14px text and small widely-spaced group labels"
    ],
    "serif": false,
-   "bytes": 1080
+   "bytes": 1080,
+   "kinds": [
+    "software",
+    "community",
+    "data"
+   ]
   },
   {
    "id": "form-payment-checkout",
@@ -4976,20 +3751,6 @@
     "order-summary",
     "2-col"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -4998,7 +3759,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1495
+   "bytes": 1495,
+   "kinds": [
+    "software",
+    "commerce",
+    "learning"
+   ]
   },
   {
    "id": "form-contact-split",
@@ -5011,25 +3777,6 @@
     "details",
     "form"
    ],
-   "products": [
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -5038,7 +3785,13 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1045
+   "bytes": 1045,
+   "kinds": [
+    "software",
+    "commerce",
+    "portfolio",
+    "institution"
+   ]
   },
   {
    "id": "form-profile-sections",
@@ -5051,19 +3804,6 @@
     "sticky-save",
     "dirty-state"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "responsive",
    "models": [
     "saas"
@@ -5072,7 +3812,12 @@
     "dense tables use 13-14px text with a monospace column; filters stack to a row from md; side navigation is a rail column plus a panel with a hairline between"
    ],
    "serif": false,
-   "bytes": 1278
+   "bytes": 1278,
+   "kinds": [
+    "software",
+    "community",
+    "learning"
+   ]
   },
   {
    "id": "table-week-calendar",
@@ -5085,20 +3830,6 @@
     "events",
     "time-grid"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "tablet",
    "models": [
     "saas",
@@ -5109,7 +3840,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1759
+   "bytes": 1759,
+   "kinds": [
+    "software",
+    "local_service",
+    "learning"
+   ]
   },
   {
    "id": "table-gantt-bars",
@@ -5122,19 +3858,6 @@
     "bars",
     "today-line"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "web",
    "models": [
     "saas"
@@ -5143,7 +3866,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1537
+   "bytes": 1537,
+   "kinds": [
+    "software",
+    "learning",
+    "data"
+   ]
   },
   {
    "id": "proof-testimonial-wall",
@@ -5156,23 +3884,6 @@
     "masonry",
     "short-quotes"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "portfolio-personal",
-    "creative-agency",
-    "photography-studio",
-    "freelancer-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -5181,7 +3892,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1313
+   "bytes": 1313,
+   "kinds": [
+    "software",
+    "portfolio",
+    "community"
+   ]
   },
   {
    "id": "shell-tablet-two-pane",
@@ -5194,23 +3910,6 @@
     "touch-targets",
     "landscape"
    ],
-   "products": [
-    "saas-general",
-    "micro-saas",
-    "productivity-tool",
-    "b2b-service",
-    "remote-work-collaboration-tool",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "news-media-platform",
-    "magazine-blog",
-    "podcast-platform"
-   ],
    "surface": "tablet",
    "models": [
     "saas",
@@ -5221,7 +3920,12 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 1582
+   "bytes": 1582,
+   "kinds": [
+    "software",
+    "learning",
+    "local_service"
+   ]
   },
   {
    "id": "dashboard-map-list-split",
@@ -5234,22 +3938,6 @@
     "pins",
     "split"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform"
-   ],
    "surface": "responsive",
    "models": [
     "general"
@@ -5258,7 +3946,12 @@
     "authored from common interface conventions"
    ],
    "serif": false,
-   "bytes": 1775
+   "bytes": 1775,
+   "kinds": [
+    "commerce",
+    "software",
+    "local_service"
+   ]
   },
   {
    "id": "shell-mobile-large-title-fab",
@@ -5271,22 +3964,6 @@
     "fab",
     "list"
    ],
-   "products": [
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "mobile",
    "models": [
     "saas",
@@ -5297,7 +3974,13 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 1543
+   "bytes": 1543,
+   "kinds": [
+    "commerce",
+    "software",
+    "community",
+    "game"
+   ]
   },
   {
    "id": "shell-mobile-segmented-list",
@@ -5310,21 +3993,6 @@
     "cards",
     "in-place-switch"
    ],
-   "products": [
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment",
-    "analytics-dashboard",
-    "financial-dashboard",
-    "smart-home-iot-dashboard"
-   ],
    "surface": "mobile",
    "models": [
     "saas",
@@ -5335,7 +4003,12 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 1182
+   "bytes": 1182,
+   "kinds": [
+    "software",
+    "community",
+    "local_service"
+   ]
   },
   {
    "id": "shell-mobile-stack-detail",
@@ -5348,22 +4021,6 @@
     "back-bar",
     "pinned-action"
    ],
-   "products": [
-    "e-commerce",
-    "e-commerce-luxury",
-    "marketplace-p2p",
-    "subscription-box-service",
-    "healthcare-app",
-    "fitness-gym-app",
-    "mental-health-app",
-    "restaurant-food-service",
-    "social-media-app",
-    "dating-app",
-    "creator-economy-platform",
-    "online-course-e-learning",
-    "educational-app",
-    "job-board-recruitment"
-   ],
    "surface": "mobile",
    "models": [
     "saas",
@@ -5374,7 +4031,12 @@
     "mobile menus are a fixed full-width panel under a 56px bar, hidden from the lg breakpoint, with 44px rows; edge sheets add side variants and a large shadow"
    ],
    "serif": false,
-   "bytes": 1141
+   "bytes": 1141,
+   "kinds": [
+    "commerce",
+    "software",
+    "community"
+   ]
   }
  ]
 }

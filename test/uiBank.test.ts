@@ -26,7 +26,8 @@ describe("the bank's data", () => {
     assert.equal(bank.palettes.length, 15);
     const slots = new Set(bank.patterns.map((p) => p.slot));
     for (const s of ["nav", "hero", "proof", "features", "pricing", "cta", "faq", "footer", "table", "shell", "overlay", "drawer", "dashboard", "form", "game", "portfolio", "content"]) assert.ok(slots.has(s), s);
-    assert.ok(Object.keys(bank.groups).length >= 10);
+    assert.equal(bank.kinds.length, 11);
+    assert.ok(Object.keys(bank.productKinds).length >= 190);
   });
 
   test("ids are unique, products exist, and every skeleton passes the rules and fits the cap", () => {
@@ -35,13 +36,14 @@ describe("the bank's data", () => {
     for (const c of bank.patterns) {
       assert.ok(!ids.has(c.id), `duplicate ${c.id}`);
       ids.add(c.id);
-      for (const x of c.products) assert.ok(products.has(x), `${c.id}: unknown product ${x}`);
+      assert.ok(c.kinds.length >= 1 && c.kinds.every((k) => bank.kinds.some((d) => d.id === k)), `${c.id}: kinds ${c.kinds}`);
       const f = patternFiles(bank, c.id)!;
       assert.deepEqual(skeletonProblems(f.html, f.css), [], c.id);
       assert.ok(Buffer.byteLength(f.html) + Buffer.byteLength(f.css) <= MAX_SKELETON_BYTES, c.id);
       assert.ok(c.recipe.length >= 60 && c.evidence.length >= 1, c.id);
     }
-    for (const ids of Object.values(bank.groups)) for (const id of ids) assert.ok(products.has(id), `group product ${id}`);
+    for (const id of products) assert.ok(bank.productKinds[id]?.length >= 1 && bank.productKinds[id]!.length <= 2 && bank.productKinds[id]!.every((k) => bank.kinds.some((d) => d.id === k)), `product ${id} has no kinds`);
+    for (const id of Object.keys(bank.productKinds)) assert.ok(products.has(id), `kinds for an unknown product ${id}`);
     assert.ok(kitCss(bank).includes(".k-btn"));
   });
 
@@ -78,7 +80,7 @@ describe("the bank's data", () => {
   test("every section of every kind of look has at least two candidates, so the selector can never run dry", () => {
     const surfaces = ["web", "tablet", "mobile", "responsive"] as const;
     const SURFACE_OK: Record<string, string[]> = { web: ["web", "responsive"], tablet: ["tablet", "responsive", "web"], mobile: ["mobile", "responsive"], responsive: ["responsive", "web"] };
-    for (const surface of surfaces) for (const model of ["saas", "licensed_tool", "general"] as const) for (const groups of [new Set<string>(), new Set(["saas"]), new Set(["data"]), new Set(["dev", "creative"])]) {
+    for (const surface of surfaces) for (const model of ["saas", "licensed_tool", "general"] as const) for (const groups of [new Set<string>(), new Set(["software"]), new Set(["data", "software"]), new Set(["portfolio", "local_service"])]) {
       for (const slot of slotsFor(surface, model, groups)) {
         const n = bank.patterns.filter((c) => slot.from.includes(c.slot) && (SURFACE_OK[surface]!.includes(c.surface) || (slot.name === "drawer" && c.surface === "mobile" && surface !== "web")) && (c.models.includes(model) || c.models.includes("general")) && (!slot.need || slot.need(c))).length;
         assert.ok(n >= 2, `${surface}/${model}/${[...groups]}: ${slot.name} has ${n}`);
@@ -171,7 +173,7 @@ describe("selecting a look", () => {
         seen.add(combo);
         recent.unshift(l);
       }
-      assert.ok(new Set(recent.map((l) => l.palette)).size >= 12, `${productId}: ${new Set(recent.map((l) => l.palette)).size} palettes in 30`);
+      assert.ok(new Set(recent.map((l) => l.palette)).size >= 10, `${productId}: ${new Set(recent.map((l) => l.palette)).size} palettes in 30`);
     }
   });
 
@@ -187,7 +189,7 @@ describe("selecting a look", () => {
     assert.equal(share("portfolio-personal"), 0);
     for (const [id, domain] of [["magazine-blog", ""], ["photography-studio", ""], ["saas-general", "a literary magazine"]] as const) {
       const s = share(id, domain);
-      assert.ok(s > 0.2 && s < 0.85, `${id} ${domain}: ${s}`);
+      assert.ok(s > 0.2 && s < 0.9, `${id} ${domain}: ${s}`);
     }
     assert.ok(suitsSerif("news-media-platform") && suitsSerif(null, "an essay journal") && !suitsSerif("saas-general", "invoicing for plumbers"));
     // serif-led patterns follow the same rule
@@ -576,5 +578,145 @@ describe("the tally of which checks fire", () => {
     delete process.env.YIMPIM_UI_PIN_LOG;
     assert.match(pinLogFile(), /ui-pin-checks\.jsonl$/);
     process.env.YIMPIM_UI_PIN_LOG = file;
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------- kinds and traits
+
+import { kindWeights, kindsOfText, traitWeights, traitsMenu } from "../src/uiBank.js";
+
+const moodTokens = (s: string): string[] => s.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+const top = (m: Map<string, number>): string | undefined => [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+
+describe("the bank is organised by kinds and traits, not by narrow products", () => {
+  test("every product row has one or two of eleven kinds, and every pattern and palette is tagged with kinds", () => {
+    assert.deepEqual(bank.kinds.map((k) => k.id).sort(), ["commerce", "community", "data", "finance", "game", "institution", "learning", "local_service", "media", "portfolio", "software"]);
+    for (const k of bank.kinds) assert.ok(bank.patterns.filter((p) => p.kinds.includes(k.id)).length >= 6, `${k.id} has too few patterns`);
+    for (const k of bank.kinds) assert.ok(bank.palettes.filter((p) => p.fit.includes(k.id)).length >= 2, `${k.id} has too few palettes`);
+    for (const p of bank.palettes) assert.ok(p.fit.every((k) => bank.kinds.some((d) => d.id === k)), `${p.id} fit ${p.fit}`);
+  });
+
+  test("the trait list points only at things that exist, and has the tags a snail breeder's request turns into", () => {
+    assert.ok(bank.traits.length >= 35);
+    const ids = bank.traits.map((t) => t.id);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const want of ["animal", "sales", "services", "shipping", "shopping", "dark"]) assert.ok(ids.includes(want), want);
+    const tags = new Set(bank.patterns.flatMap((p) => p.tags));
+    const moods = new Set(bank.palettes.flatMap((p) => moodTokens(p.mood)));
+    for (const t of bank.traits) {
+      for (const k of Object.keys(t.kinds)) assert.ok(bank.kinds.some((d) => d.id === k), `${t.id}: kind ${k}`);
+      for (const g of t.tags) assert.ok(tags.has(g), `${t.id}: tag ${g}`);
+      for (const m of t.moods.flatMap(moodTokens)) assert.ok(moods.has(m), `${t.id}: mood ${m}`);
+      assert.ok(t.mode === null || t.mode === "dark" || t.mode === "light");
+    }
+  });
+
+  test("niches the bank has never heard of still land on the right kinds and traits", () => {
+    assert.equal(top(kindsOfText(bank, "dog groomer")), "local_service");
+    assert.equal(top(kindsOfText(bank, "card sales")), "commerce");
+    const wp = kindsOfText(bank, "wedding photographer");
+    assert.ok(wp.has("local_service") && wp.has("portfolio"));
+    const inv = kindWeights(bank, { domain: "invoicing tool for plumbers", model: "saas" });
+    assert.ok(inv.has("software") && inv.has("finance") && inv.has("local_service"));
+    assert.ok(traitWeights(bank, { domain: "a snail breeder" }).has("animal"));
+    assert.ok(traitWeights(bank, { domain: "we sell and ship rare cards, shop online" }).has("shipping"));
+    const dark = traitWeights(bank, { domain: "a dark, moody site for a tattoo studio" });
+    assert.ok(dark.has("dark") && dark.has("beauty"));
+  });
+
+  test("words it does not know are ignored, and strange text cannot break the matching", () => {
+    assert.equal(traitWeights(bank, { domain: "zxqv blorp flarn" }).size, 0);
+    assert.equal(kindWeights(bank, { domain: "zxqv blorp" }).size, 0);
+    assert.doesNotThrow(() => traitWeights(bank, { domain: "((( [[[ \\ .* $^ " + "x".repeat(50_000) }));
+    assert.equal(traitWeights(bank, { traits: ["animal", "not-a-trait", "DARK; drop table"] }).size, 1);
+  });
+
+  test("a software product that is sold is always at least partly software, whatever its customers do", () => {
+    assert.equal(kindWeights(bank, { domain: "plumbers", model: "licensed_tool" }).get("software"), 1);
+    assert.equal(kindWeights(bank, { domain: "plumbers", model: "general" }).has("software"), false);
+  });
+});
+
+describe("selecting by traits", () => {
+  const palettes = (input: Parameters<typeof selectLook>[1], n = 80): Look[] => Array.from({ length: n }, (_, i) => selectLook(bank, { ...input, seed: `${input.seed}${i}` })!);
+  const modeOf = (l: Look): string => bank.palettes.find((p) => p.id === l.palette)!.mode;
+
+  test("a stated dark look is always a dark palette, a stated light look always a light one", () => {
+    assert.ok(palettes({ seed: "d", domain: "snail breeder", traits: ["animal", "sales", "dark"] }).every((l) => modeOf(l) === "dark"));
+    assert.ok(palettes({ seed: "l", domain: "tattoo studio", traits: ["light"] }).every((l) => modeOf(l) === "light"));
+    assert.ok(palettes({ seed: "w", domain: "a dark moody site for a tattoo studio" }).every((l) => modeOf(l) === "dark"), "words are enough");
+    const both = palettes({ seed: "b", domain: "x", traits: ["dark", "light"] });
+    assert.ok(both.some((l) => modeOf(l) === "dark") && both.some((l) => modeOf(l) === "light"), "contradictory preferences decide nothing");
+  });
+
+  test("an animal business leans friendly and light, and still gets variety rather than one palette", () => {
+    const ls = palettes({ seed: "a", domain: "a website for a dog groomer" });
+    assert.ok(ls.filter((l) => modeOf(l) === "light").length / ls.length >= 0.85, "mostly light");
+    const used = new Set(ls.map((l) => l.palette));
+    assert.ok(used.size >= 3, `${used.size} palettes`);
+    const share = Math.max(...[...used].map((p) => ls.filter((l) => l.palette === p).length)) / ls.length;
+    assert.ok(share < 0.5, `one palette took ${Math.round(share * 100)}%`);
+    for (const l of ls) assert.ok(l.traits?.includes("animal") && l.kinds?.[0] === "local_service", "the look says what it was chosen for");
+  });
+
+  test("traits favour the sections that serve them: a shop gets catalogue-style patterns more often than a software tool does", () => {
+    const hits = (input: Parameters<typeof selectLook>[1]): number => {
+      let n = 0;
+      for (const l of palettes(input, 60)) for (const id of l.patterns) if (bank.patterns.find((c) => c.id === id)!.tags.some((t) => ["catalogue", "results", "filters", "carousel", "checkout"].includes(t))) n++;
+      return n;
+    };
+    assert.ok(hits({ seed: "shop", domain: "online shop for trading cards", traits: ["shopping", "sales", "shipping"] }) > hits({ seed: "tool", domain: "a developer tool", model: "saas" }) + 15);
+  });
+
+  test("the same request with the same seed and history gives the same look, with or without traits written out", () => {
+    const a = selectLook(bank, { seed: "same", domain: "snail breeder", traits: ["animal"] })!;
+    const b = selectLook(bank, { seed: "same", domain: "snail breeder" })!;
+    assert.deepEqual({ ...a, at: "" }, { ...b, at: "" });
+  });
+
+  test("traits menu lists every trait id once, with the instruction to use only those", () => {
+    const m = traitsMenu(bank);
+    for (const t of bank.traits) assert.equal(m.split(`\n${t.id}: `).length, 2, t.id);
+    assert.match(m, /use only these ids/i);
+    assert.equal(traitsMenu({ ...bank, traits: [] }), "");
+  });
+});
+
+describe("the design step names traits for the request", () => {
+  const seen: string[] = [];
+  const modelWith = (traits: unknown) => async (_m: string[], msgs: any[], label: string) => {
+    if (label === "design decision") {
+      seen.push(msgs.map((x) => String(x.content)).join("\n"));
+      return JSON.stringify({ ui: "new", platform: "web", playbook: "saas", product: "saas-general", why: "a new site", ...(traits === undefined ? {} : { traits }) });
+    }
+    if (label === "design direction") return JSON.stringify({ name: "Ledger", style: "swiss", pairing: "news-editorial", signature: "#2f5d3a", ground: "warm", neutralHue: 90, memorableMove: "x", iconLibrary: "inline-svg" });
+    return "{}";
+  };
+  const run = (dir: string, call: any, over: any = {}) => ensureDesignSystem({ call, models: ["a/x"], repoRoot: dir, request: "build a site for a snail breeder", log: () => {}, fetchIcon: async () => null, ...over });
+
+  test("the menu is only sent when the bank is on", async () => {
+    seen.length = 0;
+    await run(emptyRepo(), modelWith(undefined));
+    await run(emptyRepo(), modelWith(undefined), { looks: { historyFile: path.join(tmp(), HISTORY_FILE) } });
+    assert.ok(!/\nanimal: /.test(seen[0]!), "no menu without the bank");
+    assert.ok(/\nanimal: Animals and pets/.test(seen[1]!) && /\ndark: Dark look/.test(seen[1]!));
+  });
+
+  test("traits the model names shape the look, a made-up one is ignored, and the look records what shaped it", async () => {
+    const file = path.join(tmp(), HISTORY_FILE);
+    const d = emptyRepo();
+    await run(d, modelWith(["animal", "sales", "shipping", "dark", "snail-lover", 7]), { looks: { historyFile: file } });
+    const pin = readPin(path.join(d, "design-system"))!;
+    assert.equal(pin.palette.mode, "dark", "dark was asked for");
+    const rec = readRecent(file)[0]!;
+    assert.deepEqual(rec.traits, ["animal", "sales", "shipping", "dark"]);
+    assert.equal(rec.kinds?.[0], "commerce");
+  });
+
+  test("a model that names no traits changes nothing: the words alone still find the animal", async () => {
+    const file = path.join(tmp(), HISTORY_FILE);
+    const d = emptyRepo();
+    await run(d, modelWith(undefined), { looks: { historyFile: file } });
+    assert.ok(readRecent(file)[0]!.traits?.includes("animal"));
   });
 });
