@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { readPin } from "../uiBank.js";
 import path from "node:path";
 import type { Candidate } from "./candidates.js";
 import { allChecks, readSite, type BuildCheck } from "./buildJudge.js";
@@ -61,6 +62,8 @@ export interface Board {
     fonts: { heading: string | null; body: string | null; stack: string | null };
     /** The design step's style id (for example "swiss"), when it wrote one. */
     shell: string | null;
+    /** The pinned look from the UI bank, when there is one: what it is and why it won the choice of three. */
+    look?: { palette: string; mode: "dark" | "light"; heading: string; body: string; sections: string[]; chosen?: { n: number; of: number; role: string; why: string } };
   };
   judge: { ok: boolean; checks: { id: string; label: string; ok: boolean }[] };
   screens: BoardShot[];
@@ -130,6 +133,23 @@ export function extractFonts(dir: string, css: string): Board["design"]["fonts"]
   const vars = cssVariables(css);
   const stack = font(vars.get("--font-body") ?? vars.get("--font-sans") ?? vars.get("--font") ?? /body\s*\{[^}]*font-family\s*:\s*([^;}]+)/i.exec(css)?.[1]) ?? null;
   return { heading: heading ?? font(vars.get("--font-heading") ?? vars.get("--font-display")), body: body ?? stack, stack, shell };
+}
+
+/** The look pinned into the build from the UI bank, as the board shows it; nothing when the build has none. */
+function pinnedLook(dir: string): { look: NonNullable<Board["design"]["look"]> } | Record<string, never> {
+  const pin = readPin(path.join(dir, "design-system"));
+  if (!pin) return {};
+  const c = pin.look.chosen;
+  return {
+    look: {
+      palette: pin.palette.name,
+      mode: pin.palette.mode,
+      heading: pin.pairing.heading,
+      body: pin.pairing.body,
+      sections: pin.patterns.map((p) => p.name).slice(0, 12),
+      ...(c ? { chosen: { n: c.n, of: c.of, role: c.role, why: String(c.why).slice(0, 600) } } : {}),
+    },
+  };
 }
 
 /** Every stylesheet the build has that could carry the tokens: its own CSS, the design system's tokens, and the page's style blocks. */
@@ -246,7 +266,7 @@ export async function buildBoard(i: BoardInput): Promise<Board> {
     spend: { discovery: i.rollup?.discovery ?? 0, build: i.rollup?.build[c.slug] ?? 0 },
     scores: { feasibility: c.scores.feasibility, willingnessToPay: c.scores.willingnessToPay, differentiation: c.scores.differentiation },
     grounding: c.grounding,
-    design: { colors: extractColors(css), fonts: { heading: fonts.heading, body: fonts.body, stack: fonts.stack }, shell: fonts.shell },
+    design: { colors: extractColors(css), fonts: { heading: fonts.heading, body: fonts.body, stack: fonts.stack }, shell: fonts.shell, ...pinnedLook(i.dir) },
     judge: { ok: checks.every((k) => k.ok), checks: checks.map((k) => ({ id: k.id, label: k.label, ok: k.ok })) },
     screens: shots.shots,
     ...(shots.note ? { screensNote: shots.note } : {}),

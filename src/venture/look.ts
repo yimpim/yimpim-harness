@@ -1,6 +1,6 @@
 import path from "node:path";
 import { allProducts } from "../uiData.js";
-import { HISTORY_FILE, briefLines, loadBank, masterSection, pinFiles, pinOf, readRecent, recordLook, selectLook, PIN_FILE, type Bank, type Look, type Surface } from "../uiBank.js";
+import { HISTORY_FILE, briefLines, loadBank, masterSection, pinFiles, pinOf, readRecent, recordLook, selectDirections, selectLook, PIN_FILE, type Bank, type BankDirection, type Look, type Surface } from "../uiBank.js";
 import { globalConfigPath } from "../globalConfig.js";
 import type { Idea } from "./funnel.js";
 
@@ -55,19 +55,83 @@ export interface LookService {
   pick(idea: Idea, run: string, used: readonly Look[]): PickedLook | null;
 }
 
+// ------------------------------------------------------------------------------------------------ the design judge
+
+/** What each kind of moat asks of the look's mood: a compliance product wants to read as safe, a workflow tool as precise. */
+const MOAT_MOODS: [RegExp, string[]][] = [
+  [/\b(compliance|regulat\w*|audit|certif\w*|secur\w*|privacy|legal|trust\w*)\b/i, ["trustworthy", "serious", "calm", "clear"]],
+  [/\b(workflow|automat\w*|integrat\w*|api|data|speed|fast|accura\w*|template\w*|calculat\w*)\b/i, ["precise", "technical", "clean", "modern"]],
+  [/\b(communit\w*|network|marketplace|members?|social)\b/i, ["friendly", "approachable", "optimistic"]],
+  [/\b(brand|design|craft|creative|beautiful|taste)\b/i, ["premium", "expressive", "soft"]],
+];
+const SAAS_TAGS = ["billing-toggle", "3-tier", "usage-based", "comparison", "social-proof", "logos", "testimonials", "enterprise"];
+const LICENSED_TAGS = ["licence", "one-time", "free-preview", "key-entry", "unlock", "gate", "offer"];
+
+export interface Fit {
+  score: number;
+  why: string;
+}
+
+/**
+ * How well one of the three directions serves what the idea sells: sections made for its model (a licence card and a free-preview split for a
+ * licensed tool; tiers, a billing toggle and proof for a subscription), tags that echo its moat, and a mood that suits what the moat is. Plain code,
+ * so choosing costs nothing and gives the same answer twice. The first direction (the best fit for the request) wins ties.
+ */
+export function commercialFit(bank: Bank, idea: Pick<Idea, "monetizationModel" | "valueMoat">, d: BankDirection): Fit {
+  const cards = d.look.patterns.flatMap((id) => bank.patterns.filter((c) => c.id === id));
+  const model = idea.monetizationModel;
+  const wanted = model === "licensed_tool" ? LICENSED_TAGS : SAAS_TAGS;
+  const made = cards.filter((c) => c.models.includes(model) && !c.models.includes("general")).length;
+  const hits = new Set(cards.flatMap((c) => c.tags.filter((t) => wanted.includes(t))));
+  const sells = cards.some((c) => (model === "licensed_tool" ? c.tags.includes("licence") : c.slot === "pricing"));
+  const moat = (idea.valueMoat ?? "").toLowerCase();
+  const palette = bank.palettes.find((p) => p.id === d.look.palette);
+  const mood = new Set((palette?.mood ?? "").toLowerCase().split(/[^a-z]+/).filter(Boolean));
+  const wantedMoods = new Set(MOAT_MOODS.filter(([re]) => re.test(moat)).flatMap(([, m]) => m));
+  const moodHits = [...wantedMoods].filter((m) => mood.has(m));
+  const echo = new Set(cards.flatMap((c) => c.tags).filter((t) => t.length > 3 && moat.includes(t.replace(/-/g, " "))));
+  const score =
+    Math.min(2, 0.8 * made) + Math.min(2, 0.4 * hits.size) + (sells ? 1 : -1.5) + Math.min(1.5, 0.5 * moodHits.length) + Math.min(0.8, 0.4 * echo.size) + (d.n === 1 ? 0.3 : 0);
+  const bits = [
+    made > 0 ? `${made} section${made > 1 ? "s" : ""} made for a ${model === "licensed_tool" ? "licensed tool" : "subscription"}` : "",
+    sells ? (model === "licensed_tool" ? "a licence block" : "a pricing block") : "no place to sell",
+    moodHits.length ? `a ${moodHits.slice(0, 2).join(", ")} mood for its moat` : "",
+  ].filter(Boolean);
+  return { score: Math.round(score * 100) / 100, why: bits.join("; ") };
+}
+
+/** The strongest direction for the idea. Ties go to the earlier (better request fit). */
+export function judgeDirections(bank: Bank, idea: Pick<Idea, "monetizationModel" | "valueMoat">, dirs: BankDirection[]): { index: number; fits: Fit[] } {
+  const fits = dirs.map((d) => commercialFit(bank, idea, d));
+  let index = 0;
+  fits.forEach((f, i) => {
+    if (f.score > fits[index]!.score + 1e-9) index = i;
+  });
+  return { index, fits };
+}
+
 export function ventureLooks(o: { bank?: Bank; historyFile?: string; surface?: Surface } = {}): LookService {
   return {
     pick(idea, run, used) {
       const bank = o.bank ?? loadBank();
       const file = o.historyFile ?? defaultVentureHistory();
-      const look = selectLook(bank, {
+      const input = {
         seed: `${run}|${idea.id}`,
         productId: matchProduct(idea),
         surface: idea.surface ?? o.surface ?? "responsive",
         model: idea.monetizationModel,
         domain: `${idea.name} ${idea.oneLiner} ${idea.audience}`,
         recent: [...used, ...readRecent(file)],
-      });
+      } as const;
+      // Three distinct directions; the design judge takes the one that best serves how this idea earns and what protects it.
+      const dirs = selectDirections(bank, input);
+      let look: Look | null;
+      if (dirs) {
+        const { index, fits } = judgeDirections(bank, idea, dirs);
+        const w = dirs[index]!;
+        const others = dirs.filter((_, i) => i !== index).map((d) => `${d.n}. ${d.card.why}`).join(" ");
+        look = { ...w.look, chosen: { n: w.n, of: dirs.length, role: w.role, why: `${w.card.why} Judged best for a ${idea.monetizationModel === "licensed_tool" ? "licensed tool" : "subscription"} (${fits[index]!.score}): ${fits[index]!.why || "closest fit"}. Others: ${others}`.slice(0, 900) } };
+      } else look = selectLook(bank, input);
       if (!look) return null;
       const pin = pinOf(bank, look);
       if (!pin) return null;

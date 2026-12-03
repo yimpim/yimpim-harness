@@ -2129,3 +2129,69 @@ test("the Build Judge holds a build to its pin: a page that uses it passes, one 
   assert.match(text, /cream or parchment background and a forest-green accent and serif headings/);
   assert.match(text, /data-pattern/);
 });
+
+// ------------------------------------------------------------------------------------------------ the design judge and the surface gate
+
+import { commercialFit, judgeDirections } from "../src/venture/look.js";
+import { selectDirections } from "../src/uiBank.js";
+
+test("an app-store hero is only offered to a mobile product, never to a site that is merely responsive", () => {
+  const bank = loadBank();
+  const appOnly = (id: string): boolean => bank.patterns.find((c) => c.id === id)!.tags.some((t) => ["mobile-app", "store-buttons", "phone-frame"].includes(t));
+  for (const domain of ["dark snail breeder", "a website for a dog groomer", "invoicing tool for plumbers", "online shop for trading cards", "zxqv"]) {
+    for (let i = 0; i < 60; i++) {
+      for (const d of selectDirections(bank, { seed: `g${i}`, domain })!) assert.ok(!d.look.patterns.some(appOnly), `${domain} #${i} got an app-store section`);
+    }
+  }
+  let offered = 0;
+  for (let i = 0; i < 80; i++) for (const d of selectDirections(bank, { seed: `m${i}`, domain: "a mobile app for tracking habits, on ios and android" })!) if (d.look.patterns.some(appOnly)) offered++;
+  assert.ok(offered > 0, "a mobile app request can still get it");
+  const phone = selectDirections(bank, { seed: "p", domain: "habit tracker", surface: "mobile" });
+  assert.ok(phone && phone.length === 3);
+});
+
+test("the design judge takes the direction that best serves how the idea earns, and says why", () => {
+  const bank = loadBank();
+  let licensedWins = 0;
+  let subWins = 0;
+  for (let i = 0; i < 40; i++) {
+    const dirs = selectDirections(bank, { seed: `j${i}`, domain: "invoice tool", model: "licensed_tool" })!;
+    const lic = { monetizationModel: "licensed_tool" as const, valueMoat: "a license key tied to one organisation, plus a capped free preview" };
+    const { index, fits } = judgeDirections(bank, lic, dirs);
+    assert.equal(fits.length, 3);
+    assert.ok(fits[index]!.score >= Math.max(...fits.map((f) => f.score)) - 1e-9, "the winner has the top score");
+    const winner = dirs[index]!.look.patterns.map((id) => bank.patterns.find((c) => c.id === id)!);
+    const other = dirs.filter((_, k) => k !== index).map((d) => d.look.patterns.map((id) => bank.patterns.find((c) => c.id === id)!));
+    if (winner.some((c) => c.tags.includes("licence")) || other.every((o) => !o.some((c) => c.tags.includes("licence")))) licensedWins++;
+    const sub = judgeDirections(bank, { monetizationModel: "saas", valueMoat: "live compliance rules updated weekly" }, dirs);
+    const hasPricing = (k: number): boolean => dirs[k]!.look.patterns.some((id) => bank.patterns.find((c) => c.id === id)!.slot === "pricing");
+    if (hasPricing(sub.index) || [0, 1, 2].every((k) => !hasPricing(k))) subWins++;
+  }
+  assert.equal(licensedWins, 40, "a licensed tool's winner has a licence block whenever any direction does");
+  assert.equal(subWins, 40, "a subscription's winner has a pricing block whenever any direction does");
+  // a moat that is about being safe prefers a calm, trustworthy palette over a loud one
+  const dirs = selectDirections(bank, { seed: "mood", domain: "audit tool", model: "saas" })!;
+  const safe = dirs.map((d) => commercialFit(bank, { monetizationModel: "saas", valueMoat: "audit trail and compliance you can trust" }, d).score);
+  const plain = dirs.map((d) => commercialFit(bank, { monetizationModel: "saas", valueMoat: "x" }, d).score);
+  assert.notDeepEqual(safe, plain, "the moat changes the scoring");
+  // ties go to the first (best request fit)
+  const same = judgeDirections(bank, { monetizationModel: "saas", valueMoat: "" }, [dirs[0]!, { ...dirs[0]!, n: 2 }]);
+  assert.equal(same.index, 0);
+});
+
+test("a venture idea gets the judge's pick of three: pinned, noted as chosen, and only the winner enters the history", () => {
+  const bank = loadBank();
+  const history = path.join(tmp(), "h.jsonl");
+  const svc = ventureLooks({ historyFile: history });
+  const idea = tinyIdea("KeyTool", { monetizationModel: "licensed_tool", valueMoat: "a license key tied to one organisation, plus a capped free preview" });
+  const r = svc.pick(idea, "run-j", [])!;
+  assert.ok(r.look.chosen && r.look.chosen.of === 3 && r.look.chosen.n >= 1 && r.look.chosen.n <= 3);
+  assert.match(r.look.chosen!.why, /Judged best for a licensed tool/);
+  assert.equal(fs.readFileSync(history, "utf8").split("\n").filter(Boolean).length, 1, "one look recorded, not three");
+  const pin = JSON.parse(r.files[BANK_PIN_FILE]!);
+  assert.equal(pin.look.chosen.n, r.look.chosen!.n, "the pin carries who won");
+  assert.ok(bank.palettes.some((p) => p.id === r.look.palette));
+  // the same idea in the same run is judged the same way
+  const again = ventureLooks({ historyFile: path.join(tmp(), "h2.jsonl") }).pick(idea, "run-j", [])!;
+  assert.equal(again.look.palette, r.look.palette);
+});

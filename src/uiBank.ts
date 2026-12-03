@@ -222,6 +222,8 @@ export interface Look {
   version: 1;
   /** The traits that shaped this look, strongest first. */
   traits?: string[];
+  /** Set when this look was picked from three directions: which one, of how many, and why it won. */
+  chosen?: { n: number; of: number; role: string; why: string };
   /** The kinds this look was chosen for, most important first. */
   kinds?: string[];
   seed: string;
@@ -405,6 +407,8 @@ export function selectLook(bank: Bank, input: LookInput): Look | null {
   // palette
   const lastAccents = recent.slice(0, 3).map((l) => bank.palettes.find((p) => p.id === l.palette)?.roles.accent).filter((x): x is string => !!x).map((h) => hexToOklch(h).h);
   const av = input.avoid ?? {};
+  // App-store sections (a phone frame with store badges) belong to a mobile product, never to a site that only happens to be responsive.
+  const appIntent = surface === "mobile" || TW.has("mobile");
   const palette = best(bank.palettes, (p) => {
     if (av.palettes?.includes(p.id) || (av.mode && p.mode !== av.mode)) return -Infinity;
     const fit = p.fit.reduce((n, k) => n + (W.get(k) ?? 0), 0);
@@ -439,11 +443,12 @@ export function selectLook(bank: Bank, input: LookInput): Look | null {
   const chosen: PatternCard[] = [];
   for (const slot of slotsFor(surface, model, kinds)) {
     const pick = best(
-      bank.patterns.filter((c) => slot.from.includes(c.slot) && (SURFACE_OK[surface].includes(c.surface) || (slot.name === "drawer" && c.surface === "mobile" && surface !== "web")) && (c.models.includes(model) || c.models.includes("general")) && (!slot.need || slot.need(c)) && !chosen.some((x) => x.id === c.id) && !(av.structure?.includes(c.id) && STRUCTURE_SLOTS.includes(c.slot))),
+      bank.patterns.filter((c) => slot.from.includes(c.slot) && (SURFACE_OK[surface].includes(c.surface) || (slot.name === "drawer" && c.surface === "mobile" && surface !== "web")) && (c.models.includes(model) || c.models.includes("general")) && (!slot.need || slot.need(c)) && !chosen.some((x) => x.id === c.id) && !(av.structure?.includes(c.id) && STRUCTURE_SLOTS.includes(c.slot)) && (appIntent || !APP_ONLY.some((t) => c.tags.includes(t)))),
       (c) => {
         let sc = Math.min(3, 1.5 * c.kinds.reduce((n, k) => n + (W.get(k) ?? 0), 0));
         sc += Math.min(1.8, traitDefs.reduce((n, { t, weight }) => n + 0.45 * weight * t.tags.filter((g) => c.tags.includes(g)).length, 0));
         sc = Math.min(2.4, sc);
+        if (TW.has("mobile") && APP_ONLY.some((t) => c.tags.includes(t))) sc += 2.2;
         sc -= 3 * age((l) => l.patterns.includes(c.id));
         if (av.patterns?.includes(c.id)) sc -= 2.5;
         if (c.serif && !serifOk) sc -= 3;
@@ -457,6 +462,7 @@ export function selectLook(bank: Bank, input: LookInput): Look | null {
   return { version: 1, traits: [...TW.keys()].slice(0, 6), kinds: [...W.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k).slice(0, 3), seed: input.seed, at: new Date().toISOString(), palette: palette.id, pairing: pairing.id, patterns: chosen.map((c) => c.id), surface, model, productId: input.productId ?? null, allowSerif: serifOk };
 }
 
+const APP_ONLY = ["mobile-app", "store-buttons", "phone-frame"];
 const STRUCTURE_SLOTS = ["nav", "hero", "shell"];
 
 function best<T>(items: readonly T[], score: (t: T) => number): T | undefined {

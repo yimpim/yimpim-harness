@@ -310,6 +310,18 @@
    "tags": []
   },
   {
+   "id": "mobile",
+   "label": "A mobile app is the product",
+   "words": "\\b(mobile apps?|phone apps?|ios|android|iphone|app store|play store|native apps?|apps? for (?:ios|android|phones?))\\b",
+   "kinds": {},
+   "moods": [],
+   "mode": null,
+   "tags": [
+    "mobile-app",
+    "phone-frame"
+   ]
+  },
+  {
    "id": "sport",
    "label": "Sport and fitness",
    "words": "\\b(gym|fitness|yoga|pilates|running|cycling|sports?|clubs?|coach\\w*|personal trainers?)\\b",

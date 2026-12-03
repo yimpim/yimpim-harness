@@ -164,3 +164,19 @@ test("a follow-up task that worked writes the board again and tells the phone; o
   assert.equal(board.screens.length, 2);
   assert.ok(events.includes("handoff_ready"));
 });
+
+test("a pinned look appears on the board with who won the choice of three and why; a build without one has none", async () => {
+  const { ventureLooks } = await import("../src/venture/look.js");
+  const { prepareWorkspace } = await import("../src/venture/sandbox.js");
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "index.html"), SAAS_PAGE);
+  const none = await buildBoard({ candidate: candidate(), dir, runId: "r", rollup, screenshot: false });
+  assert.equal(none.design.look, undefined);
+  const picked = ventureLooks({ historyFile: path.join(tmp(), "h.jsonl") }).pick(candidate().idea, "run-b", [])!;
+  prepareWorkspace(dir, "brief", { files: picked.files, brief: picked.brief });
+  const board = await buildBoard({ candidate: candidate(), dir, runId: "r", rollup, screenshot: false });
+  assert.ok(board.design.look && board.design.look.sections.length > 0);
+  assert.equal(board.design.look!.chosen!.of, 3);
+  assert.match(board.design.look!.chosen!.why, /Judged best/);
+  assert.ok(JSON.stringify(board).length < MAX_BOARD_BYTES);
+});
