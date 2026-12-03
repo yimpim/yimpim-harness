@@ -17,8 +17,9 @@ import { checkGrounding, keywordQuery, verifyQuotes, type Alternative, type Evid
 import { DEFAULT_DOMAINS, TURN_RESERVE, estimateToolFees, normalizeWeb, scoutTools, topUp, type WebResult } from "./scout.js";
 import { ensureAdjacent, MAX_USERS_FOR_GOAL, UNPROVEN_WTP_CAP, usersForGoal, addToBlacklist, emptyBlacklist, namesIncumbent, parseAngle, firstJson, numberIdeas, parseCaseReply, parseChecks, parseIdeas, parseQueries, parseScores, rankIdeas, stageLimits, type Idea, type Ranked } from "./funnel.js";
 import { braveToEvidence, cleanSite } from "./brave.js";
-import { ANGLES, ANGLE_SYSTEM, angleInput, blacklistText, CASE_SYSTEM, DOSSIER_SYSTEM, GENERATE_SYSTEM, RESEARCH_PLAN_SYSTEM, caseInput, researchPlanInput, JUDGE_SYSTEM, LAUNCH_SYSTEM, QUERY_SYSTEM, WEB_SCOUT_SYSTEM, brief, buildTask, critique, generate, judgeInput, launchInput, queryPlan, webScout } from "./prompts.js";
+import { fixTask, ANGLES, ANGLE_SYSTEM, angleInput, blacklistText, CASE_SYSTEM, DOSSIER_SYSTEM, GENERATE_SYSTEM, RESEARCH_PLAN_SYSTEM, caseInput, researchPlanInput, JUDGE_SYSTEM, LAUNCH_SYSTEM, QUERY_SYSTEM, WEB_SCOUT_SYSTEM, brief, buildTask, critique, generate, judgeInput, launchInput, queryPlan, webScout } from "./prompts.js";
 import type { BuildResult, SweepResult } from "./sandbox.js";
+import type { BuildVerdict } from "./buildJudge.js";
 
 type Role = "PLANNER" | "ADVISOR" | "JUDGE";
 
@@ -72,6 +73,9 @@ export interface ResearchPlan {
   brave?: { perIdea: number; maxSearches: number; costPerSearch: number; /** Searches per round that put posts in the pool before any idea is written. */ poolSearches?: number; /** How much of each retrieved page is kept as a post. */ maxText?: number };
 }
 
+/** The least left of an idea's allowance worth spending on one repair pass. */
+const MIN_REPAIR = 0.25;
+
 export interface Deps {
   /** Polled between steps and while a build runs: a reason to stop now (a person pressed Stop), or nothing. Whatever is already built stays. */
   stopReason?(): string | undefined;
@@ -98,6 +102,8 @@ export interface Deps {
   alternatives(query: string): Promise<Alternative[]>;
   build(o: { dir: string; brief: string; task: string; limitUsd: number; shouldStop: (spentHere: number) => string | undefined; onLine: (line: string) => void }): Promise<BuildResult>;
   sweep(dir: string): SweepResult;
+  /** The Build Judge's hard check of a finished build: does the pricing and copy agree with how it works? Left out, builds are not judged. */
+  judge?(idea: Idea, dir: string): BuildVerdict;
   log(line: string): void;
 }
 
@@ -734,7 +740,31 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       writeBuildToLedger(ledger, idea.id, built);
       feed.emit({ type: "role", role: "builder", state: "end", idea: c.slug });
       live.delete(idea.id);
-      pool.finish(cap, built.spent);
+      let spentHere = built.spent;
+      // The Build Judge: copy and price must agree with how the product works. One repair pass with what is left of this idea's allowance.
+      if (built.ok && deps.judge) {
+        let verdict = deps.judge(idea, dir);
+        if (!verdict.ok) {
+          const left = cap - spentHere;
+          deps.log(`[VENTURE] ${idea.name}: the Build Judge found ${verdict.issues.length} contradiction${verdict.issues.length === 1 ? "" : "s"} between its pricing and how it works.`);
+          feed.emit({ type: "build_judged", idea: c.slug, ok: false, issues: verdict.issues.length });
+          if (left >= MIN_REPAIR) {
+            const fixed = await deps.build({ dir, brief: brief(idea), task: fixTask(idea, verdict.issues), limitUsd: left, shouldStop: (n) => deps.stopReason?.() ?? (budget.spent + total() + n >= budget.cap - limits.launch ? "the part of the budget set aside for building is used up" : undefined), onLine: (line) => log.push(line) });
+            budget.add(fixed.spent, `build:${idea.id}`);
+            writeBuildToLedger(ledger, idea.id, fixed);
+            spentHere += fixed.spent;
+            built.spent = spentHere;
+            verdict = fixed.ok ? deps.judge(idea, dir) : { ok: false, issues: verdict.issues };
+          }
+          if (!verdict.ok) {
+            built.ok = false;
+            built.stopped = `the Build Judge rejected it: ${verdict.issues[0]}`;
+            writeSafe(path.join(dir, "BUILD_JUDGE.md"), judgeReport(verdict.issues));
+          }
+        }
+        feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length });
+      }
+      pool.finish(cap, spentHere);
       writeSafe(path.join(dir, ".venture", "build.log"), log.join("\n"));
       const sweep = deps.sweep(dir);
       deps.log(`[VENTURE] ${idea.name}: ${built.ok ? "built" : `stopped (${built.stopped ?? `exit ${built.exitCode}`})`} for ${usd(built.spent)}.`);
@@ -805,6 +835,10 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
   emitCost(feed, runDir);
   return finish(result, runDir, opts, budget, deps, reason, summaryName);
 }
+
+/** What is left in a rejected build's folder to say why. */
+const judgeReport = (issues: readonly string[]): string =>
+  ["# Build Judge", "", "Rejected: the pricing or copy contradicts how the product works.", "", ...issues.map((x) => `- ${x}`), ""].join("\n");
 
 /** The ledger's two totals, written to the feed. */
 function emitCost(feed: Feed, runDir: string): void {

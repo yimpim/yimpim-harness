@@ -2,6 +2,7 @@
  * `npm run venture -- --budget 20 --ideas 6 --survivors 2 --topic "optional seed"`
  * An experiment beside the harness: it uses the harness's roles, client and cost reports, and nothing of its task state.
  */
+import fs from "node:fs";
 import path from "node:path";
 import { resolveConfig } from "../settings.js";
 import { OpenRouterClient } from "../openrouter.js";
@@ -11,6 +12,7 @@ import { asWorker, runLabeledCompletion } from "../agentLoop.js";
 import { pickJudges } from "../commandPanel.js";
 import { allowEnvNames } from "../outputRedaction.js";
 import { costOf } from "./budget.js";
+import { judgeBuild } from "./buildJudge.js";
 import { buildPrototype, prepareWorkspace, sweepWorkspace } from "./sandbox.js";
 import { findAlternatives, gatherEvidence } from "./evidence.js";
 import { DEFAULT_DOMAINS, extractResults, loadLocalEvidence } from "./scout.js";
@@ -267,10 +269,12 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
       return () => listeners.delete(cb);
     },
     build: (o) => {
-      prepareWorkspace(o.dir, o.brief);
+      // A repair pass works in the folder the first pass built: only a new folder is set up.
+      if (!fs.existsSync(path.join(o.dir, ".git"))) prepareWorkspace(o.dir, o.brief);
       return buildPrototype(o);
     },
     sweep: sweepWorkspace,
+    judge: (idea, dir) => judgeBuild(idea, dir),
     log: (line) => console.log(line),
   };
   let link: VentureLink | null = null;

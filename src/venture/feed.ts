@@ -14,6 +14,7 @@ export type FeedEvent =
   | { type: "idea_cleared_bar"; idea: string; name: string; round: number }
   | { type: "build_started"; idea: string; floor: number; allowance: number }
   | { type: "build_finished"; idea: string; floor: number; ok: boolean; cost: number }
+  | { type: "build_judged"; idea: string; ok: boolean; issues: number }
   | { type: "cost"; discovery: number; build: Record<string, number> }
   | { type: "investment"; amount: number; cap: number }
   | { type: "role"; role: "scout" | "inventor" | "judge" | "builder" | "launch_writer"; state: "start" | "end"; idea?: string }

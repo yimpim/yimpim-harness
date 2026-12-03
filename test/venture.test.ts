@@ -82,8 +82,8 @@ test("posts are fetched from the public APIs, cleaned, numbered and never repeat
 
 // ------------------------------------------------------------------------------------------------ funnel
 
-const idea = (name: string, paid = true): Idea => ({ id: name.toLowerCase(), name, oneLiner: "", audience: "a", painPoint: "p", evidence: [], businessCase: { buyer: "b", payEvidence: [], payVerified: paid, adjacent: "", adjacentEvidence: [], scenario: "", reach: "", economics: "", risks: "", firstTest: "" }, sources: [], alternatives: [], pricing: "$9", mvpScope: "", demo: "" });
-const score = (f: number, w: number, d: number): Score => ({ feasibility: f, willingnessToPay: w, differentiation: d, note: "weak" });
+const idea = (name: string, paid = true): Idea => ({ id: name.toLowerCase(), name, oneLiner: "", audience: "a", painPoint: "p", evidence: [], businessCase: { buyer: "b", payEvidence: [], payVerified: paid, adjacent: "", adjacentEvidence: [], scenario: "", reach: "", economics: "", risks: "", firstTest: "" }, sources: [], alternatives: [], monetizationModel: "saas", valueMoat: "live rule updates", pricing: "$9", mvpScope: "", demo: "" });
+const score = (f: number, w: number, d: number): Score => ({ feasibility: f, willingnessToPay: w, differentiation: d, moat: "real", note: "weak" });
 
 test("only ideas that clear the bar survive, the best first, and an unscored idea never does", () => {
   const ideas = [idea("Alpha"), idea("Bravo"), idea("Charlie"), idea("Delta")];
@@ -117,7 +117,7 @@ test("scores are the judges' mean and held to 1 to 10, and an unreadable reply s
 
 test("ideas and search phrases are read from a reply; an idea may have no quotes; a repeat or an earlier name is not kept", () => {
   const cite = [{ id: "E1", quote: "a quote long enough to check" }];
-  const reply = JSON.stringify({ ideas: [{ name: "Quote Maker", painPoint: "slow quotes", audience: "plumbers", evidence: cite }, { name: "Permit Filer", painPoint: "forms by hand", audience: "septic contractors" }, { name: "quote maker", painPoint: "again", audience: "y", evidence: cite }, { name: "Old One", painPoint: "p", audience: "z", evidence: cite }, { name: "No pain", audience: "x" }] });
+  const reply = JSON.stringify({ ideas: [{ name: "Quote Maker", monetizationModel: "saas", valueMoat: "live rate tables", pricing: "$19/month", painPoint: "slow quotes", audience: "plumbers", evidence: cite }, { name: "Permit Filer", monetizationModel: "saas", valueMoat: "live permit rules", pricing: "$19/month", painPoint: "forms by hand", audience: "septic contractors" }, { name: "quote maker", monetizationModel: "saas", valueMoat: "x", pricing: "$19/month", painPoint: "again", audience: "y", evidence: cite }, { name: "Old One", monetizationModel: "saas", valueMoat: "x", pricing: "$19/month", painPoint: "p", audience: "z", evidence: cite }, { name: "No pain", audience: "x" }] });
   const found = parseIdeas(reply);
   assert.equal(found.length, 4, "an idea with no quotes is kept (it rests on reasoning); one with no pain point or audience is not");
   assert.deepEqual(numberIdeas([found], 5, new Set(["old-one"])).map((i) => i.id), ["quote-maker", "permit-filer"]);
@@ -132,7 +132,7 @@ const QUOTE_A = "I spend three hours every Sunday copying supplier price changes
 const QUOTE_B = "redo the margin on 400 products by hand";
 const PAY_QUOTE = "I would pay for something that just tells me which of my products lost money after fees last month";
 const ideaJson = (names: string[], grounded = true, ids = ["E1", "E2"], pays = true) =>
-  JSON.stringify({ ideas: names.map((name) => ({ businessCase: { buyer: "shop owners who price by hand", payEvidence: pays ? [{ id: ids[3] ?? ids[0], quote: PAY_QUOTE }] : [{ id: ids[0], quote: "people will certainly pay a great deal for this kind of thing" }], reach: "small shop communities in the posts", economics: "assumption: 40 shops x $9 = $360 a month", risks: "free spreadsheets", firstTest: "ask ten shop owners" }, name, oneLiner: `${name} for small shops`, audience: "shop owners", painPoint: `${name} takes hours`, evidence: grounded ? [{ id: ids[0], quote: QUOTE_A }, { id: ids[1], quote: QUOTE_B }] : [{ id: "E1", quote: "something nobody wrote anywhere at all" }, { id: "E2", quote: "another invented sentence about the market" }], pricing: "$9/month", mvpScope: "one page", demo: "enter numbers, get a result" })) });
+  JSON.stringify({ ideas: names.map((name) => ({ monetizationModel: "saas", valueMoat: "live rule updates kept on a server", businessCase: { buyer: "shop owners who price by hand", payEvidence: pays ? [{ id: ids[3] ?? ids[0], quote: PAY_QUOTE }] : [{ id: ids[0], quote: "people will certainly pay a great deal for this kind of thing" }], reach: "small shop communities in the posts", economics: "assumption: 40 shops x $9 = $360 a month", risks: "free spreadsheets", firstTest: "ask ten shop owners" }, name, oneLiner: `${name} for small shops`, audience: "shop owners", painPoint: `${name} takes hours`, evidence: grounded ? [{ id: ids[0], quote: QUOTE_A }, { id: ids[1], quote: QUOTE_B }] : [{ id: "E1", quote: "something nobody wrote anywhere at all" }, { id: "E2", quote: "another invented sentence about the market" }], pricing: "$9/month", mvpScope: "one page", demo: "enter numbers, get a result" })) });
 const kitReply = JSON.stringify({
   posts: [{ community: "r/smallbusiness", title: "Feedback wanted", body: `I built this. My key is ${FAKE_KEY} (oops). [LINK]`, checkRules: "no links in titles" }],
   emails: [{ subject: "A quick tool", body: "Hello", sendAfterDays: 0 }],
@@ -165,7 +165,7 @@ function harness(plan: Plan, over: Partial<Deps> = {}) {
       if (o.role === "JUDGE") {
         const r = plan.rounds[Math.min(round - 1, plan.rounds.length - 1)]!;
         const ids = [...o.user.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1]!);
-        return JSON.stringify({ scores: ids.map((id) => ({ id, feasibility: r.scores[0], willingnessToPay: r.scores[1], differentiation: r.scores[2], note: `weakest point of ${id}` })) });
+        return JSON.stringify({ scores: ids.map((id) => ({ id, feasibility: r.scores[0], willingnessToPay: r.scores[1], differentiation: r.scores[2], moat: "real", note: `weakest point of ${id}` })) });
       }
       if (o.system.includes("research note")) return "The posts show a real weekly chore. Ask five shop owners what they pay for today.";
       return kitReply;
@@ -411,12 +411,12 @@ test("an idea with no verified quote of anyone paying can still pass on reasonin
   assert.match(by("Shaky").killReason!, /Below the bar of 6; weakest on differentiation/);
 });
 
-test("the paying users needed for about 500 dollars a month are read from the price, and a one-off or unreadable price gives none", () => {
+test("the paying users needed for about 500 dollars a month are read from the price, a one-time license is sales a month, and an unreadable price gives none", () => {
   assert.equal(usersForGoal("$9/month"), 56);
   assert.equal(usersForGoal("$29 per month for the whole shop"), 18);
   assert.equal(usersForGoal("$99 a year"), 61);
   assert.equal(usersForGoal("12 USD monthly"), null, "only a dollar sign is read");
-  assert.equal(usersForGoal("$49 one-time"), null);
+  assert.equal(usersForGoal("$49 one-time"), 11, "a one-time license is sales a month");
   assert.equal(usersForGoal("free with ads"), null);
   assert.equal(usersForGoal("$1/month"), 500);
 });
@@ -1055,6 +1055,8 @@ function nicheHarness(ideas: Record<string, unknown>[], extra: Partial<Deps> = {
   return { ...h, judged, generated };
 }
 const niche = (name: string, over: Record<string, unknown> = {}) => ({
+  monetizationModel: "saas",
+  valueMoat: "live permit-rule updates kept on a server",
   name,
   oneLiner: `${name} for one trade`,
   audience: "county septic contractors",
@@ -1820,4 +1822,172 @@ test("the budget can be raised only by what a person put in", () => {
   assert.equal(pool.start(1, 2), 0);
   pool.invest(3);
   assert.ok(pool.start(1, 2) > 2);
+});
+
+// ------------------------------------------------------------------------------------------------ business model: saas or licensed_tool
+
+import { enforceModel, parseIdeasChecked, pricingFits, readModel } from "../src/venture/funnel.js";
+import { judgeSite } from "../src/venture/buildJudge.js";
+import { BUILD_JUDGE_RUBRIC, buildTask, fixTask, GENERATE_SYSTEM as GEN_PROMPT, JUDGE_SYSTEM as JUDGE_TEXT, LAUNCH_SYSTEM, brief as briefOf } from "../src/venture/prompts.js";
+
+const SAAS_PAGE = `<header>Workspace: Acme Dealers · Account: demo@acme</header><span>Rules v2026.12 · synced</span>
+<label><input type="checkbox" checked> Interactive Demo Sandbox</label><section id="audit">Audit log kept by the server</section><script src="api.js"></script>`;
+const LICENSED_PAGE = `<h1>Batch Tool</h1><p>License $99 one-time. Free preview: first 5 rows only.</p><label>Dealer ID <input></label><label>License key <input></label>
+<button>Try Sample License Key</button><button id="export">Export all rows</button>`;
+const LICENSED_JS = `function verifyLicense(dealerId, key) { return checksum(dealerId) === key; } let unlocked = false; function exportAll() { if (!unlocked) return; }`;
+const site = (page: string, scripts = "", readme = "") => ({ all: page + scripts + readme, page, scripts, readme });
+const saasIdea = (over: Partial<Idea> = {}): Idea => ({ ...idea("Filer"), monetizationModel: "saas", valueMoat: "live schema updates and filing through the regulator's API", pricing: "$29/month", ...over });
+
+test("every idea must say how it earns money, what its moat is, and price itself the way that model is sold", () => {
+  const base = { name: "T", painPoint: "p", audience: "a" };
+  const reply = JSON.stringify({
+    ideas: [
+      { ...base, name: "Good Saas", monetizationModel: "saas", valueMoat: "live schema updates", pricing: "$29/month" },
+      { ...base, name: "No Model", valueMoat: "x", pricing: "$29/month" },
+      { ...base, name: "No Moat", monetizationModel: "saas", pricing: "$29/month" },
+      { ...base, name: "Cloud License", monetizationModel: "licensed_tool", valueMoat: "capped preview and license key by dealer ID", pricing: "$19/month" },
+      { ...base, name: "Open License", monetizationModel: "licensed_tool", valueMoat: "it is fast", pricing: "$99 one-time" },
+      { ...base, name: "Good License", monetizationModel: "licensed_tool", valueMoat: "preview capped at 5 rows; license key tied to a dealer ID", pricing: "$99 one-time" },
+      { ...base, name: "One Time Saas", monetizationModel: "saas", valueMoat: "team seats", pricing: "$99 one-time" },
+    ],
+  });
+  const { ideas, rejected } = parseIdeasChecked(reply);
+  assert.deepEqual(ideas.map((i) => i.name), ["Good Saas", "Good License"]);
+  assert.equal(ideas[1]!.monetizationModel, "licensed_tool");
+  const why = Object.fromEntries(rejected.map((r) => [r.name, r.reason]));
+  assert.match(why["No Model"]!, /did not say how it makes money/);
+  assert.match(why["No Moat"]!, /server-side value/);
+  assert.match(why["Cloud License"]!, /not a monthly subscription/);
+  assert.match(why["Open License"]!, /license gate/);
+  assert.match(why["One Time Saas"]!, /monthly or yearly/);
+  assert.equal(readModel("Licensed Tool"), "licensed_tool");
+  assert.equal(readModel("SaaS"), "saas");
+  assert.equal(readModel("freemium"), null);
+  assert.ok(pricingFits("licensed_tool", "$49/year").ok);
+  assert.ok(!pricingFits("licensed_tool", "$9 / month").ok);
+});
+
+test("a subscription with no server-side moat becomes a licensed tool at the judge's price, or fails the bar", () => {
+  const sc = (over: Partial<Score>): Score => ({ ...score(8, 8, 8), ...over });
+  const none = sc({ moat: "none", modelVerdict: "licensed_tool", licensePricing: "$99 one-time" });
+  const moved = enforceModel(saasIdea(), [none, sc({ moat: "none" })]);
+  assert.equal(moved.failure, undefined);
+  assert.equal(moved.idea.monetizationModel, "licensed_tool");
+  assert.equal(moved.idea.reclassifiedFrom, "saas");
+  assert.equal(moved.idea.pricing, "$99 one-time");
+  assert.match(moved.idea.valueMoat, /license/i, "it gets a gate to build");
+  assert.match(enforceModel(saasIdea(), [sc({ moat: "none" })]).failure ?? "", /no server-side value/);
+  assert.match(enforceModel(saasIdea(), [sc({ moat: "none", modelVerdict: "licensed_tool", licensePricing: "$9/month" })]).failure ?? "", /no server-side value/, "a monthly licence price is no proposal");
+  assert.match(enforceModel(saasIdea(), [{ ...score(9, 9, 9), moat: undefined }]).failure ?? "", /No judge said/);
+  assert.equal(enforceModel(saasIdea(), [sc({ moat: "real" }), sc({ moat: "real" }), sc({ moat: "none" })]).failure, undefined, "one doubter of three is not a majority");
+  assert.match(enforceModel(saasIdea(), [sc({ moat: "real" }), sc({ moat: "none" })]).failure ?? "", /no server-side value/, "a tie is not trusted");
+  assert.match(enforceModel(saasIdea({ monetizationModel: "licensed_tool", valueMoat: "preview and license key", pricing: "$9/month" }), [sc({})]).failure ?? "", /contradicts its model/);
+
+  const ranked = rankIdeas([saasIdea({ id: "a", name: "A" }), saasIdea({ id: "b", name: "B" })], [new Map([["a", sc({ moat: "none" })], ["b", sc({ moat: "real" })]])], 2, 6);
+  assert.equal(ranked.find((r) => r.idea.id === "a")!.survived, false, "scores 8/8/8 would clear the bar, the missing moat does not");
+  assert.match(ranked.find((r) => r.idea.id === "a")!.killReason ?? "", /server-side value/);
+  assert.equal(ranked.find((r) => r.idea.id === "b")!.survived, true);
+  const rescued = rankIdeas([saasIdea({ id: "a", name: "A" })], [new Map([["a", none]])], 1, 6)[0]!;
+  assert.equal(rescued.survived, true);
+  assert.equal(rescued.idea.monetizationModel, "licensed_tool");
+});
+
+test("the inventor, the judges, the builder and the launch writer are all told the two models and what each must contain", () => {
+  assert.match(GEN_PROMPT, /monetizationModel is exactly one of "saas" or "licensed_tool"/);
+  assert.match(GEN_PROMPT, /cannot replicate[^]*live rule or schema updates[^]*third party's API or webhooks[^]*team seats[^]*audit trail/);
+  assert.match(GEN_PROMPT, /never a monthly subscription[^]*capped at a few rows[^]*license key tied to an organisation or dealer ID/);
+  assert.match(GEN_PROMPT, /If you cannot name a real server-side moat, the idea is a licensed_tool/);
+  assert.match(JUDGE_TEXT, /set moat to "real" or "none"[^]*modelVerdict to "licensed_tool"[^]*licensePricing/);
+  assert.match(JUDGE_TEXT, /licensed_tool idea must be priced as a one-time or yearly license/);
+  assert.match(LAUNCH_SYSTEM, /never say it runs offline[^]*never call it a subscription/);
+
+  const saas = buildTask(saasIdea({ name: "Dealer Filer" }));
+  assert.match(saas, /Never claim that it runs from a local folder, offline, or with no account or internet/);
+  assert.match(saas, /workspace and the account[^]*sync status with a version badge[^]*audit log[^]*backend API boundary/);
+  assert.match(saas, /'Interactive Demo Sandbox' toggle/);
+  assert.ok(!/THIS IS A LICENSED TOOL/.test(saas) && !/fills in a sample ID/.test(saas));
+
+  const lic = buildTask(saasIdea({ monetizationModel: "licensed_tool", pricing: "$99 one-time", valueMoat: "preview capped at 5 rows; license key tied to a dealer ID" }));
+  assert.match(lic, /never as a monthly subscription/);
+  assert.match(lic, /free preview mode that works on at most 5 rows/);
+  assert.match(lic, /Company or Dealer ID[^]*verifyLicense[^]*'Try Sample License Key' button/);
+  assert.match(lic, /prices the license as \$99 one-time/);
+  for (const t of [saas, lic]) assert.ok(t.includes(BUILD_JUDGE_RUBRIC), "the builder is told the rule it will be judged by");
+  assert.match(briefOf(saasIdea()), /Monetization model: saas[^]*Value moat: live schema updates/);
+  assert.match(fixTask(saasIdea(), ["Remove the offline claim."]), /Build Judge rejected[^]*- Remove the offline claim\.[^]*Interactive Demo Sandbox/);
+});
+
+test("the Build Judge fails copy and price that contradict how the product works, and passes a build that agrees with itself", () => {
+  // SaaS
+  assert.equal(judgeSite("saas", site(SAAS_PAGE, "", "A hosted app. Preview the demo sandbox.")).ok, true);
+  const offline = judgeSite("saas", site(SAAS_PAGE + "<p>Runs from a local folder with no account or internet. $29/month.</p>"));
+  assert.equal(offline.ok, false);
+  assert.match(offline.issues.join("\n"), /works on its own[^]*contradicts a hosted subscription/);
+  const bare = judgeSite("saas", site("<h1>Dealer Filer $29/month</h1><p>Open index.html</p>"));
+  assert.equal(bare.ok, false);
+  for (const part of [/workspace and account/, /version badge/, /audit log/, /API boundary/, /Interactive Demo Sandbox/, /works on its own/]) assert.match(bare.issues.join("\n"), part);
+  assert.equal(judgeSite("saas", site("", "")).ok, false, "no page at all fails");
+  // licensed tool
+  assert.equal(judgeSite("licensed_tool", site(LICENSED_PAGE, LICENSED_JS, "A one-time license; no subscription.")).ok, true);
+  const free = judgeSite("licensed_tool", site("<h1>Batch Tool</h1><p>$99 one-time</p><button>Export</button>", "function run(){}"));
+  assert.equal(free.ok, false);
+  for (const part of [/verifyLicense/, /Company or Dealer ID/, /Try Sample License Key/, /preview mode capped/, /export blocked/]) assert.match(free.issues.join("\n"), part);
+  const monthly = judgeSite("licensed_tool", site(LICENSED_PAGE + "<p>Only $19/month per seat</p>", LICENSED_JS));
+  assert.equal(monthly.ok, false);
+  assert.match(monthly.issues.join("\n"), /monthly charge[^]*one-time or yearly/);
+  const sub = judgeSite("licensed_tool", site(LICENSED_PAGE + "<p>Your subscription unlocks it</p>", LICENSED_JS));
+  assert.match(sub.issues.join("\n"), /calls it a subscription/);
+});
+
+test("a build the Build Judge rejects is repaired once with the exact problems, and fails if it is still wrong", async () => {
+  const out = tmp();
+  const tasks: string[] = [];
+  let verdicts = 0;
+  const { deps, calls } = harness(
+    { rounds: [{ names: ["A"], scores: [9, 9, 9] }] },
+    {
+      judge: () => (++verdicts, { ok: false, issues: ["The copy says it runs offline."] }),
+    }
+  );
+  const baseBuild = deps.build;
+  deps.build = async (o) => (tasks.push(o.task), baseBuild(o));
+  const r = await runVenture(options(out, { survivors: 1 }), deps);
+  assert.equal(tasks.length, 2, "the first build and one repair");
+  assert.match(tasks[1]!, /Build Judge rejected[^]*The copy says it runs offline\./);
+  assert.equal(verdicts, 2, "judged again after the repair");
+  const b = r.built[0]!;
+  assert.equal(b.build?.ok, false);
+  assert.match(b.build?.stopped ?? "", /Build Judge rejected it: The copy says it runs offline/);
+  assert.match(read(b.dir, "BUILD_JUDGE.md"), /Rejected[^]*runs offline/);
+  assert.ok(!calls.some((c) => /^Launch kit/.test(c.reason)), "a rejected build gets no launch kit");
+  assert.ok(files(r.runDir).some((f) => f.endsWith("events.jsonl")));
+  assert.match(read(r.runDir, "events.jsonl"), /"type":"build_judged","idea":"a","ok":false/);
+});
+
+test("a repair that fixes the contradiction passes, and a build the judge likes is not touched", async () => {
+  for (const repairs of [true, false]) {
+    const out = tmp();
+    const tasks: string[] = [];
+    let calls = 0;
+    const { deps } = harness({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] }, { judge: () => (++calls, repairs && calls === 1 ? { ok: false, issues: ["Add the license gate."] } : { ok: true, issues: [] }) });
+    const baseBuild = deps.build;
+    deps.build = async (o) => (tasks.push(o.task), baseBuild(o));
+    const r = await runVenture(options(out, { survivors: 1 }), deps);
+    assert.equal(tasks.length, repairs ? 2 : 1);
+    assert.equal(r.built[0]!.build?.ok, true);
+    assert.ok(!fs.existsSync(path.join(r.built[0]!.dir, "BUILD_JUDGE.md")));
+  }
+});
+
+test("a candidate saved before ideas declared a model is built as a hosted subscription, never as an offline page", async () => {
+  const { readCandidates } = await import("../src/venture/candidates.js");
+  const dir = tmp();
+  const old = { ...idea("Old"), pricing: "$29/month" } as Record<string, unknown>;
+  delete old.monetizationModel;
+  delete old.valueMoat;
+  fs.writeFileSync(path.join(dir, "candidates.json"), JSON.stringify({ version: 1, candidates: [{ slug: "old", name: "Old", idea: old }] }));
+  const got = readCandidates(dir)!.candidates[0]!;
+  assert.equal(got.idea.monetizationModel, "saas");
+  assert.ok(got.idea.valueMoat.length > 10);
+  assert.match(buildTask(got.idea), /SUBSCRIPTION PRODUCT/);
 });

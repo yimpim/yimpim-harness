@@ -43,8 +43,25 @@ export interface BusinessCase {
   firstTest: string;
 }
 
+/**
+ * How an idea earns money, which decides what may be built for it.
+ *  - saas: a recurring subscription, which needs ongoing value that lives on a server and cannot be had by copying a page.
+ *  - licensed_tool: a paid local or offline utility sold as a one-time or yearly license, which needs a gate against sharing it.
+ */
+export type MonetizationModel = "saas" | "licensed_tool";
+
 export interface Idea {
   id: string;
+  /** How it earns money. Declared by the Inventor, checked by the judges, and the build must not contradict it. */
+  monetizationModel: MonetizationModel;
+  /**
+   * saas: the server-side value a copied page cannot replicate (live rule or schema updates, filing through someone else's API, team
+   * permissions, an audit trail kept over time). licensed_tool: how sharing is stopped (a capped free preview and a license key tied to an
+   * organisation or dealer ID).
+   */
+  valueMoat: string;
+  /** Set when a judge moved it from saas to a licensed tool because it had no server-side moat. */
+  reclassifiedFrom?: MonetizationModel;
   name: string;
   oneLiner: string;
   audience: string;
@@ -76,6 +93,12 @@ export interface Score {
   incumbents?: string[];
   /** What the willingness-to-pay score rests on. */
   basis?: "evidence" | "analogy" | "scenario";
+  /** A saas idea: whether it has server-side value a copied page cannot replicate. */
+  moat?: "real" | "none";
+  /** The model the judge thinks it should be (a saas idea with no moat is a licensed tool). */
+  modelVerdict?: MonetizationModel;
+  /** The one-time or yearly price the judge proposes when it moves an idea to a licensed tool. */
+  licensePricing?: string;
 }
 
 export interface Ranked {
@@ -119,6 +142,38 @@ export function parseRunningCosts(v: unknown): RunningCost[] {
 }
 
 export const runningTotals = (lines: readonly RunningCost[]): { at10: number; at100: number } => ({ at10: Math.round(lines.reduce((a, l) => a + l.at10, 0) * 100) / 100, at100: Math.round(lines.reduce((a, l) => a + l.at100, 0) * 100) / 100 });
+
+const MONTHLY = /(\/\s*(mo|month)\b|per month|monthly|a month|each month)/i;
+const YEARLY = /(\/\s*(yr|year)\b|per year|annual|annually|yearly|a year|each year)/i;
+const ONE_TIME = /(one[- ]?time|lifetime|once\b|per license|single payment)/i;
+
+export type PriceShape = "monthly" | "yearly" | "one_time" | "unclear";
+
+/** What kind of price a pricing line states. */
+export function priceShape(pricing: string): PriceShape {
+  if (MONTHLY.test(pricing)) return "monthly";
+  if (YEARLY.test(pricing)) return "yearly";
+  if (ONE_TIME.test(pricing)) return "one_time";
+  return "unclear";
+}
+
+/** Whether a price suits the model: a subscription is monthly or yearly, a license is one-time or yearly and never monthly. */
+export function pricingFits(model: MonetizationModel, pricing: string): { ok: true } | { ok: false; reason: string } {
+  const shape = priceShape(pricing);
+  if (model === "saas") return shape === "monthly" || shape === "yearly" ? { ok: true } : { ok: false, reason: "a subscription needs a monthly or yearly price" };
+  return shape === "one_time" || shape === "yearly" ? { ok: true } : { ok: false, reason: "a licensed tool is priced as a one-time or yearly license, not a monthly subscription" };
+}
+
+/** The model an idea declared, from the spellings a model might use. Null when it did not say. */
+export function readModel(v: unknown): MonetizationModel | null {
+  const t = String(v ?? "").toLowerCase().replace(/[\s-]+/g, "_").trim();
+  if (t === "saas") return "saas";
+  if (t === "licensed_tool" || t === "licensed" || t === "license" || t === "licence") return "licensed_tool";
+  return null;
+}
+
+/** What a licensed tool's anti-sharing description has to mention: a gate, a license, a key. */
+const GATE_WORDS = /(licen[sc]e|key|unlock|gate)/i;
 
 const str = (v: unknown, max = 400): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
@@ -196,7 +251,16 @@ export function parseQueries(reply: string): string[] {
 
 /** Ideas from one reply. An entry without a name, a pain point, an audience and at least one cited quote is not an idea and is dropped. */
 export function parseIdeas(reply: string): RawIdea[] {
+  return parseIdeasChecked(reply).ideas;
+}
+
+/**
+ * Ideas from a reply, with the ones that did not say how they earn money, why a copy cannot replace them, or that priced themselves in a way
+ * that fits, set aside with the reason. A subscription with nothing on a server, or a license sold by the month, is not an idea to judge.
+ */
+export function parseIdeasChecked(reply: string): { ideas: RawIdea[]; rejected: { name: string; reason: string }[] } {
   const out: RawIdea[] = [];
+  const rejected: { name: string; reason: string }[] = [];
   for (const raw of listOf(firstJson(reply), "ideas")) {
     const r = (raw ?? {}) as Record<string, unknown>;
     const cites = (v: unknown): Cited[] => (Array.isArray(v) ? v : []).map((c) => ({ id: str((c as Record<string, unknown>)?.id, 12), quote: str((c as Record<string, unknown>)?.quote, 400) })).filter((c) => c.id && c.quote);
@@ -212,10 +276,31 @@ export function parseIdeas(reply: string): RawIdea[] {
       pricing: str(r.pricing ?? r.pricingModel ?? r.pricing_model),
       mvpScope: str(r.mvpScope ?? r.mvp_scope ?? r.mvp, 600),
       demo: str(r.demo ?? r.interactiveDemo ?? r.interactive_demo, 400),
+      monetizationModel: readModel(r.monetizationModel ?? r.monetization_model ?? r.model) ?? "saas",
+      valueMoat: str(r.valueMoat ?? r.value_moat ?? r.moat, 400),
     };
-    if (idea.name && idea.painPoint && idea.audience) out.push(idea);
+    if (!(idea.name && idea.painPoint && idea.audience)) continue;
+    const declared = readModel(r.monetizationModel ?? r.monetization_model ?? r.model);
+    if (!declared) {
+      rejected.push({ name: idea.name, reason: 'it did not say how it makes money (monetizationModel must be "saas" or "licensed_tool")' });
+      continue;
+    }
+    if (!idea.valueMoat) {
+      rejected.push({ name: idea.name, reason: declared === "saas" ? "it did not say what server-side value a copied page cannot replicate" : "it did not say how sharing is stopped (a capped preview and a license key)" });
+      continue;
+    }
+    if (declared === "licensed_tool" && !GATE_WORDS.test(idea.valueMoat)) {
+      rejected.push({ name: idea.name, reason: "a licensed tool must describe its license gate (a capped free preview, a key tied to an organisation or dealer ID)" });
+      continue;
+    }
+    const fit = pricingFits(declared, idea.pricing);
+    if (!fit.ok) {
+      rejected.push({ name: idea.name, reason: `${fit.reason} (it said "${idea.pricing}")` });
+      continue;
+    }
+    out.push(idea);
   }
-  return out;
+  return { ideas: out, rejected };
 }
 
 /** Each idea gets a folder-safe id. A repeat, or a name already used in an earlier round, is dropped. */
@@ -246,6 +331,9 @@ export function parseScores(reply: string, ids: readonly string[]): Map<string, 
       differentiation: clamp(r.differentiation),
       note: str(r.note ?? r.reason, 240),
       basis: r.basis === "evidence" || r.basis === "analogy" || r.basis === "scenario" ? r.basis : undefined,
+      moat: r.moat === "real" || r.moat === "none" ? r.moat : undefined,
+      modelVerdict: readModel(r.modelVerdict ?? r.model_verdict) ?? undefined,
+      licensePricing: str(r.licensePricing ?? r.license_pricing, 120) || undefined,
       incumbents: (Array.isArray(r.incumbents) ? r.incumbents : []).map((n) => str(n, 40)).filter((n) => n.length >= 2).slice(0, 6),
     };
     if (ids.includes(id) && score.feasibility && score.willingnessToPay && score.differentiation) out.set(id, score);
@@ -313,6 +401,9 @@ export const UNPROVEN_WTP_CAP = 6;
  * (a one-off price says nothing about how many customers there will be each month).
  */
 export function usersForGoal(pricing: string, goal = GOAL_PER_MONTH): number | null {
+  // A one-time license: how many are sold each month to reach the goal.
+  const once = /\$\s?(\d+(?:\.\d+)?)\s*(?:usd)?\s*(?:one[- ]?time|lifetime|per license|once)/i.exec(pricing);
+  if (once && !MONTHLY.test(pricing) && !YEARLY.test(pricing)) return Number(once[1]) > 0 ? Math.ceil(goal / Number(once[1])) : null;
   const m = /\$\s?(\d+(?:\.\d+)?)\s*(?:usd)?\s*(?:\/|per|a|each)?\s*(month|mo\b|monthly|year|yr\b|annual|yearly)/i.exec(pricing);
   if (!m) return null;
   const amount = Number(m[1]);
@@ -331,9 +422,38 @@ export function clearsBar(average: Score, bar: number): boolean {
  * willingness to pay, then to differentiation, then to the name, so the order never depends on how the replies arrived. An idea no judge
  * scored cannot survive.
  */
+/** The words a judge's licensed-tool proposal falls back on when it names no gate of its own. */
+const DEFAULT_GATE = "A free preview capped at a few rows; the full batch export unlocks only with a license key tied to the organisation or dealer ID.";
+
+/**
+ * What the judges' verdicts on how an idea earns money do to it. A subscription needs a server-side moat: when the judges say it has none
+ * (or no judge assessed it) it is moved to a licensed tool with the price a judge proposed, or, with no usable proposal, it fails the bar.
+ * A licensed tool has to carry a real price and a described gate. Nothing here depends on a model's tone: it reads fields.
+ */
+export function enforceModel(idea: Idea, scores: readonly Score[]): { idea: Idea; failure?: string } {
+  if (scores.length === 0) return { idea };
+  if (idea.monetizationModel === "licensed_tool") {
+    const fit = pricingFits("licensed_tool", idea.pricing);
+    if (!fit.ok) return { idea, failure: `Its price contradicts its model: ${fit.reason}.` };
+    if (!GATE_WORDS.test(idea.valueMoat)) return { idea, failure: "A licensed tool needs an anti-sharing gate: a capped free preview and a license key tied to an organisation or dealer ID." };
+    return { idea };
+  }
+  const assessed = scores.filter((s) => s.moat !== undefined);
+  const none = assessed.filter((s) => s.moat === "none").length;
+  if (assessed.length === 0) return { idea, failure: "No judge said whether it has server-side value a copied page cannot replicate, which a subscription needs." };
+  if (none * 2 < assessed.length) return { idea };
+  // No moat: a judge may have proposed it as a licensed tool with a one-time or yearly price.
+  const proposal = scores.find((s) => s.modelVerdict === "licensed_tool" && s.licensePricing && pricingFits("licensed_tool", s.licensePricing).ok);
+  if (proposal?.licensePricing) {
+    return { idea: { ...idea, monetizationModel: "licensed_tool", reclassifiedFrom: "saas", pricing: proposal.licensePricing, valueMoat: GATE_WORDS.test(idea.valueMoat) ? idea.valueMoat : DEFAULT_GATE } };
+  }
+  return { idea, failure: "A subscription with no server-side value a copied page cannot replicate. Sell it as a licensed tool (a one-time or yearly price with an anti-sharing gate) or find a real reason to subscribe." };
+}
+
 export function rankIdeas(ideas: readonly Idea[], byJudge: readonly Map<string, Score>[], keep: number, bar = 0): Ranked[] {
-  const rows = ideas.map((idea) => {
-    const scores = byJudge.map((m) => m.get(idea.id)).filter((s): s is Score => !!s);
+  const rows = ideas.map((original) => {
+    const scores = byJudge.map((m) => m.get(original.id)).filter((s): s is Score => !!s);
+    const { idea, failure: modelFailure } = enforceModel(original, scores);
     const average: Score = {
       feasibility: mean(scores.map((s) => s.feasibility)),
       willingnessToPay: mean(scores.map((s) => s.willingnessToPay)),
@@ -342,19 +462,21 @@ export function rankIdeas(ideas: readonly Idea[], byJudge: readonly Map<string, 
     };
     // No verified quote showing money: reasoning can get an idea to the bar, but willingness to pay cannot score above the cap.
     if (scores.length > 0 && !idea.businessCase.payVerified) average.willingnessToPay = Math.min(average.willingnessToPay, UNPROVEN_WTP_CAP);
-    return { idea, scores, average, total: average.feasibility + average.willingnessToPay + average.differentiation };
+    return { idea, scores, average, modelFailure, total: average.feasibility + average.willingnessToPay + average.differentiation };
   });
   rows.sort((a, b) => b.total - a.total || b.average.willingnessToPay - a.average.willingnessToPay || b.average.differentiation - a.average.differentiation || a.idea.name.localeCompare(b.idea.name));
   let kept = 0;
   return rows.map((r, i) => {
-    const passes = r.scores.length > 0 && clearsBar(r.average, bar);
+    const passes = r.scores.length > 0 && !r.modelFailure && clearsBar(r.average, bar);
     const unpaid = !r.idea.businessCase.payVerified;
     const survived = passes && kept < keep;
     if (survived) kept++;
     const weakest = (["feasibility", "willingnessToPay", "differentiation"] as const).reduce((w, k) => (r.average[k] < r.average[w] ? k : w), "feasibility");
     const label = { feasibility: "feasibility", willingnessToPay: "willingness to pay", differentiation: "differentiation" }[weakest];
-    const why = r.scores.length === 0 ? "No judge could score it." : !passes ? `Below the bar of ${bar}; weakest on ${label} (${r.average[weakest].toFixed(1)}/10).${r.average.note ? ` ${r.average.note}` : ""}${unpaid ? ` No verified quote shows anyone paying, so willingness to pay is held at ${UNPROVEN_WTP_CAP}.` : ""}` : `Passed, but ${keep} better idea${keep === 1 ? " was" : "s were"} kept.`;
-    return { ...r, rank: i + 1, survived, clearedBar: passes, ...(survived ? {} : { killReason: why }) };
+    const why = r.scores.length === 0 ? "No judge could score it." : r.modelFailure ? r.modelFailure : !passes ? `Below the bar of ${bar}; weakest on ${label} (${r.average[weakest].toFixed(1)}/10).${r.average.note ? ` ${r.average.note}` : ""}${unpaid ? ` No verified quote shows anyone paying, so willingness to pay is held at ${UNPROVEN_WTP_CAP}.` : ""}` : `Passed, but ${keep} better idea${keep === 1 ? " was" : "s were"} kept.`;
+    const { modelFailure: _unused, ...shown } = r;
+    void _unused;
+    return { ...shown, rank: i + 1, survived, clearedBar: passes, ...(survived ? {} : { killReason: why }) };
   });
 }
 

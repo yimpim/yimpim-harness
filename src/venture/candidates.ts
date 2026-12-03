@@ -106,7 +106,7 @@ export function readCandidates(runDir: string): CandidatesFile | null {
   try {
     const data = JSON.parse(fs.readFileSync(path.join(runDir, CANDIDATES_FILE), "utf8")) as CandidatesFile;
     if (!data || !Array.isArray(data.candidates)) return null;
-    return { ...data, candidates: data.candidates.filter((c) => c && typeof c.slug === "string" && c.idea && typeof c.idea === "object" && typeof c.idea.id === "string") };
+    return { ...data, candidates: data.candidates.filter((c) => c && typeof c.slug === "string" && c.idea && typeof c.idea === "object" && typeof c.idea.id === "string").map(withModel) };
   } catch {
     return null;
   }
@@ -127,4 +127,14 @@ export function markBuilt(runDir: string, slug: string, built: { folder: string;
   if (!c) return;
   c.built = { at: new Date().toISOString(), ...built };
   fs.writeFileSync(path.join(runDir, CANDIDATES_FILE), JSON.stringify(data, null, 2));
+}
+
+/**
+ * A candidate saved before ideas declared how they earn money has no model. Its price was monthly, so it is a hosted subscription, and the
+ * build is told to make the server-side value the brief describes real in the interface instead of an offline page.
+ */
+function withModel<T extends { idea: { monetizationModel?: unknown; valueMoat?: unknown } }>(c: T): T {
+  const idea = c.idea as { monetizationModel?: unknown; valueMoat?: unknown };
+  if (idea.monetizationModel === "saas" || idea.monetizationModel === "licensed_tool") return c;
+  return { ...c, idea: { ...idea, monetizationModel: "saas", valueMoat: typeof idea.valueMoat === "string" && idea.valueMoat ? idea.valueMoat : "the hosted service the brief describes (rules kept current, submissions logged by the server)" } };
 }
