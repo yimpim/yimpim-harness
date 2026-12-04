@@ -160,3 +160,68 @@ describe("the wiring", () => {
     assert.ok(read("../src/index.ts").includes("if (config.security.commandReview) {"));
   });
 });
+
+describe("what the reviewer is shown when the agent writes the code on the command line", () => {
+  const INLINE = "import { mapColumns } from './src/lib/columns.js'; import { findPesticideByEpa } from './src/lib/epa.js'; console.log(mapColumns(['a']), findPesticideByEpa('1'));";
+  const inline = (code = INLINE) => req(["node", "--input-type=module", "-e", code], [], "Exercise mapColumns and findPesticideByEpa directly");
+
+  test("the project files that inline code imports are read and shown whole, with what they import in turn", () => {
+    write("src/lib/columns.js", "import { norm } from './norm.js';\nexport const mapColumns = (h) => h.map(norm);\n");
+    write("src/lib/norm.js", "export const norm = (s) => s.trim().toLowerCase();\n");
+    write("src/lib/epa.js", "export const findPesticideByEpa = (n) => ({ n });\n");
+    const { files, unreadable } = filesToRead(inline());
+    assert.equal(unreadable, undefined);
+    assert.deepEqual(files.map((f) => f.rel).sort(), ["src/lib/columns.js", "src/lib/epa.js", "src/lib/norm.js"]);
+    assert.match(files.find((f) => f.rel === "src/lib/norm.js")!.text, /toLowerCase/);
+  });
+
+  test("it works for import(), require(), a long --eval=, and an extension left off", () => {
+    write("a.js", "module.exports = 1;\n");
+    write("lib/b.mjs", "export default 2;\n");
+    write("c.ts", "export const c = 3;\n");
+    for (const argv of [["node", "-e", "require('./a.js')"], ["node", "-p", "require('./a')"], ["node", "--eval=import('./lib/b.mjs')"], ["node", "-e", "import x from './c'"]]) {
+      assert.ok(filesToRead(req(argv)).files.length === 1, argv.join(" "));
+    }
+  });
+
+  test("packages are not project files, and a path outside the project is not read", () => {
+    write("x.js", "export const x = 1;\n");
+    const outside = path.join(path.dirname(dir), "outside-secret.js");
+    fs.writeFileSync(outside, "export const secret = 1;\n");
+    try {
+      const { files } = filesToRead(req(["node", "-e", `import fs from 'fs'; import z from 'zod'; import q from '../${path.basename(outside)}'; import x from './x.js'`]));
+      assert.deepEqual(files.map((f) => f.rel), ["x.js"]);
+    } finally {
+      fs.rmSync(outside, { force: true });
+    }
+  });
+
+  test("an imported file too large to show whole stops the review for a person, but one only pulled in by another is skipped", () => {
+    write("big.js", "// " + "x".repeat(90_000) + "\n");
+    assert.match(filesToRead(req(["node", "-e", "import './big.js'"])).unreadable ?? "", /big\.js is too large/);
+    write("ok.js", "import './huge.js';\nexport const ok = 1;\n");
+    write("huge.js", "// " + "x".repeat(90_000) + "\n");
+    const { files, unreadable } = filesToRead(req(["node", "-e", "import './ok.js'"]));
+    assert.equal(unreadable, undefined);
+    assert.deepEqual(files.map((f) => f.rel), ["ok.js"]);
+  });
+
+  test("a command with no inline code reads what it did before: the files it names, and what those import", () => {
+    write("run.mjs", "import './helper.mjs';\nconsole.log(1);\n");
+    write("helper.mjs", "export const h = 1;\n");
+    assert.deepEqual(filesToRead(req(["node", "run.mjs"])).files.map((f) => f.rel).sort(), ["helper.mjs", "run.mjs"]);
+    assert.deepEqual(filesToRead(req(["node", "-e", "console.log(1)"])).files, []);
+  });
+
+  test("the judges are told what was shown: the body the model reads contains each imported file", async () => {
+    write("src/lib/columns.js", "export const mapColumns = (h) => h;\n");
+    write("src/lib/epa.js", "export const findPesticideByEpa = (n) => n;\n");
+    let seen = "";
+    const review = makeCommandReviewer(async (m) => ((seen = m[1]!.content), '{"verdict":"safe","reason":"it only maps columns"}'));
+    const out = await review(inline());
+    assert.equal(out.allow, true);
+    assert.match(seen, /----- FILE src\/lib\/columns\.js \(complete\) -----/);
+    assert.match(seen, /----- FILE src\/lib\/epa\.js \(complete\) -----/);
+    assert.doesNotMatch(seen, /names no file of the project/);
+  });
+});

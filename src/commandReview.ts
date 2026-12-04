@@ -143,7 +143,111 @@ interface Loaded {
 }
 
 /** The files the command runs or loads, whole: those it names, plus hidden files the agent created that a test or build run would load. */
+/** Flags whose next argument is code to run, not a file: node -e, node -p, python -c, and their long forms. */
+const INLINE_FLAGS = /^(-e|-p|-pe|--eval|--print|-c)$/;
+
+/** The code an agent wrote on the command line itself (node -e "...", python -c "..."), as the arguments carry it. */
+export function inlineCode(argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    const eq = /^(--eval|--print)=([\s\S]*)$/.exec(a);
+    if (eq) out.push(eq[2]!);
+    else if (INLINE_FLAGS.test(a) && argv[i + 1] !== undefined) out.push(argv[++i]!);
+  }
+  return out;
+}
+
+/** The relative files a piece of JavaScript or TypeScript loads: import ... from, import(), require(). Packages are not files of the project. */
+export function relativeImports(code: string): string[] {
+  const found = new Set<string>();
+  const patterns = [
+    /\bfrom\s*['"](\.{1,2}\/[^'"\n]+)['"]/g,
+    /\bimport\s*['"](\.{1,2}\/[^'"\n]+)['"]/g,
+    /\bimport\s*\(\s*['"](\.{1,2}\/[^'"\n]+)['"]\s*\)/g,
+    /\brequire\s*\(\s*['"](\.{1,2}\/[^'"\n]+)['"]\s*\)/g,
+  ];
+  for (const re of patterns) for (const m of code.matchAll(re)) found.add(m[1]!);
+  return [...found];
+}
+
+const TRY_EXT = ["", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".json", "/index.js", "/index.ts"];
+
+/** A repo-relative path for what a specifier names (from a directory), or nothing when it is not a file inside the project. */
+function resolveSpecifier(repoRoot: string, fromDir: string, spec: string): string | undefined {
+  const base = path.resolve(fromDir, spec);
+  for (const ext of TRY_EXT) {
+    const abs = base + ext;
+    const rel = path.relative(repoRoot, abs).replace(/\\/g, "/");
+    if (rel.startsWith("..") || path.isAbsolute(rel)) return undefined;
+    try {
+      if (fs.statSync(abs).isFile() && CODE_FILE.test(rel)) return rel;
+    } catch {
+      /* try the next ending */
+    }
+  }
+  return undefined;
+}
+
+const IMPORT_DEPTH = 2;
+const IMPORT_FILES = 12;
+
+/**
+ * The files a command runs or loads, whole: those it names, those its inline code imports (node -e "import ... from './src/x.js'"), and, as far as
+ * the limits allow, what those import in turn. The ones the command's own code imports are required (a reviewer must see what it runs); the ones
+ * they pull in are best effort and are skipped when too large, because a reviewer who is told it cannot see everything says "unsure".
+ */
 export function filesToRead(req: ReviewRequest): { files: Loaded[]; unreadable?: string } {
+  const first = filesNamedBy(req);
+  if (first.unreadable) return first;
+  const files = [...first.files];
+  const seen = new Set(files.map((f) => f.rel));
+  let total = files.reduce((n, f) => n + f.text.length, 0);
+  type Pending = { rel: string; depth: number; required: boolean };
+  const queue: Pending[] = [];
+  for (const code of inlineCode(req.argv)) for (const spec of relativeImports(code)) {
+    const rel = resolveSpecifier(req.repoRoot, req.cwd, spec);
+    if (rel) queue.push({ rel, depth: 1, required: true });
+  }
+  for (const f of files) if (/\.(c?js|mjs|tsx?|jsx)$/i.test(f.rel)) for (const spec of relativeImports(f.text)) {
+    const rel = resolveSpecifier(req.repoRoot, path.dirname(path.join(req.repoRoot, f.rel)), spec);
+    if (rel) queue.push({ rel, depth: 1, required: false });
+  }
+  let added = 0;
+  while (queue.length > 0) {
+    const { rel, depth, required } = queue.shift()!;
+    if (seen.has(rel)) continue;
+    let text: string;
+    try {
+      const abs = path.join(req.repoRoot, rel);
+      if (fs.statSync(abs).size > MAX_FILE) {
+        if (required) return { files, unreadable: rel + " is too large to read in full" };
+        continue;
+      }
+      text = fs.readFileSync(abs, "utf8");
+    } catch {
+      if (required) return { files, unreadable: rel + " could not be read" };
+      continue;
+    }
+    if (total + text.length > MAX_TOTAL || added >= IMPORT_FILES) {
+      if (required) return { files, unreadable: "the files it runs are too large to read in full" };
+      continue;
+    }
+    seen.add(rel);
+    total += text.length;
+    added++;
+    files.push({ rel, text });
+    if (depth < IMPORT_DEPTH && /\.(c?js|mjs|tsx?|jsx)$/i.test(rel)) {
+      for (const spec of relativeImports(text)) {
+        const next = resolveSpecifier(req.repoRoot, path.dirname(path.join(req.repoRoot, rel)), spec);
+        if (next) queue.push({ rel: next, depth: depth + 1, required: false });
+      }
+    }
+  }
+  return { files };
+}
+
+function filesNamedBy(req: ReviewRequest): { files: Loaded[]; unreadable?: string } {
   const wanted = new Set<string>();
   for (const a of req.argv.slice(1)) {
     if (a.startsWith("-")) continue;
