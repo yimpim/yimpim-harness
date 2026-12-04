@@ -443,3 +443,31 @@ test("a paired session that takes messages also takes venture start, task and re
     globalThis.fetch = origFetch;
   }
 });
+
+test("the wire carries what each role has spent and a line of what it did, and a phone that pairs late is told those lines", async () => {
+  const { toWire } = await import("../src/venture/wire.js");
+  const { VentureWire } = await import("../src/venture/remote.js");
+  const { roleSpend } = await import("../src/venture/runner.js");
+  const cost = toWire("run-1", { type: "cost", discovery: 0.2, build: { a: 0.5 }, roles: { scout: 0.01, judge: 0.05, hacker: 9, inventor: -1 } } as never)!;
+  assert.deepEqual(cost.payload.roles, { scout: 0.01, judge: 0.05 }, "only known roles with sane amounts");
+  assert.equal("roles" in toWire("run-1", { type: "cost", discovery: 0.2, build: {} } as never)!.payload, false);
+  const act = toWire("run-1", { type: "activity", role: "scout", text: "Round 1:   12 real posts found.\nsecond line" } as never)!;
+  assert.deepEqual(act, { kind: "venture.activity", payload: { runId: "run-1", role: "scout", text: "Round 1: 12 real posts found. second line" } });
+  assert.equal(toWire("run-1", { type: "activity", role: "hacker", text: "x" } as never), null);
+  assert.equal(toWire("run-1", { type: "activity", role: "scout", text: "" } as never), null);
+  assert.equal(toWire("run-1", { type: "activity", role: "builder", idea: "../x", text: "t" } as never), null);
+
+  const sent: [string, Record<string, unknown>][] = [];
+  const w = new VentureWire((k, p) => sent.push([k, p]), "run-1");
+  for (let i = 0; i < 70; i++) w.send({ type: "activity", role: "inventor", text: `line ${i}` } as never);
+  sent.length = 0;
+  w.catchUp();
+  const lines = sent.filter(([k]) => k === "venture.activity").map(([, p]) => p.text);
+  assert.equal(lines.length, 60, "bounded");
+  assert.equal(lines[0], "line 10");
+  assert.equal(lines.at(-1), "line 69");
+
+  const roll = { discovery: 0, build: {}, buildRoles: {}, buildTotal: 0, total: 0, byRole: { discovery: { SCOUT: 0.1, BRAVE: 0.02, PLANNER: 0.3, JUDGE: 0.2, ADVISOR: 0.01 }, build: { EDITOR: 1, QA: 0.5, ADVISOR: 0.04 } } };
+  const r = roleSpend(roll as never);
+  assert.deepEqual({ scout: +r.scout.toFixed(2), inventor: r.inventor, judge: r.judge, builder: r.builder, launch_writer: +r.launch_writer.toFixed(2) }, { scout: 0.12, inventor: 0.3, judge: 0.2, builder: 1.5, launch_writer: 0.05 });
+});

@@ -638,7 +638,9 @@ export type RemoteEvent =
   /** A build ended: `ok` when it finished inside its allowance, `cost` what it spent in dollars. */
   | { kind: "venture.build_finished"; runId: string; idea: string; floor: number; ok: boolean; cost: number }
   /** The money spent so far, kept apart: `discovery` is finding and judging ideas for the whole run, `build` is each idea's own build by slug. */
-  | { kind: "venture.cost"; runId: string; discovery: number; build: Record<string, number> }
+  | { kind: "venture.cost"; runId: string; discovery: number; build: Record<string, number>; roles?: Record<"scout" | "inventor" | "judge" | "builder" | "launch_writer", number> }
+  /** One line of what a role did (what it found, proposed, judged or wrote), kept in order by the phone and shown when that role's folder is opened. */
+  | { kind: "venture.activity"; runId: string; role: "scout" | "inventor" | "judge" | "builder" | "launch_writer"; text: string; idea?: string }
   /** A finished build's design hand-off board can now be fetched with `venture.fetch_handoff`. `bytes` is its size. */
   | { kind: "venture.handoff_ready"; runId: string; idea: string; bytes: number }
   /** One chunk of a hand-off board requested with `venture.fetch_handoff`, reassembled the way `diff.chunk` is: `data` is base64 of a slice of the UTF-8 JSON file. */

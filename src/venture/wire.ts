@@ -74,7 +74,15 @@ export function toWire(runId: string, e: FeedEvent): WireEvent | null {
         const n = num(v);
         if (SLUG.test(k) && n !== null) build[k] = n;
       }
-      return { kind: "venture.cost", payload: { ...base, discovery, build } };
+      const roles: Record<string, number> = {};
+      if (e.roles && typeof e.roles === "object") for (const [k, v] of Object.entries(e.roles)) if (ROLES.has(k) && num(v) !== null) roles[k] = num(v)!;
+      return { kind: "venture.cost", payload: { ...base, discovery, build, ...(Object.keys(roles).length ? { roles } : {}) } };
+    }
+    case "activity": {
+      const role = typeof e.role === "string" && ROLES.has(e.role) ? e.role : null;
+      const line = text(e.text, 200);
+      const idea = e.idea === undefined ? undefined : slug(e.idea);
+      return role && line && idea !== null ? { kind: "venture.activity", payload: { ...base, role, text: line, ...(idea ? { idea } : {}) } } : null;
     }
     case "handoff_ready": {
       const idea = slug(e.idea);

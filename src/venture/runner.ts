@@ -203,6 +203,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     } finally {
       scope.leave();
       feed.emit({ type: "role", ...at, state: "end" });
+      emitCost(feed, runDir);
     }
   };
 
@@ -290,6 +291,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
         const posts = gathered.map((p, i) => ({ ...p, id: `E${allPosts.length + i + 1}` }));
         for (const p of posts) round.sources[p.source] = (round.sources[p.source] ?? 0) + 1;
         round.posts = posts.length;
+        feed.emit({ type: "activity", role: "scout", text: `Round ${n}: ${posts.length} real post${posts.length === 1 ? "" : "s"} found${round.queries.length ? ` across ${round.queries.length} search${round.queries.length === 1 ? "" : "es"}` : ""}.` });
         allPosts.push(...posts);
         if (posts.length < 4) deps.log(`[VENTURE] Round ${n}: only ${posts.length} real post(s) found, so ideas here will have to rest on adjacent tools and scenarios.`);
 
@@ -297,6 +299,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
         const proposed = parseIdeas(reply);
         if (proposed.length === 0) deps.log(`[VENTURE] Round ${n}: no usable ideas in the reply: ${redactOutbound(reply).replace(/s+/g, " ").slice(0, 300)}`);
         round.proposed = proposed.length;
+        if (proposed.length > 0) feed.emit({ type: "activity", role: "inventor", text: `Round ${n}: proposed ${proposed.length} idea${proposed.length === 1 ? "" : "s"}: ${proposed.slice(0, 5).map((p) => p.name).join(", ")}.` });
         const grounded: Idea[] = [];
         for (const idea of numberIdeas([proposed], opts.ideas, used)) {
           const rival = namesIncumbent(idea, blacklist.incumbents);
@@ -775,6 +778,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
           }
         }
         feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length });
+        feed.emit({ type: "activity", role: "builder", idea: c.slug, text: verdict.ok ? "The Build Judge passed the build." : `The Build Judge found ${verdict.issues.length} problem${verdict.issues.length === 1 ? "" : "s"} to fix.` });
       }
       pool.finish(cap, spentHere);
       writeSafe(path.join(dir, ".venture", "build.log"), log.join("\n"));
@@ -816,6 +820,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         writeSafe(path.join(b.dir, "LAUNCH_KIT.md"), kitMarkdown(b.idea, kit));
         writeSafe(path.join(b.dir, "actions.json"), actions(b.idea, kit, new Date().toISOString()));
         b.launch = "written";
+        feed.emit({ type: "activity", role: "launch_writer", idea: b.idea.id, text: `Wrote the launch kit for ${b.idea.name}.` });
       }
     } catch (err) {
       if (err instanceof BudgetExceeded) {
@@ -860,7 +865,27 @@ const judgeReport = (issues: readonly string[]): string =>
 /** The ledger's two totals, written to the feed. */
 function emitCost(feed: Feed, runDir: string): void {
   const roll = readRollup(runDir);
-  if (roll) feed.emit({ type: "cost", discovery: roll.discovery, build: roll.build });
+  if (roll) feed.emit({ type: "cost", discovery: roll.discovery, build: roll.build, roles: roleSpend(roll) });
+}
+
+/**
+ * Dollars each role has spent, from the ledger: the search and the Scout's web turns are the Scout, the Planner finds ideas, the Advisor writes launch
+ * kits, the judges score, and anything else spent in a build is the builders'.
+ */
+export function roleSpend(roll: Rollup): Record<"scout" | "inventor" | "judge" | "builder" | "launch_writer", number> {
+  const out = { scout: 0, inventor: 0, judge: 0, builder: 0, launch_writer: 0 };
+  for (const [role, cost] of Object.entries(roll.byRole.discovery)) {
+    if (role === "SCOUT" || role === "BRAVE") out.scout += cost;
+    else if (role === "JUDGE") out.judge += cost;
+    else if (role === "ADVISOR") out.launch_writer += cost;
+    else out.inventor += cost;
+  }
+  for (const [role, cost] of Object.entries(roll.byRole.build)) {
+    if (role === "ADVISOR") out.launch_writer += cost;
+    else if (role === "JUDGE") out.judge += cost;
+    else out.builder += cost;
+  }
+  return out;
 }
 
 /**

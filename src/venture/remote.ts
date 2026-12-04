@@ -37,6 +37,8 @@ export class VentureWire {
   private readonly known = new Set<string>();
   /** The latest of each restating event, by kind and the idea it is about. */
   private readonly latest = new Map<string, WireEvent>();
+  /** What the roles did, in order and bounded: a phone that pairs part-way through is told it, so its folders are not empty. */
+  private readonly activity: WireEvent[] = [];
 
   constructor(private readonly push: (kind: string, payload: Record<string, unknown>) => void, readonly runId: string) {
     this.known.add(runId);
@@ -50,12 +52,14 @@ export class VentureWire {
     const wire = toWire(this.runId, e);
     if (!wire) return;
     if (RESTATES.has(wire.kind)) this.latest.set(`${wire.kind}:${String(wire.payload.idea ?? "")}`, wire);
+    if (wire.kind === "venture.activity") this.activity.push(wire), this.activity.length > 60 && this.activity.shift();
     this.push(wire.kind, wire.payload);
   }
 
   /** What a newly paired phone needs to catch up. Roles are not repeated: they are only ever a moment in time. */
   catchUp(): void {
     for (const w of this.latest.values()) this.push(w.kind, w.payload);
+    for (const w of this.activity) this.push(w.kind, w.payload);
   }
 }
 

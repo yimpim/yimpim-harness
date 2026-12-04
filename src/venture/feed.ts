@@ -15,7 +15,9 @@ export type FeedEvent =
   | { type: "build_started"; idea: string; floor: number; allowance: number }
   | { type: "build_finished"; idea: string; floor: number; ok: boolean; cost: number }
   | { type: "build_judged"; idea: string; ok: boolean; issues: number }
-  | { type: "cost"; discovery: number; build: Record<string, number> }
+  | { type: "cost"; discovery: number; build: Record<string, number>; roles?: Record<string, number> }
+  /** One line of what a role did, for the phone to show when its folder is opened. */
+  | { type: "activity"; role: "scout" | "inventor" | "judge" | "builder" | "launch_writer"; text: string; idea?: string }
   | { type: "investment"; amount: number; cap: number }
   | { type: "role"; role: "scout" | "inventor" | "judge" | "builder" | "launch_writer"; state: "start" | "end"; idea?: string }
   | { type: "handoff_ready"; idea: string; file: string; bytes: number };
