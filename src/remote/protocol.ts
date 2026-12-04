@@ -638,7 +638,11 @@ export type RemoteEvent =
   /** A build ended: `ok` when it finished inside its allowance, `cost` what it spent in dollars. */
   | { kind: "venture.build_finished"; runId: string; idea: string; floor: number; ok: boolean; cost: number }
   /** The money spent so far, kept apart: `discovery` is finding and judging ideas for the whole run, `build` is each idea's own build by slug. */
-  | { kind: "venture.cost"; runId: string; discovery: number; build: Record<string, number>; roles?: Record<"scout" | "inventor" | "judge" | "builder" | "launch_writer", number> }
+  | { kind: "venture.cost"; runId: string; discovery: number; build: Record<string, number>; roles?: Record<"scout" | "inventor" | "judge" | "builder" | "launch_writer", number>; /** Tokens each build has used so far, by idea slug. */ buildTokens?: Record<string, number>; /** What each build has spent on checking (QA), by idea slug; the rest of its cost is the writing. */ buildQa?: Record<string, number> }
+  /** A build moved between writing its code (`code`: the Editor works) and checking it (`qa`: QA works). One at a time: the other rests. */
+  | { kind: "venture.build_phase"; runId: string; idea: string; phase: "code" | "qa" }
+  /** A file in a build's folder that tells its story (the brief, the design notes, the progress notes, the QA review) now exists, with its size. Its name and size only, never its content. */
+  | { kind: "venture.artifact"; runId: string; idea: string; role: "builder" | "qa"; path: string; bytes: number }
   /** One line of what a role did (what it found, proposed, judged or wrote), kept in order by the phone and shown when that role's folder is opened. */
   | { kind: "venture.activity"; runId: string; role: "scout" | "inventor" | "judge" | "builder" | "launch_writer"; text: string; idea?: string }
   /** A finished build's design hand-off board can now be fetched with `venture.fetch_handoff`. `bytes` is its size. */

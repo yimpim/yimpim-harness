@@ -2210,3 +2210,54 @@ test("every round shows up in the Inventor's record, also one with no usable ide
   const scout = lines.filter((l) => l.type === "activity" && l.role === "scout").length;
   assert.equal(scout, 3, "the Scout reported each round too");
 });
+
+test("the console calls the venture's workers by their own names, and the Scout has lines of its own", async () => {
+  const { consoleLabel } = await import("../src/venture/runner.js");
+  assert.equal(consoleLabel("PLANNER"), "INVENTOR");
+  assert.equal(consoleLabel("ADVISOR"), "LAUNCH WRITER");
+  assert.equal(consoleLabel("JUDGE"), undefined, "the judges are the judges");
+  const out = tmp();
+  const labels: { role: string; label?: string }[] = [];
+  const logs: string[] = [];
+  const h = harness({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  const ask = h.deps.ask;
+  h.deps.ask = async (o) => (labels.push({ role: o.role, label: o.label }), ask(o));
+  h.deps.log = (l) => void logs.push(l);
+  await runVenture(options(out, { rounds: 1, survivors: 1, screenshot: false }), h.deps);
+  assert.ok(labels.some((l) => l.role === "PLANNER" && l.label === "INVENTOR"), "the Inventor's calls are labelled");
+  assert.ok(labels.filter((l) => l.role === "JUDGE").every((l) => l.label === undefined));
+  assert.ok(logs.some((l) => /^\[SCOUT\] ✓ \d+ real posts? from \d+ searches?/.test(l)), logs.filter((l) => l.includes("SCOUT")).join(" | ") || "no SCOUT line");
+});
+
+test("a build's cost, tokens, phase and story files reach the feed while it runs, before it has ended, and its cost never drops back", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  h.deps.build = async (o) => {
+    fs.mkdirSync(o.dir, { recursive: true });
+    fs.writeFileSync(path.join(o.dir, "index.html"), "<h1>x</h1>");
+    fs.writeFileSync(path.join(o.dir, "BRIEF.md"), "brief");
+    o.onLine("[EDITOR] Starting implementation for 1/2 Tokens");
+    o.onUsage?.({ cost: 0.2, tokens: 50_000, byAgent: { EDITOR: { cost: 0.2, tokens: 50_000 } } });
+    fs.writeFileSync(path.join(o.dir, "QA_REVIEW.md"), "review");
+    o.onLine("[VERIFIER] Running verification for 1/2 Tokens");
+    o.onUsage?.({ cost: 0.5, tokens: 90_000, byAgent: { EDITOR: { cost: 0.3, tokens: 60_000 }, QA: { cost: 0.2, tokens: 30_000 } } });
+    o.onLine("[EDITOR] Fixing what QA found");
+    o.onUsage?.({ cost: 0.5, tokens: 90_000, byAgent: { EDITOR: { cost: 0.3, tokens: 60_000 }, QA: { cost: 0.2, tokens: 30_000 } } });
+    return { ok: true, spent: 0.5, exitCode: 0 };
+  };
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+  const slug = lines.find((l) => l.type === "build_started")!.idea as string;
+  const finished = lines.findIndex((l) => l.type === "build_finished");
+  const during = lines.slice(0, finished).filter((l) => l.type === "cost" && l.build?.[slug] > 0);
+  assert.ok(during.length >= 2, "the cost was reported while the build was still running");
+  assert.equal(during[0]!.build[slug], 0.2);
+  assert.equal(during[0]!.buildTokens[slug], 50_000);
+  assert.ok(Math.abs(during.at(-1)!.buildQa[slug] - 0.2) < 1e-9, "what checking has cost is reported apart from the writing");
+  const everyCost = lines.filter((l) => l.type === "cost").map((l) => l.build?.[slug] ?? 0).filter((n) => n > 0);
+  assert.deepEqual(everyCost, [...everyCost].sort((a, b) => a - b), "a build's cost only ever rises");
+  const roles = lines.filter((l) => l.type === "cost" && l.build?.[slug] > 0).at(-1)!.roles as Record<string, number>;
+  assert.ok(roles.builder >= 0.5 - 1e-9, "the builders' spend counts what the build used so far");
+  assert.deepEqual(lines.filter((l) => l.type === "build_phase").map((l) => l.phase), ["code", "qa", "code"], "one at a time, said once each time it changes");
+  assert.deepEqual(lines.filter((l) => l.type === "artifact").map((l) => [l.path, l.role]), [["BRIEF.md", "builder"], ["QA_REVIEW.md", "qa"]], "each file said once, when it appeared");
+});

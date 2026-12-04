@@ -247,7 +247,7 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
     for (const cb of listeners) cb(cost, { role: String(agent), model: String(model) });
   });
   const deps: Deps = {
-    ask: (o) => runLabeledCompletion({ client, models: o.models, messages: [{ role: "system", content: o.system }, { role: "user", content: o.user }] as never, agentName: o.role, jsonMode: true, reason: o.reason }),
+    ask: (o) => runLabeledCompletion({ client, models: o.models, messages: [{ role: "system", content: o.system }, { role: "user", content: o.user }] as never, agentName: o.role, jsonMode: true, reason: o.reason, ...(o.label ? { label: o.label } : {}) }),
     research: (queries, startAt) => gatherEvidence(queries, undefined, 40, startAt),
     scout: async (o) => {
       // The price OpenRouter reports for this one turn, kept apart so the runner can add only what the tools would have cost beyond it.

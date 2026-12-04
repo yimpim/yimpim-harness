@@ -9,6 +9,7 @@ import path from "node:path";
 import { redactDeep, redactOutbound } from "../outputRedaction.js";
 import { Budget, BudgetExceeded, type Scope } from "./budget.js";
 import { readRollup, RunLedger, stageOfScope, type Rollup } from "./ledger.js";
+import { listArtifacts, phaseOfLine, qaCost, type BuildPhase, type BuildUsage } from "./buildProgress.js";
 import { candidatesOf, CANDIDATES_FILE, markBuilt, readCandidates, type Candidate, type CandidatesFile } from "./candidates.js";
 import { Feed, type FeedEvent } from "./feed.js";
 import { BuildPool, MIN_FURTHER_BUILD } from "./pool.js";
@@ -92,7 +93,7 @@ export interface Deps {
   /** The gate before a build: what the person answers about this candidate, with the others they could pick instead. */
   confirm?(o: { candidate: Candidate; others: Candidate[] }): Promise<"yes" | "no" | { pick: string }>;
   /** One call to a role's models. The cost reaches the run through `subscribeCost`, as it does for every model call in the harness. */
-  ask(o: { role: Role; models: string[]; system: string; user: string; reason: string }): Promise<string>;
+  ask(o: { role: Role; models: string[]; system: string; user: string; reason: string; /** What the console calls this worker: the venture's Inventor, judges and launch writer, not the personas they borrow. */ label?: string }): Promise<string>;
   /** Told the price of each call as it is recorded. Returns a function that stops listening. */
   subscribeCost(cb: (usd: number, who?: { role: string; model: string }) => void): () => void;
   /** Real posts for each search phrase, numbered from `startAt`. */
@@ -103,7 +104,7 @@ export interface Deps {
   brave?(o: { query: string; site: string | null }): Promise<WebResult[]>;
   /** What already exists for a short description. */
   alternatives(query: string): Promise<Alternative[]>;
-  build(o: { dir: string; brief: string; task: string; limitUsd: number; shouldStop: (spentHere: number) => string | undefined; onLine: (line: string) => void; /** The look pinned for this idea: written into the workspace before the build starts. */ look?: { files: Record<string, string>; brief: string } }): Promise<BuildResult>;
+  build(o: { dir: string; brief: string; task: string; limitUsd: number; shouldStop: (spentHere: number) => string | undefined; onLine: (line: string) => void; /** What the build has used so far, as it runs. */ onUsage?: (usage: BuildUsage) => void; /** The look pinned for this idea: written into the workspace before the build starts. */ look?: { files: Record<string, string>; brief: string } }): Promise<BuildResult>;
   /** Chooses each idea's look (palette, type and section patterns) from the UI bank. Left out, builds are not given one. */
   looks?: LookService;
   sweep(dir: string): SweepResult;
@@ -157,6 +158,9 @@ type Ask = (scope: Scope, role: Role, models: string[], system: string, user: st
 
 const usd = (n: number): string => `$${n.toFixed(2)}`;
 
+/** The venture's workers as the console names them: the Inventor does the Planner persona's work, the launch writer the Advisor's. */
+export const consoleLabel = (role: string): string | undefined => (role === "PLANNER" ? "INVENTOR" : role === "ADVISOR" ? "LAUNCH WRITER" : undefined);
+
 /** Every file the runner writes goes through here: nothing that looks like a credential reaches the disk. */
 export function writeSafe(file: string, content: string | unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -199,7 +203,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     const at = roleOf(role, scope.name);
     feed.emit({ type: "role", ...at, state: "start" });
     try {
-      return await deps.ask({ role, models, system, user, reason });
+      return await deps.ask({ role, models, system, user, reason, label: consoleLabel(role) });
     } finally {
       scope.leave();
       feed.emit({ type: "role", ...at, state: "end" });
@@ -291,6 +295,8 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
         const posts = gathered.map((p, i) => ({ ...p, id: `E${allPosts.length + i + 1}` }));
         for (const p of posts) round.sources[p.source] = (round.sources[p.source] ?? 0) + 1;
         round.posts = posts.length;
+        // The Scout's work is searching, not a model call, so it has no line of its own unless it is given one.
+        deps.log(`[SCOUT] ✓ ${posts.length} real post${posts.length === 1 ? "" : "s"} from ${round.queries.length} search${round.queries.length === 1 ? "" : "es"}`);
         feed.emit({ type: "activity", role: "scout", text: `Round ${n}: ${posts.length} real post${posts.length === 1 ? "" : "s"} found${round.queries.length ? ` across ${round.queries.length} search${round.queries.length === 1 ? "" : "es"}` : ""}.` });
         allPosts.push(...posts);
         if (posts.length < 4) deps.log(`[VENTURE] Round ${n}: only ${posts.length} real post(s) found, so ideas here will have to rest on adjacent tools and scenarios.`);
@@ -385,7 +391,10 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
           }
           for (const p of researchPosts) round.sources[p.source] = (round.sources[p.source] ?? 0) + 1;
           allPosts.push(...researchPosts);
-          if (round.braveSearches) deps.log(`[VENTURE] Round ${n}: ${round.braveSearches} Brave search(es), ${researchPosts.length} new post(s) to check the business cases.`);
+          if (round.braveSearches) {
+            deps.log(`[VENTURE] Round ${n}: ${round.braveSearches} Brave search(es), ${researchPosts.length} new post(s) to check the business cases.`);
+            deps.log(`[SCOUT] ✓ ${round.braveSearches} Brave search${round.braveSearches === 1 ? "" : "es"} · ${researchPosts.length} post${researchPosts.length === 1 ? "" : "s"} · ${(round.braveSearches * plan.brave.costPerSearch).toFixed(3)}`);
+          }
         }
         const scored = await Promise.all(
           opts.models.judges.map(async (model) => {
@@ -731,6 +740,8 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       const idea = c.idea;
       const dir = path.join(runDir, c.slug);
       const log: string[] = [];
+      let lastPhase: BuildPhase | null = null;
+      const told = new Map<string, string>();
       feed.emit({ type: "build_started", idea: c.slug, floor, allowance: cap });
       feed.emit({ type: "role", role: "builder", state: "start", idea: c.slug });
       // A look from the bank for this idea, chosen to differ from the ones already given to the other ideas in this run.
@@ -751,6 +762,24 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         onLine: (line) => {
           log.push(line);
           if (log.length > 4000) log.splice(0, 1000);
+          // Writing the code, or checking it: one at a time, said once each time it changes.
+          const phase = phaseOfLine(line);
+          if (phase !== null && phase !== lastPhase) {
+            lastPhase = phase;
+            feed.emit({ type: "build_phase", idea: c.slug, phase });
+          }
+        },
+        onUsage: (usage) => {
+          feed.live.set(c.slug, usage);
+          emitCost(feed, runDir);
+          // The files that tell the story of the build, as they appear and grow.
+          for (const a of listArtifacts(dir)) {
+            const key = `${a.path}:${a.bytes}`;
+            if (told.get(a.path) !== key) {
+              told.set(a.path, key);
+              feed.emit({ type: "artifact", idea: c.slug, role: a.role, path: a.path, bytes: a.bytes });
+            }
+          }
         },
       });
       budget.add(built.spent, `build:${idea.id}`);
@@ -866,8 +895,22 @@ const judgeReport = (issues: readonly string[]): string =>
 
 /** The ledger's two totals, written to the feed. */
 function emitCost(feed: Feed, runDir: string): void {
+  const live = feed.live;
   const roll = readRollup(runDir);
-  if (roll) feed.emit({ type: "cost", discovery: roll.discovery, build: roll.build, roles: roleSpend(roll) });
+  if (!roll) return;
+  const build: Record<string, number> = { ...roll.build };
+  const tokens: Record<string, number> = {};
+  const qa: Record<string, number> = {};
+  const roles = roleSpend(roll);
+  // A build writes its cost to the ledger only when it ends, so what it has used so far comes from its own usage, and the ledger takes over once it is in.
+  for (const [slug, u] of live) {
+    const ledgered = roll.build[slug] ?? 0;
+    build[slug] = Math.max(ledgered, u.cost);
+    roles.builder += Math.max(0, u.cost - ledgered);
+    tokens[slug] = u.tokens;
+    qa[slug] = qaCost(u);
+  }
+  feed.emit({ type: "cost", discovery: roll.discovery, build, roles, ...(Object.keys(tokens).length ? { buildTokens: tokens } : {}), ...(Object.keys(qa).length ? { buildQa: qa } : {}) });
 }
 
 /**
@@ -920,7 +963,7 @@ export async function buildFromCandidate(opts: RunOptions & { buildFrom: { runId
     const at = roleOf(role, scope.name);
     feed.emit({ type: "role", ...at, state: "start" });
     try {
-      return await deps.ask({ role, models, system, user, reason: why });
+      return await deps.ask({ role, models, system, user, reason: why, label: consoleLabel(role) });
     } finally {
       scope.leave();
       feed.emit({ type: "role", ...at, state: "end" });

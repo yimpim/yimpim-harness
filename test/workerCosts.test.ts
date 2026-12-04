@@ -144,7 +144,7 @@ describe("the desktop shows it", () => {
   const idx = src("src/index.ts");
   test("the listeners are registered once, beside the usage ledger, and a worker's line comes from its own end event", () => {
     assert.equal((idx.match(/workerLedger\.end\(/g) ?? []).length, 1);
-    assert.ok(idx.includes("workerLedger.start(event.agent, event.models ?? [])"));
+    assert.ok(idx.includes("workerLedger.start(event.agent, event.models ?? [], event.label)"));
     assert.ok(idx.includes("event.elapsedMs ?? 0, event.tokensUsed ?? 0, event.costUsd, currentPhaseUsageId"));
     assert.ok(idx.includes("workerLedger.noteModel(model);"));
   });
@@ -159,4 +159,19 @@ describe("the desktop shows it", () => {
     assert.equal((idx.match(/workerLedger\.resetTask\(\);\n\s+currentTaskStartedAt = Date\.now\(\);/g) ?? []).length, 2);
     assert.ok(idx.includes("currentPhaseStartedAt = Date.now();"));
   });
+});
+
+import { WorkerLedger as LabelLedger, workerLine as labelLine } from "../src/workerLedger.js";
+
+test("a worker with a console label is announced under it, and counted under its own persona", () => {
+  const ledger = new LabelLedger();
+  ledger.start("PLANNER", ["a/x"], "INVENTOR");
+  const run = ledger.end("PLANNER", 17_000, 2500, 0.0078);
+  assert.equal(run.label, "INVENTOR");
+  assert.match(labelLine(run), /^\[INVENTOR\] ✓ 17s · 2\.5k tokens · \$0\.0078$/);
+  assert.deepEqual(ledger.taskRows().map(([agent]) => agent), ["PLANNER"], "the totals stay under the persona");
+  ledger.start("PLANNER", ["a/x"]);
+  const plain = ledger.end("PLANNER", 6000, 1400, 0.0034);
+  assert.equal(plain.label, undefined);
+  assert.match(labelLine(plain), /^\[PLANNER\] ✓/);
 });

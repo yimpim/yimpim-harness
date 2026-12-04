@@ -76,7 +76,24 @@ export function toWire(runId: string, e: FeedEvent): WireEvent | null {
       }
       const roles: Record<string, number> = {};
       if (e.roles && typeof e.roles === "object") for (const [k, v] of Object.entries(e.roles)) if (ROLES.has(k) && num(v) !== null) roles[k] = num(v)!;
-      return { kind: "venture.cost", payload: { ...base, discovery, build, ...(Object.keys(roles).length ? { roles } : {}) } };
+      const bySlug = (m: unknown, max: number): Record<string, number> => {
+        const out: Record<string, number> = {};
+        if (m && typeof m === "object") for (const [k, v] of Object.entries(m).slice(0, 12)) if (SLUG.test(k) && num(v, max) !== null) out[k] = num(v, max)!;
+        return out;
+      };
+      const buildTokens = bySlug(e.buildTokens, 1_000_000_000);
+      const buildQa = bySlug(e.buildQa, 1_000_000);
+      return { kind: "venture.cost", payload: { ...base, discovery, build, ...(Object.keys(roles).length ? { roles } : {}), ...(Object.keys(buildTokens).length ? { buildTokens } : {}), ...(Object.keys(buildQa).length ? { buildQa } : {}) } };
+    }
+    case "build_phase": {
+      const idea = slug(e.idea);
+      return idea && (e.phase === "code" || e.phase === "qa") ? { kind: "venture.build_phase", payload: { ...base, idea, phase: e.phase } } : null;
+    }
+    case "artifact": {
+      const idea = slug(e.idea);
+      const file = typeof e.path === "string" && /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+){0,2}$/.test(e.path) && !e.path.includes("..") ? e.path : null;
+      const bytes = num(e.bytes, 100_000_000);
+      return idea && file && bytes !== null && (e.role === "builder" || e.role === "qa") ? { kind: "venture.artifact", payload: { ...base, idea, role: e.role, path: file, bytes } } : null;
     }
     case "activity": {
       const role = typeof e.role === "string" && ROLES.has(e.role) ? e.role : null;

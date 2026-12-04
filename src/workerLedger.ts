@@ -7,6 +7,8 @@ import { formatElapsed, formatTokens } from "./liveCalls.js";
 
 export interface WorkerRun {
   agent: string;
+  /** What its console line calls it when that is not the persona name. */
+  label?: string;
   ms: number;
   tokens: number;
   cost?: number;
@@ -34,13 +36,13 @@ export const money = (usd: number): string => (usd < 1 ? `$${usd.toFixed(4)}` : 
 
 export class WorkerLedger {
   /** Workers running now, innermost last: they nest (a worker waits while the security judges decide on its command). */
-  private live: { agent: string; chain: string[]; used: Set<string> }[] = [];
+  private live: { agent: string; chain: string[]; used: Set<string>; label?: string }[] = [];
   private task = new Map<string, RoleRow>();
   private phases = new Map<string, Map<string, RoleRow>>();
 
   /** A worker began, possibly inside another one. */
-  start(agent: string, chain: string[]): void {
-    this.live.push({ agent, chain: [...chain], used: new Set() });
+  start(agent: string, chain: string[], label?: string): void {
+    this.live.push({ agent, chain: [...chain], used: new Set(), ...(label ? { label } : {}) });
   }
 
   /** A model answered a call inside the innermost running worker. */
@@ -73,7 +75,7 @@ export class WorkerLedger {
       if (!rows) this.phases.set(phaseId, (rows = new Map()));
       add(rows);
     }
-    return { agent, ms, tokens, ...(cost !== undefined ? { cost } : {}), chain, fallbacks };
+    return { agent, ...(live?.label ? { label: live.label } : {}), ms, tokens, ...(cost !== undefined ? { cost } : {}), chain, fallbacks };
   }
 
   /** A new task: nothing carries over. */
@@ -101,7 +103,7 @@ export function workerLine(run: WorkerRun): string {
   const parts = [formatElapsed(run.ms / 1000), `${formatTokens(run.tokens)} tokens`];
   if (run.cost !== undefined) parts.push(money(run.cost));
   if (run.fallbacks.length > 0) parts.push(`${run.fallbacks.join(", ")} answered (fallback for ${run.chain[0]})`);
-  return `[${run.agent}] ✓ ${parts.join(" · ")}`;
+  return `[${run.label ?? run.agent}] ✓ ${parts.join(" · ")}`;
 }
 
 /** The totals of a phase (or a task) as one line: "4m 12s · 120.4k tokens · $0.0521". */

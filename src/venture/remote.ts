@@ -31,7 +31,7 @@ export interface LinkOptions {
 }
 
 /** The feed lines worth sending again to a phone that pairs part-way through: each one only restates something, so a repeat changes nothing. */
-const RESTATES = new Set(["venture.stage", "venture.cost", "venture.idea_cleared_bar", "venture.build_started", "venture.build_finished", "venture.handoff_ready", "venture.run_started"]);
+const RESTATES = new Set(["venture.stage", "venture.cost", "venture.idea_cleared_bar", "venture.build_started", "venture.build_finished", "venture.handoff_ready", "venture.run_started", "venture.build_phase", "venture.artifact"]);
 
 export class VentureWire {
   private readonly known = new Set<string>();
@@ -51,7 +51,7 @@ export class VentureWire {
   send(e: FeedEvent): void {
     const wire = toWire(this.runId, e);
     if (!wire) return;
-    if (RESTATES.has(wire.kind)) this.latest.set(`${wire.kind}:${String(wire.payload.idea ?? "")}`, wire);
+    if (RESTATES.has(wire.kind)) this.latest.set(`${wire.kind}:${String(wire.payload.idea ?? "")}:${String(wire.payload.path ?? "")}`, wire);
     if (wire.kind === "venture.activity") this.activity.push(wire), this.activity.length > 60 && this.activity.shift();
     this.push(wire.kind, wire.payload);
   }

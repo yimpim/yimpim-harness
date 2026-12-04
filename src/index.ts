@@ -4784,7 +4784,7 @@ async function main(): Promise<void> {
   // Registered once, here, for the same reason as the onEmit listener below.
   // The persona's own line when a worker finishes: how long, how many tokens, what it cost, and which model answered when it was not the first one configured.
   events.onEmit((event) => {
-    if (event.type === "agent.start") workerLedger.start(event.agent, event.models ?? []);
+    if (event.type === "agent.start") workerLedger.start(event.agent, event.models ?? [], event.label);
     else if (event.type === "agent.end") {
       const run = workerLedger.end(event.agent, event.elapsedMs ?? 0, event.tokensUsed ?? 0, event.costUsd, currentPhaseUsageId);
       if (announces(run)) console.log(workerLine(run));

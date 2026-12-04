@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { auditText } from "../securityLint.js";
 import { scrubbedEnv } from "../sandboxRunTest.js";
+import { usageSnapshot, type BuildUsage } from "./buildProgress.js";
 
 const KILL_AT = 0.9;
 const POLL_MS = 3000;
@@ -143,6 +144,8 @@ export function buildPrototype(o: {
   limitUsd: number;
   shouldStop: (spentHere: number) => string | undefined;
   onLine?: (line: string) => void;
+  /** What the build has used so far, every time the usage is looked at while it runs (and once more when it ends). */
+  onUsage?: (usage: BuildUsage) => void;
   entry?: { args: string[] };
   env?: NodeJS.ProcessEnv;
   pollMs?: number;
@@ -168,7 +171,12 @@ export function buildPrototype(o: {
     child.stdout?.on("data", feed);
     child.stderr?.on("data", feed);
     const timer = setInterval(() => {
-      const spent = spentIn(usageFile);
+      let spent: number;
+      if (o.onUsage) {
+        const snap = usageSnapshot(usageFile);
+        spent = snap.cost;
+        o.onUsage(snap);
+      } else spent = spentIn(usageFile);
       const why = spent >= o.limitUsd * KILL_AT ? `its $${o.limitUsd.toFixed(2)} share was nearly used ($${spent.toFixed(2)})` : o.shouldStop(spent);
       if (why && !stopped) {
         stopped = why;
@@ -178,6 +186,7 @@ export function buildPrototype(o: {
     child.on("close", (code) => {
       clearInterval(timer);
       if (buffer) o.onLine?.(buffer);
+      o.onUsage?.(usageSnapshot(usageFile));
       resolve({ ok: code === 0 && !stopped, spent: spentIn(usageFile), exitCode: code, byRole: spentByRole(usageFile), ...(stopped ? { stopped } : {}) });
     });
     child.on("error", () => {

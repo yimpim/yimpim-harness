@@ -50,6 +50,8 @@ export type YimpimEvent =
       retryOf?: string;
       attempt?: number;
       reason?: string;
+      /** What the console calls this worker's lines when that is not its persona name: the venture's Inventor is the Planner persona underneath, and says so as the Inventor. */
+      label?: string;
       /** Set only for agent === "ADVISOR" — links this worker.start/end pair
        *  to the same /ask exchange's advisor.start/advisor.answer events, so
        *  an old phone build (which only ever knew worker.start/end for

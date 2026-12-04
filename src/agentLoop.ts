@@ -321,6 +321,8 @@ export interface LabeledCompletionOptions {
   retryOf?: string;
   attempt?: number;
   reason?: string;
+  /** What the console calls this worker's lines, when that is not agentName (see events.ts's label). */
+  label?: string;
   /** A background check with no visible result: its worker is not shown on a phone (see events.ts's background). */
   background?: boolean;
   /** Orthogonal lifecycle stage tag (intake, pre_plan, planning, execution, replan, polish, cleanup, background_helper). */
@@ -366,6 +368,7 @@ export async function runLabeledCompletion(options: LabeledCompletionOptions): P
     ...background,
     ...stage,
     ...(options.retryOf ? { retryOf: options.retryOf, attempt: options.attempt, reason: options.reason } : options.reason ? { reason: options.reason } : {}),
+    ...(options.label ? { label: options.label } : {}),
   });
   try {
     const response = await client.complete(models, messages, {
