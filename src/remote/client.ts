@@ -1252,7 +1252,9 @@ export class RemoteSession {
 
     const verb = cmd.payload?.verb as RemoteVerb["verb"];
     if (!this.isPermitted(verb)) {
-      const reason = `"${verb}" is not enabled for this run`;
+      const reason = String(verb).startsWith("venture.")
+        ? "A venture can't be started from this link. On the computer, start YIMPIM normally, turn Venture Studio on with /venture on, then try again."
+        : `"${verb}" is not enabled for this run`;
       console.warn(`[REMOTE] ⚠️ Refused verb "${verb}" (not enabled for this run).`);
       // Structured, not just the console line above — a phone that sent this
       // needs to detect its OWN message was rejected specifically (to
@@ -1449,6 +1451,9 @@ export class RemoteSession {
     if (verb === "set_model") return this.opts.allowAnswer;
     // Writes to the project's own to-do list: the same consent as answering.
     if (verb === "step_done") return this.opts.allowAnswer;
+    // Starting a venture, working on an idea's floor and renaming an idea spend money or change files: the same consent as a message.
+    // A venture run's own link (allowAnswer false) is never one a new run can be started from.
+    if (verb === "venture.start" || verb === "venture.task" || verb === "venture.rename") return this.opts.allowAnswer;
     return false;
   }
 

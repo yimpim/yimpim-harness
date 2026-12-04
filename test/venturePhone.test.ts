@@ -407,3 +407,39 @@ test("the wire lets a phone cancel what is waiting without any special right, bu
   assert.match(index, /onNoAnswer: "wait", asWritten: true/, "the money question is never answered for the person");
   assert.match(index, /if \(phoneVentures\?\.queue\.waiting\) \{\n\s+await phoneVentures\.runWaiting\(\);\n\s+continue;/);
 });
+
+test("a paired session that takes messages also takes venture start, task and rename; a venture run's own link refuses them and says what to do", async () => {
+  const { RemoteSession } = await import("../src/remote/client.js");
+  const { decodePairing, open, seal } = await import("../src/remote/protocol.js");
+  const handlers = (calls: string[]) => ({
+    onAbort: () => {}, onAnswer: () => {}, onAttach: () => {}, onMessage: () => {}, onFetchDiff: () => {}, onFetchHistory: () => {}, onHistoryList: () => {},
+    onFetchScreenshot: () => {}, onGetModelConfig: () => {}, onGetUsage: () => {}, onListModels: () => {}, onSetModel: () => {},
+    onVentureStart: () => calls.push("start"), onVentureTask: () => calls.push("task"), onVentureRename: () => calls.push("rename"),
+  });
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: any) => (String(url).endsWith("/v1/register") ? new Response(JSON.stringify({ sessionId: "s1", agentToken: "t1" }), { status: 200 }) : new Response(JSON.stringify({ ok: true, commands: [] }), { status: 200 }))) as any;
+  try {
+    for (const allowAnswer of [true, false]) {
+      const calls: string[] = [];
+      const session = new RemoteSession({ brokerUrl: "https://broker.example.invalid", allowAnswer, redactLogs: false });
+      const url = await session.start("run-x", "", handlers(calls) as any);
+      const key = Buffer.from(decodePairing(url.split("#")[1]!).key, "base64url");
+      (session as any).outbox.length = 0;
+      let n = 0;
+      for (const payload of [{ verb: "venture.start", budget: 6 }, { verb: "venture.task", runId: "r", idea: "i", text: "t", allowance: 2 }, { verb: "venture.rename", runId: "r", idea: "i", name: "n" }]) {
+        (session as any).handleEnvelope(seal(key, "s1", ++n, { id: `c${allowAnswer}${n}`, issuedAt: new Date().toISOString(), deviceId: "p", payload }));
+      }
+      const refused = ((session as any).outbox as any[]).map((e) => open<any>(key, e)).filter((e) => e.kind === "command.refused");
+      if (allowAnswer) {
+        assert.deepEqual(calls, ["start", "task", "rename"]);
+        assert.equal(refused.length, 0);
+      } else {
+        assert.deepEqual(calls, []);
+        assert.equal(refused.length, 3);
+        for (const r of refused) assert.match(String(r.reason ?? r.payload?.reason), /turn Venture Studio on with \/venture on/);
+      }
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
