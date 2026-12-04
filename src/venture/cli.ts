@@ -235,6 +235,8 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
   // The Inventor (finding the ideas) and the Scout have their own optional settings; unset, they use the Planner's models. The build and its reviewers use the harness's own editor, judges and verifier settings.
   const generator = models.inventor?.length ? models.inventor : models.planner?.length ? models.planner : advisor;
   const scoutModels = models.scout?.length ? models.scout : generator;
+  // The build Planner: the venture's own setting, else the harness's Planner models, else whoever finds the ideas.
+  const specModels = config.venture.specModels.length ? config.venture.specModels : models.planner?.length ? models.planner : [];
   const judges = pickJudges(config.models as never);
   if (generator.length === 0 || judges.length === 0) {
     console.error("The Planner and Judges roles have no models. Run `yimpim setup`.");
@@ -247,7 +249,7 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
     for (const cb of listeners) cb(cost, { role: String(agent), model: String(model) });
   });
   const deps: Deps = {
-    ask: (o) => runLabeledCompletion({ client, models: o.models, messages: [{ role: "system", content: o.system }, { role: "user", content: o.user }] as never, agentName: o.role, jsonMode: true, reason: o.reason, ...(o.label ? { label: o.label } : {}) }),
+    ask: (o) => runLabeledCompletion({ client, models: o.models, messages: [{ role: "system", content: o.system }, { role: "user", content: o.user }] as never, agentName: o.role, jsonMode: o.json !== false, reason: o.reason, ...(o.label ? { label: o.label } : {}), ...(o.reasoning ? { reasoning: o.reasoning } : {}) }),
     research: (queries, startAt) => gatherEvidence(queries, undefined, 40, startAt),
     scout: async (o) => {
       // The price OpenRouter reports for this one turn, kept apart so the runner can add only what the tools would have cost beyond it.
@@ -326,7 +328,7 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
   }
   if (args.buildFrom) {
     try {
-      const built = await buildFromCandidate({ ...args, buildFrom: args.buildFrom, runId: args.buildFrom.runId, research: { publicSources: false, webScout: false, scoutTurns: 1, domains: [], local: [] }, models: { generator, advisor, judges, scout: scoutModels } }, deps);
+      const built = await buildFromCandidate({ ...args, buildFrom: args.buildFrom, runId: args.buildFrom.runId, research: { publicSources: false, webScout: false, scoutTurns: 1, domains: [], local: [] }, models: { generator, advisor, judges, scout: scoutModels, ...(specModels.length ? { specPlanner: specModels } : {}) }, specReasoning: config.venture.specReasoning }, deps);
       return built.built.some((b) => b.build?.ok) ? 0 : 2;
     } catch (err) {
       console.error(`[VENTURE] ${(err as Error).message}`);
@@ -355,7 +357,7 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
   }
   let result;
   try {
-    result = await runVenture({ ...args, runId, research: { ...plan, local }, models: { generator, advisor, judges, scout: scoutModels } }, deps);
+    result = await runVenture({ ...args, runId, research: { ...plan, local }, models: { generator, advisor, judges, scout: scoutModels, ...(specModels.length ? { specPlanner: specModels } : {}) }, specReasoning: config.venture.specReasoning }, deps);
   } finally {
     await closeLink();
   }

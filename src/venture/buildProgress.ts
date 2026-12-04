@@ -51,7 +51,7 @@ export function qaCost(u: BuildUsage): number {
   return Object.entries(u.byAgent).reduce((n, [agent, v]) => (/^(QA|VERIFIER)/i.test(agent) ? n + v.cost : n), 0);
 }
 
-export type BuildPhase = "code" | "qa";
+export type BuildPhase = "plan" | "code" | "qa";
 
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
@@ -75,17 +75,19 @@ export function phaseOfLine(line: string): BuildPhase | null {
 }
 
 /** The files of a build worth showing on a desk: the brief and the notes the Editor works from and keeps, and what QA wrote. Fixed, so nothing else is ever listed. */
-export const BUILD_FILES: { path: string; role: "builder" | "qa" }[] = [
+export const BUILD_FILES: { path: string; role: "planner" | "builder" | "qa" | "launch" }[] = [
+  { path: "BUILD_SPEC.md", role: "planner" },
   { path: "BRIEF.md", role: "builder" },
   { path: "design-system/MASTER.md", role: "builder" },
   { path: "PROGRESS.md", role: "builder" },
   { path: "YIMPIM.md", role: "builder" },
   { path: "QA_REVIEW.md", role: "qa" },
+  { path: "LAUNCH_KIT.md", role: "launch" },
 ];
 
 export interface BuildArtifact {
   path: string;
-  role: "builder" | "qa";
+  role: "planner" | "builder" | "qa" | "launch";
   bytes: number;
 }
 

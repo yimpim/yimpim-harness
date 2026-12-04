@@ -13,7 +13,8 @@ export interface BuildVerdict {
   issues: string[];
 }
 
-const SKIP = new Set(["node_modules", ".git", ".venture"]);
+// design-system/ holds the look the build was given (reference pages with their own forms and links), not pages of the build itself
+const SKIP = new Set(["node_modules", ".git", ".venture", "design-system"]);
 const TEXT = /\.(html?|js|mjs|css|md|json|txt)$/i;
 
 /** Every readable text file of the build (page, scripts, README), joined; capped so a huge file cannot slow the check. */
@@ -90,9 +91,82 @@ export function judgeChecks(model: Idea["monetizationModel"], site: Site): Build
   ];
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+// What makes a prototype look like a toy to a real buyer, whatever it sells: invented proof, a form that asks for a customer's real private data, a card form on a
+// landing page, a demo that needs an upload before it shows anything, a link or a form that goes nowhere. Read from the files, so they hold every time.
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+/** The text with a denial in front of a phrase left out: "no testimonials", "we have no customers yet" is honest, not proof. */
+const NEGATED = /\b(no|not|zero|without|never|aren'?t|isn'?t|don'?t|doesn'?t|yet|any)\b[^.<>\n]{0,40}$/i;
+const found = (text: string, re: RegExp): string | null => {
+  const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
+  for (const m of text.matchAll(g)) {
+    const before = text.slice(Math.max(0, m.index! - 48), m.index!);
+    if (!NEGATED.test(before)) return m[0].replace(/\s+/g, " ").trim().slice(0, 70);
+  }
+  return null;
+};
+
+const TESTIMONIAL = /(class|id)\s*=\s*["'][^"']*(testimonial|customer-quote|review-card|reviews?\b)[^"']*["']|<h[1-4][^>]*>[^<]*(testimonials?|what (our )?(customers|users|clients) say|customer stories|case stud(y|ies)|loved by|reviews?)\b|[★⭐]{3,}|\b[1-5](\.\d)?\s*(\/|out of)\s*5\s*(stars?|rating)?|\brated\s+[1-5](\.\d)?\b/i;
+const COUNTS = /\btrusted by\s+(over\s+|more than\s+)?[\d,]+\+?|\b[\d,]{2,}\+?\s+(happy\s+|active\s+|paying\s+)?(customers|users|teams|companies|businesses|accountants|clinics|shops|firms|subscribers)\b|\bjoin(ed)?\s+(over\s+)?[\d,]{2,}\+?\b|\bused by\s+(over\s+)?[\d,]{2,}\+?/i;
+const SAMPLE_FIRST = /(try|load|use|run|start with|see it with)[^<>\n]{0,30}(sample|example|demo)\b|\b(sample|example|demo) (data|file|document|payroll|invoice|filing|csv|records?)\b/i;
+const STAYS_LOCAL = /(stays?|remains?|never leaves?|processed|runs?|handled|kept)[^<>\n]{0,40}(in your browser|on your device|locally|on this page)|not (uploaded|sent|stored)/i;
+const UPLOAD_REAL = /(upload|paste|drop|attach|import)\s+(your|the|a)\s+(real|actual|own|company|customer|employee|payroll|production|live)\b|upload your (file|data|csv|spreadsheet|records|documents?)\b/i;
+
+/** Tags of one kind in the page, as their opening tags. */
+const tagsOf = (page: string, name: string): string[] => [...page.matchAll(new RegExp("<" + name + "\\b[^>]*>", "gi"))].map((m) => m[0]);
+
+export function safetyChecks(site: Site): BuildCheck[] {
+  if (site.page.trim().length === 0) return [];
+  const copy = site.page + "\n" + site.readme;
+  const check = (id: string, label: string, ok: boolean, issue: string): BuildCheck => (ok ? { id, label, ok } : { id, label, ok, issue });
+
+  const proof = found(site.page, TESTIMONIAL);
+  const counts = found(copy, COUNTS);
+  const inputs = tagsOf(site.page, "input").concat(tagsOf(site.page, "textarea"));
+  const card = inputs.find((t) => /autocomplete\s*=\s*["']cc-|(name|id|placeholder|aria-label)\s*=\s*["'][^"']*(card[ -_]?(number|no)|cvv|cvc|security code|expir(y|ation)|routing number|account number|iban)/i.test(t));
+  const cardLabel = found(site.page, /<label[^>]*>[^<]*(card number|cvv|cvc|security code|routing number)/i);
+  const ssn = inputs.find((t) => /(name|id|placeholder|aria-label)\s*=\s*["'][^"']*(ssn|social[ -_]?security|tax[ -_]?id|national[ -_]?id)/i.test(t));
+  const masks = /(redact|mask|obfuscat|scrub)/i.test(site.scripts + site.page);
+  const files = tagsOf(site.page, "input").filter((t) => /type\s*=\s*["']?file/i.test(t));
+  const upload = UPLOAD_REAL.exec(copy);
+  const sampleFirst = SAMPLE_FIRST.test(copy) && SAMPLE_FIRST.test(site.page);
+  const dead = tagsOf(site.page, "a").filter((t) => /href\s*=\s*["'](#|javascript:[^"']*|)["']/i.test(t) && !/(onclick|role\s*=|data-[\w-]+|id\s*=)/i.test(t));
+  const listens = /addEventListener\(\s*["']submit["']|\.onsubmit\s*=|onsubmit\s*=|\.requestSubmit|new FormData/i.test(site.all);
+  const forms = tagsOf(site.page, "form").filter((t) => !/onsubmit\s*=/i.test(t) && (/action\s*=\s*["'](#|)["']/i.test(t) || !/action\s*=/i.test(t)));
+  const handlerless = forms.length > 0 && !listens;
+
+  return [
+    check("no_fake_proof", "No made-up testimonials or ratings", !proof, `The page shows social proof ("${proof ?? ""}") that cannot be real for a product with no customers. Remove every testimonial, review, star rating, case study and customer quote; use real proof instead (exactly what it checks, its price, what it does not do).`),
+    check("no_fake_counts", "No invented customer counts", !counts, `The copy claims a number of customers or users ("${counts ?? ""}"). There are none yet: remove it, and any 'trusted by' or 'join N' line.`),
+    check("no_raw_card", "No card or bank fields on the page", !card && !cardLabel, "The page has its own card or bank-account fields. Payment must go to a hosted checkout link or button; never collect card numbers, CVV or bank details on the page."),
+    check("ssn_masked", "Personal identifiers are masked", !ssn || masks, "The page takes an SSN or tax ID in a field with no masking or redaction. Mask identifiers as they are typed or pasted, warn that real ones should not be entered, and never store them."),
+    check("sample_first", "Sample data first, no real upload to try it", !((files.length > 0 || upload) && !(sampleFirst && STAYS_LOCAL.test(copy))), "The demo asks for a file or real data without a sample-first flow. Add a clearly labelled 'Try sample data' action that runs the tool in one click, and say plainly that files are processed in the browser and not uploaded; never ask for real company or personal data to try it."),
+    check("no_dead_links", "No dead links", dead.length === 0, `There are ${dead.length} link${dead.length === 1 ? "" : "s"} that go nowhere (href="#" or empty, with no handler). Point each at a real section, file or hosted page, or make it a button with a real action.`),
+    check("forms_work", "Every form does something", !handlerless, "A form has no submit handler and no action. Wire it to real behaviour in the page (a local calculation, a download, a saved setting) or remove it; a form that goes nowhere is a dead end."),
+  ];
+}
+
+/**
+ * The skeptical buyer reads the page against the spec the Planner wrote for it: when the spec marks any rule it relies on as UNVERIFIED, the page may call it a draft,
+ * never claim to be compliant, certified or approved.
+ */
+export function specChecks(site: Site, spec: string): BuildCheck[] {
+  if (!/UNVERIFIED/.test(spec) || site.page.trim().length === 0) return [];
+  const claim = found(site.page + "\n" + site.readme, /\b(fully |100% |officially |guaranteed )?(compliant with|compliance certified|certified|approved by|endorsed by|meets all|guarantees compliance)\b/i);
+  return [claim ? { id: "no_unverified_claims", label: "No compliance claims the spec cannot back", ok: false, issue: `BUILD_SPEC.md marks some of the rules this relies on as UNVERIFIED, but the page says "${claim}". Describe them as a draft approximation that must be checked against the official source; never claim to be compliant, certified or approved.` } : { id: "no_unverified_claims", label: "No compliance claims the spec cannot back", ok: true }];
+}
+
 /** Every rule for a build in its folder: the ones for how it earns money, and, when a look was pinned for it, the ones that hold it to that look. */
 export function allChecks(model: Idea["monetizationModel"], dir: string): BuildCheck[] {
-  return [...judgeChecks(model, readSite(dir)), ...(checkPin(dir) ?? [])];
+  const site = readSite(dir);
+  let spec = "";
+  try {
+    spec = fs.readFileSync(path.join(dir, "BUILD_SPEC.md"), "utf8");
+  } catch {
+    spec = "";
+  }
+  return [...judgeChecks(model, site), ...safetyChecks(site), ...specChecks(site, spec), ...(checkPin(dir) ?? [])];
 }
 
 export function judgeBuild(idea: Pick<Idea, "monetizationModel">, dir: string): BuildVerdict {

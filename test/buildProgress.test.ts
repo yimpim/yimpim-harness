@@ -108,3 +108,26 @@ describe("what goes to the phone about a running build", () => {
     assert.equal(toWire("run-1", { type: "artifact", idea: "a", role: "judge", path: "A.md", bytes: 1 } as never), null);
   });
 });
+
+describe("what goes to the phone about the plan, the funnel and the Build Judge", () => {
+  test("a plan phase, planner and launch artifacts, and the Planner's own spend", () => {
+    assert.deepEqual(toWire("run-1", { type: "build_phase", idea: "a", phase: "plan" } as never), { kind: "venture.build_phase", payload: { runId: "run-1", idea: "a", phase: "plan" } });
+    assert.ok(toWire("run-1", { type: "artifact", idea: "a", role: "planner", path: "BUILD_SPEC.md", bytes: 4000 } as never));
+    assert.ok(toWire("run-1", { type: "artifact", idea: "a", role: "launch", path: "LAUNCH_KIT.md", bytes: 900 } as never));
+    assert.deepEqual(toWire("run-1", { type: "cost", discovery: 0, build: { a: 0.3 }, buildPlan: { a: 0.04, "../x": 1 } } as never)!.payload.buildPlan, { a: 0.04 });
+    assert.deepEqual(listArtifacts(tmp()), []);
+    assert.ok(BUILD_FILES.some((f) => f.path === "BUILD_SPEC.md" && f.role === "planner"));
+  });
+
+  test("the Build Judge's ruling carries what it found, clipped, and a round of the funnel is checked field by field", () => {
+    const j = toWire("run-1", { type: "build_judged", idea: "a", ok: false, issues: 2, found: ["x".repeat(400), "second"] } as never)!;
+    assert.equal(j.kind, "venture.build_judged");
+    assert.equal((j.payload.found as string[])[0]!.length, 160);
+    assert.equal(toWire("run-1", { type: "build_judged", idea: "../a", ok: true, issues: 0 } as never), null);
+    const idea = { idea: "a", name: "Alpha", oneLiner: "o", audience: "au", pain: "p", model: "saas", feasibility: 8, willingnessToPay: 7, differentiation: 6, mean: 7, survived: true, reason: "kept" };
+    const f = toWire("run-1", { type: "funnel", round: 1, bar: 7, posts: 12, proposed: 5, ideas: [idea, { ...idea, idea: "../bad" }, { ...idea, idea: "b", mean: 99 }] } as never)!;
+    assert.equal(f.kind, "venture.funnel");
+    assert.equal((f.payload.ideas as unknown[]).length, 1, "an idea with a bad slug or an impossible score is dropped, not sent");
+    assert.equal(toWire("run-1", { type: "funnel", round: 1, bar: 7, posts: 1, proposed: 1 } as never), null);
+  });
+});

@@ -223,13 +223,19 @@ export const BUILD_JUDGE_RUBRIC =
 const modelRules = (i: Idea): string => (i.monetizationModel === "saas" ? saasBuildRules(i.valueMoat) : licensedBuildRules(i.pricing, i.valueMoat));
 
 /** The task for one repair pass, when the finished build was rejected: the exact problems, then the rules again. */
-export const fixTask = (i: Idea, issues: readonly string[]): string =>
-  `The Build Judge rejected "${i.name}" because its pricing or copy contradicts how it works. Fix exactly these, in this folder:\n${issues.map((x) => `- ${x}`).join("\n")}\n` +
+/** The instruction for whoever builds from BUILD_SPEC.md (the Planner's spec, written before the build). */
+export const SPEC_RULE =
+  "BUILD_SPEC.md in this folder is the product specification and comes before everything else, including the one-line description: build what it says, keep to its guardrails, use its sample data, and never add what it forbids (testimonials, customer counts, ratings, dead links or forms, card or personal-data fields). ";
+
+export const fixTask = (i: Idea, issues: readonly string[], spec = false): string =>
+  `The Build Judge rejected "${i.name}" because its build breaks a rule. Fix exactly these, in this folder:\n${issues.map((x) => `- ${x}`).join("\n")}\n` +
+  (spec ? SPEC_RULE : "") +
   "Then read BRIEF.md and make every page, the README and the pricing agree with the model. " + modelRules(i) + BUILD_JUDGE_RUBRIC;
 
-export const buildTask = (i: Idea, pinnedLook = false): string =>
+export const buildTask = (i: Idea, pinnedLook = false, spec = false): string =>
   `Build "${i.name}" as a real, working website in this folder: ${i.oneLiner.slice(0, 220)} It is for ${i.audience.slice(0, 200)}. The problem it solves: ${i.painPoint.slice(0, 300)} ` +
-  "The look and the wording must belong to this audience and its trade, not to a generic notes, to-do or productivity app. Read BRIEF.md first. " +
+  "The look and the wording must belong to this audience and its trade, not to a generic notes, to-do or productivity app. " +
+  (spec ? SPEC_RULE + "Then read BRIEF.md for the background. " : "Read BRIEF.md first. ") +
   "It needs a landing page and, on the same site, a WORKING interactive tool that does what the brief's demo says, with real logic, real inputs and real results (not a mock, not placeholder text, not a screenshot). " +
   "Plain HTML, CSS and JavaScript with no build step, so that opening index.html shows a working preview; keep data in the page or in localStorage. " +
   "No real network calls, no API keys, no analytics. " +
@@ -251,7 +257,10 @@ export const LAUNCH_SYSTEM =
   'Respond ONLY with JSON: {"posts":[{"community","title","body","checkRules"}],"emails":[{"subject","body","sendAfterDays"}],"checklist":["..."]} ' +
   "with 2 or 3 posts for different relevant communities (for example subreddits, named exactly), a sequence of 2 or 3 short emails to people in the audience, and 5 to 8 checklist questions to ask people who try it.";
 
-export const launchInput = (i: Idea): string => brief(i);
+export const launchInput = (i: Idea, spec?: string): string => (spec ? `${brief(i)}
+
+BUILD_SPEC.md, the product specification the build followed (describe the product as it says, claim nothing it marks unverified, and invent nothing it forbids):
+${spec.slice(0, 9000)}` : brief(i));
 
 /** For a run that found nothing worth building: what is missing and what a person could do next, from the best of what was found. */
 export const DOSSIER_SYSTEM =

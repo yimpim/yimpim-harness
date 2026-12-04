@@ -83,17 +83,40 @@ export function toWire(runId: string, e: FeedEvent): WireEvent | null {
       };
       const buildTokens = bySlug(e.buildTokens, 1_000_000_000);
       const buildQa = bySlug(e.buildQa, 1_000_000);
-      return { kind: "venture.cost", payload: { ...base, discovery, build, ...(Object.keys(roles).length ? { roles } : {}), ...(Object.keys(buildTokens).length ? { buildTokens } : {}), ...(Object.keys(buildQa).length ? { buildQa } : {}) } };
+      const buildPlan = bySlug(e.buildPlan, 1_000_000);
+      return { kind: "venture.cost", payload: { ...base, discovery, build, ...(Object.keys(roles).length ? { roles } : {}), ...(Object.keys(buildTokens).length ? { buildTokens } : {}), ...(Object.keys(buildQa).length ? { buildQa } : {}), ...(Object.keys(buildPlan).length ? { buildPlan } : {}) } };
     }
     case "build_phase": {
       const idea = slug(e.idea);
-      return idea && (e.phase === "code" || e.phase === "qa") ? { kind: "venture.build_phase", payload: { ...base, idea, phase: e.phase } } : null;
+      return idea && (e.phase === "plan" || e.phase === "code" || e.phase === "qa") ? { kind: "venture.build_phase", payload: { ...base, idea, phase: e.phase } } : null;
     }
     case "artifact": {
       const idea = slug(e.idea);
       const file = typeof e.path === "string" && /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+){0,2}$/.test(e.path) && !e.path.includes("..") ? e.path : null;
       const bytes = num(e.bytes, 100_000_000);
-      return idea && file && bytes !== null && (e.role === "builder" || e.role === "qa") ? { kind: "venture.artifact", payload: { ...base, idea, role: e.role, path: file, bytes } } : null;
+      return idea && file && bytes !== null && (e.role === "planner" || e.role === "builder" || e.role === "qa" || e.role === "launch") ? { kind: "venture.artifact", payload: { ...base, idea, role: e.role, path: file, bytes } } : null;
+    }
+    case "build_judged": {
+      const idea = slug(e.idea);
+      const issues = num(e.issues, 1000);
+      const found = Array.isArray(e.found) ? e.found.map((f) => text(f, 160)).filter((f): f is string => !!f).slice(0, 6) : [];
+      return idea && typeof e.ok === "boolean" && issues !== null ? { kind: "venture.build_judged", payload: { ...base, idea, ok: e.ok, issues, ...(found.length ? { found } : {}) } } : null;
+    }
+    case "funnel": {
+      const round = num(e.round, 100);
+      const bar = num(e.bar, 10);
+      const posts = num(e.posts, 100_000);
+      const proposed = num(e.proposed, 1000);
+      if (round === null || bar === null || posts === null || proposed === null || !Array.isArray(e.ideas)) return null;
+      const ideas = [];
+      for (const i of e.ideas.slice(0, 12)) {
+        const idea = slug(i?.idea);
+        const name = text(i?.name, 80);
+        const [f, w, d, mean] = [num(i?.feasibility, 10), num(i?.willingnessToPay, 10), num(i?.differentiation, 10), num(i?.mean, 10)];
+        if (!idea || !name || f === null || w === null || d === null || mean === null || typeof i?.survived !== "boolean") continue;
+        ideas.push({ idea, name, oneLiner: text(i.oneLiner, 240) ?? "", audience: text(i.audience, 160) ?? "", pain: text(i.pain, 240) ?? "", model: i.model === "licensed_tool" ? "licensed_tool" : "saas", feasibility: f, willingnessToPay: w, differentiation: d, mean, survived: i.survived, reason: text(i.reason, 320) ?? "" });
+      }
+      return { kind: "venture.funnel", payload: { ...base, round, bar, posts, proposed, ideas } };
     }
     case "activity": {
       const role = typeof e.role === "string" && ROLES.has(e.role) ? e.role : null;

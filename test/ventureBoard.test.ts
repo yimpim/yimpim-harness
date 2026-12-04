@@ -91,7 +91,7 @@ test("the board carries the review facts, the model and moat, the palette and th
   assert.deepEqual(board.screens.map((s) => [s.viewport, s.width, s.height]), [["desktop", 1440, 900], ["mobile", 390, 844]]);
   assert.equal(board.screensNote, undefined);
   assert.equal(board.judge.ok, true);
-  assert.deepEqual(board.judge.checks.map((c) => c.id), ["no_offline_claim", "account_header", "sync_badge", "audit_log", "api_boundary", "demo_sandbox"]);
+  assert.deepEqual(board.judge.checks.map((c) => c.id), ["no_offline_claim", "account_header", "sync_badge", "audit_log", "api_boundary", "demo_sandbox", "no_fake_proof", "no_fake_counts", "no_raw_card", "ssn_masked", "sample_first", "no_dead_links", "forms_work"]);
   assert.ok(board.judge.checks.every((c) => c.ok));
 });
 

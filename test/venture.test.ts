@@ -147,12 +147,35 @@ interface Plan {
   cost?: number;
 }
 
+/** A BUILD_SPEC.md the Planner would be happy with: every section the builder needs. */
+const SPEC_BODY = [
+  "# BUILD SPEC: The Tool",
+  "## Product and v1 scope",
+  "Shop owners reprice a supplier's price list. v1 does the repricing well and leaves out accounts, teams and integrations. ".repeat(2),
+  "## Data and privacy guardrails",
+  "Price lists can include supplier terms. Everything is processed in the browser, nothing is stored or sent, and pasted identifiers are masked as they are typed. ".repeat(2),
+  "## Sample data",
+  "A clearly labelled fictional price list loads in one click. No testimonials, customer counts, ratings or dead links are invented. ".repeat(2),
+  "## Trust and proof",
+  "It checks the margin formula and rounding rules shown on the page, shows its price, and says what it does not do. ".repeat(2),
+  "## Rules and references",
+  "Rounding rule: UNVERIFIED, a draft approximation to check against the supplier's terms. ".repeat(2),
+  "## Payments and checkout",
+  "Payment goes through a hosted checkout link; the page never collects card details. ".repeat(2),
+  "## Real-world connectors",
+  "Static host on a VM, DNS and CDN such as Cloudflare, Supabase for accounts, a payment provider, email. None connected yet. ".repeat(2),
+  "## Honest limits",
+  "v1 handles one price list at a time and does not sync with accounting software. ".repeat(2),
+].join("\n\n");
+
 function harness(plan: Plan, over: Partial<Deps> = {}) {
   const calls: { role: string; reason: string; user: string }[] = [];
   const listeners = new Set<(n: number) => void>();
   let round = 0;
   const deps: Deps = {
     ask: async (o) => {
+      // the Planner's spec is a document, not part of the funnel the tests count
+      if (o.role === "SPEC_PLANNER") return SPEC_BODY;
       calls.push({ role: o.role, reason: o.reason, user: o.user });
       for (const cb of listeners) cb(plan.cost ?? 0.01);
       if (o.system.includes("plan a search")) return JSON.stringify({ queries: Array.from({ length: plan.queries ?? 2 }, (_, i) => `supplier price change spreadsheet by hand ${i}`) });
@@ -1417,7 +1440,8 @@ test("--build <run-id>/<slug> builds a saved candidate with no new search, into 
   const later = studio({ rounds: [{ names: ["Never Used"], scores: [1, 1, 1] }] });
   const built = await buildFromCandidate(options(out, { budget: 6, buildBudget: 5, buildFrom: { runId: "run1", slug }, screenshot: false }) as never, later.deps);
   assert.equal(later.calls.filter((c) => c.reason.startsWith("Round")).length, 0, "nothing is searched or judged again");
-  assert.deepEqual(later.starts.map((s) => [s.slug, s.limit]), [[slug, 5]]);
+  // the Planner's spec (0.02 here) comes out of the idea's allowance
+  assert.deepEqual(later.starts.map((s) => [s.slug, Math.round(s.limit * 100) / 100]), [[slug, 4.98]]);
   assert.equal(built.built.length, 1);
   assert.equal(readRollup(first.runDir)!.discovery, discoveryBefore, "discovery cost is untouched");
   assert.ok(readRollup(first.runDir)!.build[slug]! >= 0.5, "the build went into the same ledger");
@@ -1504,12 +1528,12 @@ test("--max-parallel builds several at once, --continue-within-budget pulls more
   const p = await runVenture(options(tmp(), { rounds: 1, survivors: 3, ideas: 3, budget: 12, buildBudget: 9, maxParallel: 3 }), par.deps);
   assert.equal(p.built.length, 3);
   assert.equal(peak, 3, "all three were building at the same time");
-  assert.ok(par.starts.every((s) => Math.abs(s.limit - 3) < 1e-9), JSON.stringify(par.starts));
+  assert.ok(par.starts.every((s) => Math.abs(s.limit - 3) < 0.05), JSON.stringify(par.starts));
 
   const one = studio({ rounds: [{ names, scores: [8, 7, 8] }] });
   const s = await runVenture(options(tmp(), { rounds: 1, survivors: 1, ideas: 3, budget: 12, buildBudget: 5, continueWithinBudget: true }), one.deps);
   assert.ok(s.built.length >= 2 && s.built.length <= 3, `built ${s.built.length}`);
-  assert.equal(one.starts[0]!.limit, 5, "the first has the whole allowance");
+  assert.ok(Math.abs(one.starts[0]!.limit - 5) < 0.05, "the first has the whole allowance, less what its spec cost");
   assert.ok(one.starts[1]!.limit < 5 && one.starts[1]!.limit >= MIN_FURTHER_BUILD, "the next only gets what is left");
 
   const plain = studio({ rounds: [{ names, scores: [8, 7, 8] }] });
@@ -1757,7 +1781,7 @@ test("the best idea is built first with the whole allowance, the next with what 
   const asked: { next: string; waiting: string[]; remaining: number; suggested: number }[] = [];
   h.deps.invest = async (o) => (asked.push({ next: o.next.slug, waiting: o.waiting.map((w) => w.slug), remaining: o.remaining, suggested: o.suggested }), null);
   const r = await runVenture(options(tmp(), { rounds: 1, ideas: 3, survivors: 3, budget: 9, buildBudget: 8 }), h.deps);
-  assert.deepEqual(h.starts.map((x) => Math.round(x.limit * 100) / 100), [8, 7.5, 7], "each idea gets what is left, the best first");
+  assert.deepEqual(h.starts.map((x) => Math.round(x.limit * 100) / 100), [7.98, 7.46, 6.94], "each idea gets what is left (less what its spec cost), the best first");
   assert.equal(r.built.length, 3, "with money left, every idea that cleared the bar is built");
   assert.equal(asked.length, 0, "and nobody is asked while there is money");
 });
@@ -2249,15 +2273,173 @@ test("a build's cost, tokens, phase and story files reach the feed while it runs
   const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
   const slug = lines.find((l) => l.type === "build_started")!.idea as string;
   const finished = lines.findIndex((l) => l.type === "build_finished");
-  const during = lines.slice(0, finished).filter((l) => l.type === "cost" && l.build?.[slug] > 0);
+  const during = lines.slice(0, finished).filter((l) => l.type === "cost" && l.buildTokens?.[slug] !== undefined);
   assert.ok(during.length >= 2, "the cost was reported while the build was still running");
-  assert.equal(during[0]!.build[slug], 0.2);
+  assert.ok(Math.abs(during[0]!.build[slug] - 0.22) < 1e-9, "the build's own use on top of what the Planner spent on its spec");
   assert.equal(during[0]!.buildTokens[slug], 50_000);
   assert.ok(Math.abs(during.at(-1)!.buildQa[slug] - 0.2) < 1e-9, "what checking has cost is reported apart from the writing");
   const everyCost = lines.filter((l) => l.type === "cost").map((l) => l.build?.[slug] ?? 0).filter((n) => n > 0);
   assert.deepEqual(everyCost, [...everyCost].sort((a, b) => a - b), "a build's cost only ever rises");
   const roles = lines.filter((l) => l.type === "cost" && l.build?.[slug] > 0).at(-1)!.roles as Record<string, number>;
   assert.ok(roles.builder >= 0.5 - 1e-9, "the builders' spend counts what the build used so far");
-  assert.deepEqual(lines.filter((l) => l.type === "build_phase").map((l) => l.phase), ["code", "qa", "code"], "one at a time, said once each time it changes");
-  assert.deepEqual(lines.filter((l) => l.type === "artifact").map((l) => [l.path, l.role]), [["BRIEF.md", "builder"], ["QA_REVIEW.md", "qa"]], "each file said once, when it appeared");
+  assert.deepEqual(lines.filter((l) => l.type === "build_phase").map((l) => l.phase), ["plan", "code", "qa", "code"], "the Planner first, then one at a time, said once each time it changes");
+  assert.ok(lines.some((l) => l.type === "cost" && Math.abs((l.buildPlan?.[slug] ?? 0) - 0.02) < 1e-9), "what the Planner spent on the spec is reported on its own");
+  assert.deepEqual(lines.filter((l) => l.type === "artifact").map((l) => [l.path, l.role]), [["BUILD_SPEC.md", "planner"], ["BRIEF.md", "builder"], ["QA_REVIEW.md", "qa"], ["LAUNCH_KIT.md", "launch"]], "each file said once, when it appeared, the spec first");
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+// The Planner writes BUILD_SPEC.md after the judges choose and before anything is built
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+import { checkSpec, SPEC_FILE, SPEC_SYSTEM } from "../src/venture/buildSpec.js";
+
+const specStudio = (over: { spec?: (o: Parameters<Deps["ask"]>[0]) => string | Promise<string> } = {}) => {
+  const h = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  const asked: Parameters<Deps["ask"]>[0][] = [];
+  const base = h.deps.ask;
+  h.deps.ask = async (o) => {
+    if (o.role === "SPEC_PLANNER") {
+      asked.push(o);
+      if (over.spec) return over.spec(o);
+    }
+    return base(o);
+  };
+  const tasks: { task: string; dir: string }[] = [];
+  const realBuild = h.deps.build;
+  h.deps.build = async (o) => {
+    tasks.push({ task: o.task, dir: o.dir });
+    return realBuild(o);
+  };
+  return { h, asked, tasks };
+};
+
+test("a usable spec is written to the build's folder before the build, asked of the Planner at high reasoning as a document, and the build is told to start from it", async () => {
+  const out = tmp();
+  const { h, asked, tasks } = specStudio();
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false, models: { generator: ["g/model"], advisor: ["a/model"], judges: ["j/one", "j/two"], specPlanner: ["p/think"] } }), h.deps);
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0]!.models, ["p/think"], "the model is the configured one");
+  assert.equal(asked[0]!.reasoning, "high");
+  assert.equal(asked[0]!.json, false, "the reply is a document, not JSON");
+  assert.equal(asked[0]!.system, SPEC_SYSTEM);
+  assert.match(asked[0]!.system, /no customers/);
+  assert.match(asked[0]!.system, /testimonials/);
+  assert.match(asked[0]!.system, /VERIFIED/);
+  assert.match(asked[0]!.system, /Cloudflare/);
+  assert.match(asked[0]!.system, /never collects card numbers|never collects card/);
+  assert.ok(fs.existsSync(path.join(r.built[0]!.dir, SPEC_FILE)));
+  assert.match(tasks[0]!.task, /BUILD_SPEC\.md in this folder is the product specification/);
+  assert.ok(r.built[0]!.build?.ok);
+});
+
+test("reasoning is a setting and the model falls back to the generator's", async () => {
+  const out = tmp();
+  const { h, asked } = specStudio();
+  await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false, specReasoning: "medium" }), h.deps);
+  assert.equal(asked[0]!.reasoning, "medium");
+  assert.deepEqual(asked[0]!.models, ["g/model"]);
+});
+
+test("an empty, short or incomplete spec stops the build: nothing is built, it is reported, and the one-line idea is never built from", async () => {
+  for (const reply of ["", "   ", "Build a nice tool.", SPEC_BODY.slice(0, 300), "# BUILD SPEC\n\n" + "A long paragraph about the product that has no sections at all. ".repeat(30)]) {
+    const out = tmp();
+    const { h, tasks } = specStudio({ spec: () => reply });
+    const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+    assert.equal(tasks.length, 0, `no build for: ${reply.slice(0, 30)}`);
+    assert.equal(r.built[0]!.build?.ok, false);
+    assert.match(r.built[0]!.build?.stopped ?? "", /no BUILD_SPEC\.md: /);
+    assert.equal(fs.existsSync(path.join(r.built[0]!.dir, SPEC_FILE)), false);
+    const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+    assert.ok(lines.some((l) => l.type === "build_finished" && l.ok === false));
+  }
+});
+
+test("a Planner call that throws stops the build the same way, and a run out of budget says so", async () => {
+  const out = tmp();
+  const { h, tasks } = specStudio({ spec: () => Promise.reject(new Error("the model is down")) });
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+  assert.equal(tasks.length, 0);
+  assert.match(r.built[0]!.build?.stopped ?? "", /could not write it \(the model is down\)/);
+});
+
+test("the Planner's spend is inside the idea's allowance, reported as the Planner's own, and counted in the build's cost", async () => {
+  const out = tmp();
+  const { h } = specStudio();
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+  const slug = lines.find((l) => l.type === "build_started")!.idea as string;
+  assert.ok(Math.abs(h.starts[0]!.limit - 4.98) < 1e-9, "the build is given what is left of the allowance");
+  const plan = lines.filter((l) => l.type === "cost" && l.buildPlan?.[slug] !== undefined).at(-1)!;
+  assert.ok(Math.abs(plan.buildPlan[slug] - 0.02) < 1e-9);
+  assert.ok(readRollup(r.runDir)!.build[slug]! >= 0.5 + 0.02 - 1e-9, "the spec is in the build's ledger cost");
+});
+
+test("a build being repaired or resumed uses the spec already in its folder, and one that is missing is written first", async () => {
+  const out = tmp();
+  const found = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  const first = await runVenture(options(out, { ideasOnly: true, rounds: 1, survivors: 1 }), found.deps);
+  const slug = readCandidates(first.runDir)!.candidates[0]!.slug;
+  // a folder from an earlier build that has a spec: nothing is asked
+  const dir = path.join(first.runDir, slug);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, SPEC_FILE), SPEC_BODY);
+  const withSpec = specStudio();
+  await buildFromCandidate(options(out, { budget: 6, buildBudget: 5, buildFrom: { runId: "run1", slug }, screenshot: false }) as never, withSpec.h.deps);
+  assert.equal(withSpec.asked.length, 0, "the existing spec is used as it is");
+  assert.equal(withSpec.tasks.length, 1);
+
+  const out2 = tmp();
+  const f2 = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  const first2 = await runVenture(options(out2, { ideasOnly: true, rounds: 1, survivors: 1 }), f2.deps);
+  const slug2 = readCandidates(first2.runDir)!.candidates[0]!.slug;
+  const missing = specStudio();
+  const r = await buildFromCandidate(options(out2, { budget: 6, buildBudget: 5, buildFrom: { runId: "run1", slug: slug2 }, screenshot: false }) as never, missing.h.deps);
+  assert.equal(missing.asked.length, 1, "a missing spec is written first");
+  assert.ok(fs.existsSync(path.join(r.built[0]!.dir, SPEC_FILE)));
+});
+
+test("the repair pass and the launch writer are given the spec too", async () => {
+  const out = tmp();
+  const { h, tasks } = specStudio();
+  const kitCalls: string[] = [];
+  const base = h.deps.ask;
+  h.deps.ask = async (o) => {
+    if (o.role === "ADVISOR") kitCalls.push(o.user);
+    return base(o);
+  };
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+  assert.ok(r.built[0]!.build?.ok);
+  assert.equal(kitCalls.length, 1);
+  assert.match(kitCalls[0]!, /BUILD_SPEC\.md, the product specification the build followed/);
+  assert.match(kitCalls[0]!, /Product and v1 scope/);
+  assert.ok(tasks.length >= 1);
+});
+
+test("the spec check wants real prose with the sections the builder needs, and tidies a fenced reply", () => {
+  assert.equal(checkSpec(SPEC_BODY).ok, true);
+  assert.equal(checkSpec("```markdown\n" + SPEC_BODY + "\n```").ok, true);
+  assert.equal(checkSpec(undefined).ok, false);
+  assert.match(checkSpec("tiny").reason ?? "", /too short/);
+  assert.match(checkSpec("x".repeat(1200)).reason ?? "", /missing the sections/);
+  // two missing sections is tolerated, three is not
+  const without = (names: string[]): string => SPEC_BODY.replace(new RegExp("## (" + names.join("|") + ")\n\n[^\n]*(\n\n|$)", "g"), "");
+  const noThree = without(["Honest limits", "Real-world connectors", "Payments and checkout"]);
+  assert.equal(checkSpec(without(["Honest limits", "Real-world connectors"])).ok, true);
+  assert.equal(checkSpec(noThree).ok, false);
+});
+
+test("the funnel is said as soon as the judges finish: every idea with its scores, kept or dropped, and why", async () => {
+  const out = tmp();
+  const { h } = specStudio();
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+  const at = lines.findIndex((l) => l.type === "funnel");
+  assert.ok(at >= 0, "there is a funnel line");
+  assert.ok(at < lines.findIndex((l) => l.type === "build_started"), "it comes before any build starts");
+  const funnel = lines[at]!;
+  assert.equal(funnel.round, 1);
+  assert.ok(funnel.ideas.length >= 1);
+  const kept = funnel.ideas.find((i: any) => i.survived)!;
+  assert.ok(kept.name && kept.oneLiner && kept.audience && kept.pain && kept.reason);
+  assert.ok(kept.mean > 0 && kept.feasibility > 0);
 });

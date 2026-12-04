@@ -16,19 +16,40 @@ export type FeedEvent =
   | { type: "idea_cleared_bar"; idea: string; name: string; round: number }
   | { type: "build_started"; idea: string; floor: number; allowance: number }
   | { type: "build_finished"; idea: string; floor: number; ok: boolean; cost: number }
-  | { type: "build_judged"; idea: string; ok: boolean; issues: number }
-  | { type: "cost"; discovery: number; build: Record<string, number>; roles?: Record<string, number>; /** Tokens each running or finished build has used, by slug. */ buildTokens?: Record<string, number>; /** What each build has spent on checking (QA), by slug: the rest of its cost is the writing. */ buildQa?: Record<string, number> }
+  | { type: "build_judged"; idea: string; ok: boolean; issues: number; /** The first few things the Build Judge found, worded as short plain lines. */ found?: string[] }
+  /** The funnel of one round, said as soon as the judges have finished: what was found, proposed, scored and kept or dropped, and why. */
+  | { type: "funnel"; round: number; bar: number; posts: number; proposed: number; ideas: FunnelIdea[] }
+  | { type: "cost"; discovery: number; build: Record<string, number>; roles?: Record<string, number>; /** Tokens each running or finished build has used, by slug. */ buildTokens?: Record<string, number>; /** What each build has spent on checking (QA), by slug: the rest of its cost is the writing. */ buildQa?: Record<string, number>; /** What the Planner has spent writing each build's spec, by slug: counted inside the build's cost. */ buildPlan?: Record<string, number> }
   /** A build moved between writing code and checking it. */
-  | { type: "build_phase"; idea: string; phase: "code" | "qa" }
+  | { type: "build_phase"; idea: string; phase: "plan" | "code" | "qa" }
   /** A file of a build's story appeared or grew: only its name and size, never its content. */
-  | { type: "artifact"; idea: string; role: "builder" | "qa"; path: string; bytes: number }
+  | { type: "artifact"; idea: string; role: "planner" | "builder" | "qa" | "launch"; path: string; bytes: number }
   /** One line of what a role did, for the phone to show when its folder is opened. */
   | { type: "activity"; role: "scout" | "inventor" | "judge" | "builder" | "launch_writer"; text: string; idea?: string }
   | { type: "investment"; amount: number; cap: number }
   | { type: "role"; role: "scout" | "inventor" | "judge" | "builder" | "launch_writer"; state: "start" | "end"; idea?: string }
   | { type: "handoff_ready"; idea: string; file: string; bytes: number };
 
+/** One idea of a round, as the judges left it. */
+export interface FunnelIdea {
+  idea: string;
+  name: string;
+  oneLiner: string;
+  audience: string;
+  pain: string;
+  model: "saas" | "licensed_tool";
+  feasibility: number;
+  willingnessToPay: number;
+  differentiation: number;
+  mean: number;
+  survived: boolean;
+  /** Why it was kept (what the judges liked) or why it was dropped. */
+  reason: string;
+}
+
 export class Feed {
+  /** What the Planner has spent on each build's spec, by slug. */
+  readonly plan = new Map<string, number>();
   /** What each build that is running (or has run) has used so far, by slug: every cost line the feed reports includes it, so a build's cost does not drop back to zero between reports. */
   readonly live = new Map<string, BuildUsage>();
   private readonly file: string;

@@ -162,6 +162,9 @@ export const ConfigSchema = z.object({
       // The most one run may spend, in dollars, and how much of it is kept for building. A run's --budget and --build-budget override them.
       budget: z.number().min(2).max(500).default(6),
       buildBudget: z.number().positive().max(500).default(5),
+      // The Planner that writes each build's BUILD_SPEC.md before anything is built: how hard it thinks, and (optionally) which models. Empty models use the Planner's own.
+      specReasoning: z.enum(["low", "medium", "high"]).default("high"),
+      specModels: z.array(z.string()).default([]),
     })
     .prefault({}),
   uiDesign: z

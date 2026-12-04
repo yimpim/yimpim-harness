@@ -10,8 +10,9 @@ import { redactDeep, redactOutbound } from "../outputRedaction.js";
 import { Budget, BudgetExceeded, type Scope } from "./budget.js";
 import { readRollup, RunLedger, stageOfScope, type Rollup } from "./ledger.js";
 import { listArtifacts, phaseOfLine, qaCost, type BuildPhase, type BuildUsage } from "./buildProgress.js";
+import { checkSpec, SPEC_FILE, SPEC_SYSTEM, specInput } from "./buildSpec.js";
 import { candidatesOf, CANDIDATES_FILE, markBuilt, readCandidates, type Candidate, type CandidatesFile } from "./candidates.js";
-import { Feed, type FeedEvent } from "./feed.js";
+import { Feed, type FeedEvent, type FunnelIdea } from "./feed.js";
 import { BuildPool, MIN_FURTHER_BUILD } from "./pool.js";
 import { writeHandoff } from "./handoff.js";
 import { checkGrounding, keywordQuery, verifyQuotes, type Alternative, type Evidence } from "./evidence.js";
@@ -25,7 +26,7 @@ import { writeBoard, type Shots } from "./board.js";
 import type { LookService } from "./look.js";
 import type { Look } from "../uiBank.js";
 
-type Role = "PLANNER" | "ADVISOR" | "JUDGE";
+type Role = "PLANNER" | "ADVISOR" | "JUDGE" | "SPEC_PLANNER";
 
 export interface RunOptions {
   budget: number;
@@ -60,7 +61,9 @@ export interface RunOptions {
   outDir: string;
   runId: string;
   /** Model chains of the harness's own roles. The generator is the Planner's: finding the idea is the part that decides everything. */
-  models: { generator: string[]; advisor: string[]; judges: string[]; scout?: string[] };
+  models: { generator: string[]; advisor: string[]; judges: string[]; scout?: string[]; /** The Planner that writes each build's BUILD_SPEC.md. Left out, the generator's models are used. */ specPlanner?: string[] };
+  /** How hard the build Planner thinks before it answers. Default high. */
+  specReasoning?: "low" | "medium" | "high";
 }
 
 export interface ResearchPlan {
@@ -93,7 +96,7 @@ export interface Deps {
   /** The gate before a build: what the person answers about this candidate, with the others they could pick instead. */
   confirm?(o: { candidate: Candidate; others: Candidate[] }): Promise<"yes" | "no" | { pick: string }>;
   /** One call to a role's models. The cost reaches the run through `subscribeCost`, as it does for every model call in the harness. */
-  ask(o: { role: Role; models: string[]; system: string; user: string; reason: string; /** What the console calls this worker: the venture's Inventor, judges and launch writer, not the personas they borrow. */ label?: string }): Promise<string>;
+  ask(o: { role: Role; models: string[]; system: string; user: string; reason: string; /** What the console calls this worker: the venture's Inventor, judges and launch writer, not the personas they borrow. */ label?: string; /** Ask the model to think before it answers, at this effort. */ reasoning?: "low" | "medium" | "high"; /** The reply is JSON (default). False for a reply that is a document. */ json?: boolean }): Promise<string>;
   /** Told the price of each call as it is recorded. Returns a function that stops listening. */
   subscribeCost(cb: (usd: number, who?: { role: string; model: string }) => void): () => void;
   /** Real posts for each search phrase, numbered from `startAt`. */
@@ -158,8 +161,30 @@ type Ask = (scope: Scope, role: Role, models: string[], system: string, user: st
 
 const usd = (n: number): string => `$${n.toFixed(2)}`;
 
+/** What was kept and why, or dropped and why, in the words of the judges: the first thing a person wants to see of a round. */
+export function funnelIdeas(ranked: Ranked[]): FunnelIdea[] {
+  return ranked.slice(0, 12).map((r) => {
+    const notes = r.scores.map((s) => s.note.trim()).filter(Boolean);
+    const reason = r.survived ? notes.slice(0, 2).join(" ") || `Cleared the bar with ${r.average.feasibility.toFixed(1)} feasibility, ${r.average.willingnessToPay.toFixed(1)} willingness to pay and ${r.average.differentiation.toFixed(1)} differentiation.` : r.killReason ?? (notes[0] ?? "Did not reach the bar.");
+    return {
+      idea: r.idea.id,
+      name: r.idea.name,
+      oneLiner: r.idea.oneLiner,
+      audience: r.idea.audience,
+      pain: r.idea.painPoint,
+      model: r.idea.monetizationModel,
+      feasibility: r.average.feasibility,
+      willingnessToPay: r.average.willingnessToPay,
+      differentiation: r.average.differentiation,
+      mean: r.total,
+      survived: r.survived,
+      reason,
+    };
+  });
+}
+
 /** The venture's workers as the console names them: the Inventor does the Planner persona's work, the launch writer the Advisor's. */
-export const consoleLabel = (role: string): string | undefined => (role === "PLANNER" ? "INVENTOR" : role === "ADVISOR" ? "LAUNCH WRITER" : undefined);
+export const consoleLabel = (role: string): string | undefined => (role === "PLANNER" ? "INVENTOR" : role === "ADVISOR" ? "LAUNCH WRITER" : role === "SPEC_PLANNER" ? "BUILD PLANNER" : undefined);
 
 /** Every file the runner writes goes through here: nothing that looks like a credential reaches the disk. */
 export function writeSafe(file: string, content: string | unknown): void {
@@ -412,6 +437,8 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
         });
         round.ranked = rankIdeas(grounded, scored, opts.survivors, bar);
         everyone.push(...round.ranked);
+        // The funnel is said the moment the judges are done, so the Garage's report can be read while the builds are still going.
+        feed.emit({ type: "funnel", round: n, bar, posts: allPosts.length, proposed: grounded.length + round.ungrounded.length, ideas: funnelIdeas(round.ranked) });
         writeSafe(path.join(runDir, `round-${n}.json`), { area, queries: round.queries, posts: posts.map((p) => ({ id: p.id, url: p.url, date: p.date })), ungrounded: round.ungrounded, ranked: round.ranked.map((r) => ({ id: r.idea.id, name: r.idea.name, survived: r.survived, average: r.average, killReason: r.killReason, sources: r.idea.sources })) });
         deps.log(table({ ranked: round.ranked, built: [] }, budget));
         emitCost(feed, runDir);
@@ -457,8 +484,9 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
 }
 
 /** Which role in the feed a model call belongs to: the Planner finding ideas is the Inventor, a judge is a judge, the Advisor writes a launch kit. */
-export function roleOf(role: Role, scope: string): { role: "inventor" | "judge" | "launch_writer"; idea?: string } {
+export function roleOf(role: Role, scope: string): { role: "inventor" | "judge" | "launch_writer" | "builder"; idea?: string } {
   if (role === "JUDGE") return { role: "judge" };
+  if (role === "SPEC_PLANNER") return { role: "builder", ...(/^build:(.+)$/.exec(scope) ? { idea: /^build:(.+)$/.exec(scope)![1]! } : {}) };
   const launch = /^launch:(.+)$/.exec(scope);
   if (role === "ADVISOR" || launch) return { role: "launch_writer", ...(launch ? { idea: launch[1]! } : {}) };
   return { role: "inventor" };
@@ -730,6 +758,57 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
   };
 
   const usedLooks: Look[] = [];
+  /** Spec calls go one at a time: each is priced and booked to its own idea through the one active scope. */
+  let specGate: Promise<unknown> = Promise.resolve();
+  type SpecPlan = { ok: true; spent: number; bytes: number } | { ok: false; spent: number; reason: string };
+  /**
+   * The Planner writes this idea's BUILD_SPEC.md, thinking hard (the reasoning level is a setting, the model is the configured planner). A spec already in the
+   * folder (a build being repaired or resumed) is used as it is; one that is missing is written first. If the Planner fails or returns nothing usable the build does
+   * not start: the one-line idea is never built from on its own.
+   */
+  const planSpec = (idea: Idea, dir: string, cap: number, slug: string): Promise<SpecPlan> => {
+    const run = async (): Promise<SpecPlan> => {
+      const file = path.join(dir, SPEC_FILE);
+      try {
+        const have = fs.existsSync(file) ? checkSpec(fs.readFileSync(file, "utf8")) : null;
+        if (have?.ok) return { ok: true, spent: 0, bytes: Buffer.byteLength(have.text) };
+      } catch {
+        // unreadable: written again
+      }
+      const scope = budget.scope(`build:${idea.id}`, cap);
+      env.setActive(scope);
+      try {
+        scope.enter();
+        let reply = "";
+        try {
+          reply = await deps.ask({ role: "SPEC_PLANNER", models: opts.models.specPlanner?.length ? opts.models.specPlanner : opts.models.generator, system: SPEC_SYSTEM, user: specInput(idea), reason: `Build spec for ${idea.name}`, label: consoleLabel("SPEC_PLANNER"), reasoning: opts.specReasoning ?? "high", json: false });
+        } finally {
+          scope.leave();
+        }
+        const checked = checkSpec(reply);
+        feed.plan.set(slug, scope.spent);
+        if (!checked.ok) {
+          deps.log(`[VENTURE] ${idea.name}: not built, ${checked.reason}.`);
+          return { ok: false, spent: scope.spent, reason: checked.reason ?? "the spec was not usable" };
+        }
+        writeSafe(file, checked.text);
+        deps.log(`[VENTURE] ${idea.name}: BUILD_SPEC.md written for ${usd(scope.spent)}.`);
+        feed.emit({ type: "activity", role: "builder", idea: slug, text: "The Planner wrote the build spec." });
+        return { ok: true, spent: scope.spent, bytes: Buffer.byteLength(checked.text) };
+      } catch (err) {
+        const why = err instanceof BudgetExceeded ? "the budget ran out before the spec could be written" : `the Planner could not write it (${String((err as Error).message).slice(0, 120)})`;
+        feed.plan.set(slug, scope.spent);
+        deps.log(`[VENTURE] ${idea.name}: not built, ${why}.`);
+        return { ok: false, spent: scope.spent, reason: why };
+      } finally {
+        env.setActive(undefined);
+        emitCost(feed, runDir);
+      }
+    };
+    const turn = specGate.then(run);
+    specGate = turn.catch(() => undefined);
+    return turn;
+  };
   const worker = async (): Promise<void> => {
     for (;;) {
       const turn = gate.then(take);
@@ -744,15 +823,27 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       const told = new Map<string, string>();
       feed.emit({ type: "build_started", idea: c.slug, floor, allowance: cap });
       feed.emit({ type: "role", role: "builder", state: "start", idea: c.slug });
+      // The Planner writes BUILD_SPEC.md first, while the Planner desk is the one at work. No spec, no build: it is never replaced by the one-line idea.
+      feed.emit({ type: "build_phase", idea: c.slug, phase: "plan" });
+      lastPhase = "plan";
+      const specPlan = await planSpec(idea, dir, cap, c.slug);
+      if (specPlan.ok) feed.emit({ type: "build_phase", idea: c.slug, phase: "code" });
+      if (specPlan.ok) lastPhase = "code";
+      if (specPlan.ok) {
+        told.set(SPEC_FILE, `${SPEC_FILE}:${specPlan.bytes}`);
+        feed.emit({ type: "artifact", idea: c.slug, role: "planner", path: SPEC_FILE, bytes: specPlan.bytes });
+      }
       // A look from the bank for this idea, chosen to differ from the ones already given to the other ideas in this run.
       const picked = deps.looks?.pick(idea, path.basename(runDir), usedLooks) ?? null;
       if (picked) usedLooks.push(picked.look);
-      const built = await deps.build({
+      const failedBuild: BuildResult = { ok: false, spent: 0, exitCode: null, stopped: specPlan.ok ? undefined : `no BUILD_SPEC.md: ${specPlan.reason}` };
+      const built = !specPlan.ok ? failedBuild : await deps.build({
         dir,
         brief: brief(idea),
-        task: buildTask(idea, picked !== null),
+        task: buildTask(idea, picked !== null, true),
         ...(picked ? { look: { files: picked.files, brief: picked.brief } } : {}),
-        limitUsd: cap,
+        // what the Planner spent on the spec is part of this idea's allowance
+        limitUsd: Math.max(0.1, cap - specPlan.spent),
         shouldStop: (spentHere) => {
           live.set(idea.id, spentHere);
           const halt = deps.stopReason?.();
@@ -784,18 +875,19 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       });
       budget.add(built.spent, `build:${idea.id}`);
       writeBuildToLedger(ledger, idea.id, built);
+      feed.live.delete(c.slug);
       feed.emit({ type: "role", role: "builder", state: "end", idea: c.slug });
       live.delete(idea.id);
-      let spentHere = built.spent;
+      let spentHere = built.spent + specPlan.spent;
       // The Build Judge: copy and price must agree with how the product works. One repair pass with what is left of this idea's allowance.
       if (built.ok && deps.judge) {
         let verdict = deps.judge(idea, dir);
         if (!verdict.ok) {
           const left = cap - spentHere;
           deps.log(`[VENTURE] ${idea.name}: the Build Judge found ${verdict.issues.length} contradiction${verdict.issues.length === 1 ? "" : "s"} between its pricing and how it works.`);
-          feed.emit({ type: "build_judged", idea: c.slug, ok: false, issues: verdict.issues.length });
+          feed.emit({ type: "build_judged", idea: c.slug, ok: false, issues: verdict.issues.length, found: verdict.issues.slice(0, 6) });
           if (left >= MIN_REPAIR) {
-            const fixed = await deps.build({ dir, brief: brief(idea), task: fixTask(idea, verdict.issues), limitUsd: left, shouldStop: (n) => deps.stopReason?.() ?? (budget.spent + total() + n >= budget.cap - limits.launch ? "the part of the budget set aside for building is used up" : undefined), onLine: (line) => log.push(line) });
+            const fixed = await deps.build({ dir, brief: brief(idea), task: fixTask(idea, verdict.issues, true), limitUsd: left, shouldStop: (n) => deps.stopReason?.() ?? (budget.spent + total() + n >= budget.cap - limits.launch ? "the part of the budget set aside for building is used up" : undefined), onLine: (line) => log.push(line) });
             budget.add(fixed.spent, `build:${idea.id}`);
             writeBuildToLedger(ledger, idea.id, fixed);
             spentHere += fixed.spent;
@@ -808,7 +900,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
             writeSafe(path.join(dir, "BUILD_JUDGE.md"), judgeReport(verdict.issues));
           }
         }
-        feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length });
+        feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length, ...(verdict.ok ? {} : { found: verdict.issues.slice(0, 6) }) });
         feed.emit({ type: "activity", role: "builder", idea: c.slug, text: verdict.ok ? "The Build Judge passed the build." : `The Build Judge found ${verdict.issues.length} problem${verdict.issues.length === 1 ? "" : "s"} to fix.` });
       }
       pool.finish(cap, spentHere);
@@ -842,7 +934,14 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
     const scope = budget.scope(`launch:${b.idea.id}`, launchEach);
     env.setActive(scope);
     try {
-      const reply = await ask(scope, "ADVISOR", opts.models.advisor, LAUNCH_SYSTEM, launchInput(b.idea), `Launch kit for ${b.idea.name}`);
+      // The launch writer works from the same spec the build followed, so what it says about the product is what the product is.
+      let spec: string | undefined;
+      try {
+        spec = fs.readFileSync(path.join(b.dir, SPEC_FILE), "utf8");
+      } catch {
+        spec = undefined;
+      }
+      const reply = await ask(scope, "ADVISOR", opts.models.advisor, LAUNCH_SYSTEM, launchInput(b.idea, spec), `Launch kit for ${b.idea.name}`);
       const kit = parseKit(reply);
       if (!kit) {
         b.launch = "skipped";
@@ -851,6 +950,11 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         writeSafe(path.join(b.dir, "LAUNCH_KIT.md"), kitMarkdown(b.idea, kit));
         writeSafe(path.join(b.dir, "actions.json"), actions(b.idea, kit, new Date().toISOString()));
         b.launch = "written";
+        try {
+          feed.emit({ type: "artifact", idea: b.idea.id, role: "launch", path: "LAUNCH_KIT.md", bytes: fs.statSync(path.join(b.dir, "LAUNCH_KIT.md")).size });
+        } catch {
+          // the file is the record; the line is only the phone's news of it
+        }
         feed.emit({ type: "activity", role: "launch_writer", idea: b.idea.id, text: `Wrote the launch kit for ${b.idea.name}.` });
       }
     } catch (err) {
@@ -904,13 +1008,15 @@ function emitCost(feed: Feed, runDir: string): void {
   const roles = roleSpend(roll);
   // A build writes its cost to the ledger only when it ends, so what it has used so far comes from its own usage, and the ledger takes over once it is in.
   for (const [slug, u] of live) {
+    // Until the build ends the ledger holds only what the Planner spent on its spec; the build's own usage is on top. Once it is in the ledger, the ledger has it all.
     const ledgered = roll.build[slug] ?? 0;
-    build[slug] = Math.max(ledgered, u.cost);
-    roles.builder += Math.max(0, u.cost - ledgered);
+    build[slug] = ledgered + u.cost;
+    roles.builder += u.cost;
     tokens[slug] = u.tokens;
     qa[slug] = qaCost(u);
   }
-  feed.emit({ type: "cost", discovery: roll.discovery, build, roles, ...(Object.keys(tokens).length ? { buildTokens: tokens } : {}), ...(Object.keys(qa).length ? { buildQa: qa } : {}) });
+  const plan: Record<string, number> = Object.fromEntries(feed.plan);
+  feed.emit({ type: "cost", discovery: roll.discovery, build, roles, ...(Object.keys(tokens).length ? { buildTokens: tokens } : {}), ...(Object.keys(qa).length ? { buildQa: qa } : {}), ...(Object.keys(plan).length ? { buildPlan: plan } : {}) });
 }
 
 /**
