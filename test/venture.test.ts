@@ -2195,3 +2195,18 @@ test("a venture idea gets the judge's pick of three: pinned, noted as chosen, an
   const again = ventureLooks({ historyFile: path.join(tmp(), "h2.jsonl") }).pick(idea, "run-j", [])!;
   assert.equal(again.look.palette, r.look.palette);
 });
+
+test("every round shows up in the Inventor's record, also one with no usable ideas and one where nothing held up", async () => {
+  const out = tmp();
+  // round 1: the reply has no ideas; round 2: an idea that its posts do not support; round 3: one that does
+  const h = harness({ rounds: [{ names: [], scores: [8, 8, 8] }, { names: ["Alpha Filer"], grounded: false, scores: [8, 8, 8] }, { names: ["Beta Filer"], scores: [9, 9, 9] }] });
+  const r = await runVenture(options(out, { rounds: 3, survivors: 1, screenshot: false }), h.deps);
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as FeedEvent & { at: string });
+  const inventor = lines.filter((l) => l.type === "activity" && l.role === "inventor").map((l) => (l as { text: string }).text);
+  assert.match(inventor[0]!, /^Round 1: no usable ideas came back/);
+  assert.match(inventor[1]!, /^Round 2: proposed 1 idea: Alpha Filer\./);
+  assert.match(inventor[2]!, /^Round 2: none of the 1 idea held up against the posts/);
+  assert.match(inventor[3]!, /^Round 3: proposed 1 idea: Beta Filer\./);
+  const scout = lines.filter((l) => l.type === "activity" && l.role === "scout").length;
+  assert.equal(scout, 3, "the Scout reported each round too");
+});

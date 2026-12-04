@@ -299,6 +299,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
         const proposed = parseIdeas(reply);
         if (proposed.length === 0) deps.log(`[VENTURE] Round ${n}: no usable ideas in the reply: ${redactOutbound(reply).replace(/s+/g, " ").slice(0, 300)}`);
         round.proposed = proposed.length;
+        if (proposed.length === 0) feed.emit({ type: "activity", role: "inventor", text: `Round ${n}: no usable ideas came back, so this round found nothing to judge.` });
         if (proposed.length > 0) feed.emit({ type: "activity", role: "inventor", text: `Round ${n}: proposed ${proposed.length} idea${proposed.length === 1 ? "" : "s"}: ${proposed.slice(0, 5).map((p) => p.name).join(", ")}.` });
         const grounded: Idea[] = [];
         for (const idea of numberIdeas([proposed], opts.ideas, used)) {
@@ -327,6 +328,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
           grounded.push({ ...idea, evidence: q.verified, sources: q.urls, grounding: q.urls.length >= 2 ? "direct" : q.urls.length === 1 ? "partial" : "reasoned", usersFor500: users, businessCase: { ...idea.businessCase, payVerified: pay.ok } });
         }
         deps.log(`[VENTURE] Round ${n}: ${posts.length} posts, ${proposed.length} ideas proposed, ${grounded.length} grounded${round.ungrounded.length ? ` (${round.ungrounded.length} thrown out: not supported by the posts)` : ""}.`);
+        if (grounded.length === 0 && proposed.length > 0) feed.emit({ type: "activity", role: "inventor", text: `Round ${n}: none of the ${proposed.length} idea${proposed.length === 1 ? "" : "s"} held up against the posts, so it went back to the search.` });
         if (grounded.length === 0) {
           feedback = `Every idea was thrown out (see the reasons). Quote word for word, or reason from adjacent tools and a scenario, and keep the price high enough that about 50 paying users reach a few hundred dollars a month.${round.ungrounded.length ? ` Rejected: ${round.ungrounded.map((u) => u.name).join(", ")}.` : ""}`;
           continue;
