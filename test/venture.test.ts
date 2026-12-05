@@ -2945,3 +2945,41 @@ test("a build the Build Judge still rejects after the repairs is kept as built w
   assert.match(read(r.runDir, "SUMMARY.md"), /built with notes/);
   assert.ok(readHistory(out).entries.some((e) => e.outcome === "built"));
 });
+
+test("a build with notes is kept only if the page runs: one that does not is stopped, with why, and gets no board", async () => {
+  for (const runs of [true, false]) {
+    const out = tmp();
+    const h = studio({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
+    h.deps.judge = () => ({ ok: false, issues: ["The page shows social proof."] });
+    h.deps.smoke = async () => (runs ? { ok: true, problems: [] } : { ok: false, problems: ["The page raised an error when it loaded: x is not defined"] });
+    const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+    const b = r.built[0]!.build!;
+    const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+    if (runs) {
+      assert.equal(b.ok, true);
+      assert.deepEqual(b.notes, ["The page shows social proof."]);
+    } else {
+      assert.equal(b.ok, false);
+      assert.match(b.stopped ?? "", /did not pass the smoke check: The page raised an error/);
+      assert.equal(b.notes, undefined);
+      assert.match(read(r.built[0]!.dir, "BUILD_JUDGE.md"), /It does not run[^]*x is not defined/);
+      assert.ok(lines.some((l) => l.type === "build_finished" && l.ok === false));
+      assert.ok(!lines.some((l) => l.type === "handoff_ready"));
+      assert.ok(readHistory(out).entries.some((e) => e.outcome === "failed"));
+    }
+  }
+});
+
+test("a build the judge passed is not smoke checked, and a smoke check that cannot run does not stop a build with notes", async () => {
+  let asked = 0;
+  const h = studio({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
+  h.deps.smoke = async () => (asked++, { ok: false, problems: ["x"] });
+  const r = await runVenture(options(tmp(), { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+  assert.equal(r.built[0]!.build?.ok, true);
+  assert.equal(asked, 0);
+  const g = studio({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
+  g.deps.judge = () => ({ ok: false, issues: ["n"] });
+  g.deps.smoke = async () => { throw new Error("no"); };
+  const r2 = await runVenture(options(tmp(), { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), g.deps);
+  assert.equal(r2.built[0]!.build?.ok, true);
+});

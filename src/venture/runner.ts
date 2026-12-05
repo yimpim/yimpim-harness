@@ -13,6 +13,7 @@ import { listArtifacts, phaseOfLine, qaCost, type BuildPhase, type BuildUsage } 
 import { checkSpec, SPEC_FILE, SPEC_SYSTEM, specInput } from "./buildSpec.js";
 import { COST_EXAMPLES } from "./setup.js";
 import { SHELL_FILES } from "./hostedShell.js";
+import type { SmokeResult } from "./smoke.js";
 import { entryOf, loadHistory, noveltyOf, pickAngle, recentBuildLines, recordAngle, recordHistory, seedBlacklist, type HistoryFile } from "./history.js";
 import { FloorStream } from "./floorStream.js";
 import type { YimpimEvent } from "../events.js";
@@ -129,6 +130,8 @@ export interface Deps {
   sweep(dir: string): SweepResult;
   /** The Build Judge's hard check of a finished build: does the pricing and copy agree with how it works? Left out, builds are not judged. */
   judge?(idea: Idea, dir: string): BuildVerdict;
+  /** Does the build run at all? Asked before a build the judge still has notes on is kept as built with notes. */
+  smoke?(dir: string): Promise<SmokeResult>;
   /** Takes the pictures for a hand-off board; the real headless browser when left out. */
   capture?(dir: string): Promise<Shots>;
   log(line: string): void;
@@ -1049,6 +1052,15 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
           // The build works; what is left is notes. It is kept, opened and judged by a person, not thrown away.
           built.notes = verdict.issues;
           writeSafe(path.join(dir, "BUILD_JUDGE.md"), judgeReport(verdict.issues));
+          // "With notes" means a working page with copy to fix. A page that does not run is a failed build, not a finished one.
+          const smoke = deps.smoke ? await deps.smoke(dir).catch((): SmokeResult => ({ ok: true, problems: [], skipped: "the smoke check could not run" })) : undefined;
+          if (smoke && !smoke.ok) {
+            built.ok = false;
+            built.stopped = "it did not pass the smoke check: " + smoke.problems[0];
+            delete built.notes;
+            writeSafe(path.join(dir, "BUILD_JUDGE.md"), judgeReport(verdict.issues) + "\n## It does not run\n\n" + smoke.problems.map((x) => "- " + x).join("\n") + "\n");
+            deps.log("[VENTURE] " + idea.name + ": the page does not run (" + smoke.problems[0] + "), so it is not kept as built with notes.");
+          }
         }
         feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length, ...(verdict.ok ? {} : { found: verdict.issues.slice(0, 6) }) });
         feed.emit({ type: "activity", role: "builder", idea: c.slug, text: verdict.ok ? "The Build Judge passed the build." : `The Build Judge found ${verdict.issues.length} problem${verdict.issues.length === 1 ? "" : "s"} to fix.` });
