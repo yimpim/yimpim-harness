@@ -646,7 +646,7 @@ export type RemoteEvent =
   /** One thing a build did, as the same event a normal task sends (a worker starting or ending, a file changed with its lines, a check, a phase): the floor is drawn from these exactly as the Office is. `event.payload` is that event's own payload. */
   | { kind: "venture.floor_event"; runId: string; idea: string; event: { kind: "plan.ready" | "phase.start" | "phase.end" | "worker.start" | "worker.end" | "file.changed" | "gate.result" | "verdict"; payload: Record<string, unknown> } }
   /** The Build Judge ruled on a build: whether it passed and, if not, the first few things it found. */
-  | { kind: "venture.build_judged"; runId: string; idea: string; ok: boolean; issues: number; found?: string[] }
+  | { kind: "venture.build_judged"; runId: string; idea: string; ok: boolean; issues: number; found?: string[]; needsEyes?: boolean }
   /** One round of the Garage's funnel, said as soon as the judges finish: how many posts the Scout read and ideas were proposed, and each idea with its scores, whether it survived, and why. */
   | { kind: "venture.funnel"; runId: string; round: number; bar: number; posts: number; proposed: number; ideas: { idea: string; name: string; oneLiner: string; audience: string; pain: string; model: "saas" | "licensed_tool"; feasibility: number; willingnessToPay: number; differentiation: number; mean: number; survived: boolean; reason: string }[] }
   /** One line of what a role did (what it found, proposed, judged or wrote), kept in order by the phone and shown when that role's folder is opened. */

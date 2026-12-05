@@ -2004,7 +2004,7 @@ test("a build the Build Judge rejects is repaired twice, each time with the exac
   const { deps, calls } = harness(
     { rounds: [{ names: ["A"], scores: [9, 9, 9] }] },
     {
-      judge: () => (++verdicts, { ok: false, issues: ["The copy says it runs offline."] }),
+      judge: () => (++verdicts, { ok: false, issues: ["The copy says it runs offline" + ".".repeat(verdicts)] }),
     }
   );
   const baseBuild = deps.build;
@@ -2012,12 +2012,12 @@ test("a build the Build Judge rejects is repaired twice, each time with the exac
   const r = await runVenture(options(out, { survivors: 1 }), deps);
   assert.equal(tasks.length, 3, "the first build and two repairs");
   assert.match(tasks[1]!, /Build Judge rejected[^]*The copy says it runs offline\./);
-  assert.match(tasks[2]!, /Build Judge rejected[^]*The copy says it runs offline\./);
+  assert.match(tasks[2]!, /Build Judge rejected[^]*The copy says it runs offline\.\./);
   assert.equal(verdicts, 3, "judged again after each repair");
   const b = r.built[0]!;
   assert.equal(b.build?.ok, true, "a build that works is not thrown away");
   assert.equal(b.build?.stopped, undefined);
-  assert.deepEqual(b.build?.notes, ["The copy says it runs offline."]);
+  assert.deepEqual(b.build?.notes, ["The copy says it runs offline..."]);
   assert.match(read(b.dir, "BUILD_JUDGE.md"), /Built with notes[^]*runs offline/);
   assert.ok(calls.some((c) => /^Launch kit/.test(c.reason)), "and it still gets its launch kit");
   assert.ok(files(r.runDir).some((f) => f.endsWith("events.jsonl")));
@@ -2787,7 +2787,7 @@ test("a build the Build Judge rejects is not thrown away: the second repair can 
   const out = tmp();
   const tasks: string[] = [];
   let verdicts = 0;
-  const { deps } = harness({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] }, { judge: () => (++verdicts < 3 ? { ok: false, issues: ["Remove 'no server'."] } : { ok: true, issues: [] }) });
+  const { deps } = harness({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] }, { judge: () => (++verdicts < 3 ? { ok: false, issues: ["Remove 'no server' (" + verdicts + ")."] } : { ok: true, issues: [] }) });
   const base = deps.build;
   deps.build = async (o) => (tasks.push(o.task), base(o));
   const r = await runVenture(options(out, { survivors: 1, screenshot: false }), deps);
@@ -2816,7 +2816,7 @@ test("a repair that fails to run stops the loop at once, and the build is kept w
 test("while a build the Build Judge rejected is being repaired the floor stays at work, each repair pass and the judge's second look are announced, and the builder only ends after them", async () => {
   const out = tmp();
   let verdicts = 0;
-  const { deps } = harness({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] }, { judge: () => (++verdicts < 3 ? { ok: false, issues: ["Remove 'no server'."] } : { ok: true, issues: [] }) });
+  const { deps } = harness({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] }, { judge: () => (++verdicts < 3 ? { ok: false, issues: ["Remove 'no server' (" + verdicts + ")."] } : { ok: true, issues: [] }) });
   const r = await runVenture(options(out, { survivors: 1, screenshot: false }), deps);
   const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
   const phases = lines.filter((l) => l.type === "build_phase").map((l) => (l.pass ? l.phase + l.pass : l.phase));
@@ -2935,11 +2935,12 @@ test("the build's instructions say to read the notes, and a hosted build is give
 test("a build the Build Judge still rejects after the repairs is kept as built with notes: it is a finished build for the run, the hand-off board is written, and the floor and the history say so", async () => {
   const out = tmp();
   const h = studio({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
-  h.deps.judge = () => ({ ok: false, issues: ["The page shows social proof."] });
+  let looks = 0;
+  h.deps.judge = () => ({ ok: false, issues: ["The page shows social proof (" + ++looks + ")."] });
   const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
   assert.equal(r.built[0]!.build?.ok, true);
   const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
-  assert.ok(lines.some((l) => l.type === "build_judged" && l.ok === false && l.found?.[0] === "The page shows social proof."));
+  assert.ok(lines.some((l) => l.type === "build_judged" && l.ok === false && /^The page shows social proof/.test(l.found?.[0] ?? "")));
   assert.ok(lines.some((l) => l.type === "build_finished" && l.ok === true), "the floor finishes as built");
   assert.ok(lines.some((l) => l.type === "handoff_ready"), "and its board can be opened");
   assert.match(read(r.runDir, "SUMMARY.md"), /built with notes/);
@@ -2982,4 +2983,54 @@ test("a build the judge passed is not smoke checked, and a smoke check that cann
   g.deps.smoke = async () => { throw new Error("no"); };
   const r2 = await runVenture(options(tmp(), { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), g.deps);
   assert.equal(r2.built[0]!.build?.ok, true);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+// A finding the builder already answered is not repaired again
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+test("a finding the builder answered as resolved and the judge fails unchanged is not repaired: the build needs a person's eyes, says so, and carries the builder's claim; the scratch notes are removed", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
+  h.deps.judge = () => ({ ok: false, issues: ["Add a free preview."] });
+  const base = h.deps.build;
+  let builds = 0;
+  h.deps.build = async (o) => {
+    builds++;
+    fs.mkdirSync(o.dir, { recursive: true });
+    fs.writeFileSync(path.join(o.dir, "JUDGE_NOTES.md"), "# found\n\n- Add a free preview.\n\n## Resolved\n\n- It is capped at 3 paths on the page.\n");
+    return base(o);
+  };
+  const r = await runVenture(options(out, { survivors: 1, screenshot: false }), h.deps);
+  assert.equal(builds, 1, "no repair was spent on it");
+  const b = r.built[0]!;
+  assert.equal(b.build?.ok, true);
+  assert.deepEqual(b.build?.needsEyes, ["Add a free preview."]);
+  assert.match(read(b.dir, "BUILD_JUDGE.md"), /Needs your eyes[^]*Add a free preview\. \(needs your eyes\)[^]*What the builder said it fixed[^]*capped at 3 paths/);
+  assert.ok(!fs.existsSync(path.join(b.dir, "JUDGE_NOTES.md")), "no scratch file ships");
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+  assert.ok(lines.some((l) => l.type === "build_judged" && l.needsEyes === true));
+  assert.match(read(r.runDir, "SUMMARY.md"), /needs your eyes/);
+});
+
+test("a repair that leaves the judge saying exactly the same thing is the last one, and what is left needs a person's eyes; a finding that changed is still repaired", async () => {
+  const same = studio({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
+  same.deps.judge = () => ({ ok: false, issues: ["The copy says X."] });
+  let builds = 0;
+  const real = same.deps.build;
+  same.deps.build = async (o) => (builds++, real(o));
+  const r = await runVenture(options(tmp(), { survivors: 1, screenshot: false }), same.deps);
+  assert.equal(builds, 2, "the build and ONE repair, not two");
+  assert.deepEqual(r.built[0]!.build?.needsEyes, ["The copy says X."]);
+
+  const moving = studio({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
+  let looks = 0;
+  moving.deps.judge = () => (++looks === 1 ? { ok: false, issues: ["One."] } : looks === 2 ? { ok: false, issues: ["Two."] } : { ok: true, issues: [] });
+  let more = 0;
+  const real2 = moving.deps.build;
+  moving.deps.build = async (o) => (more++, real2(o));
+  const r2 = await runVenture(options(tmp(), { survivors: 1, screenshot: false }), moving.deps);
+  assert.equal(more, 3, "the build and both repairs");
+  assert.equal(r2.built[0]!.build?.notes, undefined);
+  assert.equal(r2.built[0]!.build?.needsEyes, undefined);
 });

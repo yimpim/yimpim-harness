@@ -16,7 +16,7 @@ export type FeedEvent =
   | { type: "idea_cleared_bar"; idea: string; name: string; round: number }
   | { type: "build_started"; idea: string; floor: number; allowance: number }
   | { type: "build_finished"; idea: string; floor: number; ok: boolean; cost: number }
-  | { type: "build_judged"; idea: string; ok: boolean; issues: number; /** The first few things the Build Judge found, worded as short plain lines. */ found?: string[] }
+  | { type: "build_judged"; idea: string; ok: boolean; issues: number; /** The first few things the Build Judge found, worded as short plain lines. */ found?: string[]; /** A finding the builder answered as fixed fails the same check again: a person decides it. */ needsEyes?: boolean }
   /** One thing the build itself did, in the events a phone already understands for a normal task: a worker starting or ending, a file changed, a check, a phase. */
   | { type: "floor_event"; idea: string; kind: string; payload: Record<string, unknown> }
   /** The funnel of one round, said as soon as the judges have finished: what was found, proposed, scored and kept or dropped, and why. */

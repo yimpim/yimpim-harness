@@ -112,7 +112,7 @@ export function toWire(runId: string, e: FeedEvent): WireEvent | null {
       const idea = slug(e.idea);
       const issues = num(e.issues, 1000);
       const found = Array.isArray(e.found) ? e.found.map((f) => text(f, 320)).filter((f): f is string => !!f).slice(0, 6) : [];
-      return idea && typeof e.ok === "boolean" && issues !== null ? { kind: "venture.build_judged", payload: { ...base, idea, ok: e.ok, issues, ...(found.length ? { found } : {}) } } : null;
+      return idea && typeof e.ok === "boolean" && issues !== null ? { kind: "venture.build_judged", payload: { ...base, idea, ok: e.ok, issues, ...(found.length ? { found } : {}), ...(e.needsEyes === true ? { needsEyes: true } : {}) } } : null;
     }
     case "funnel": {
       const round = num(e.round, 100);

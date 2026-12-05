@@ -25,6 +25,8 @@ export interface BuildResult {
   stopped?: string;
   /** What the Build Judge still found after the repairs: the build works and is kept, with these notes. */
   notes?: string[];
+  /** Which of the notes the builder says it already fixed and the judge still fails unchanged: a person decides those. */
+  needsEyes?: string[];
   /** What the child spent on each of its roles (Editor, QA, reviewers), from its own ledger. */
   byRole?: Record<string, number>;
 }

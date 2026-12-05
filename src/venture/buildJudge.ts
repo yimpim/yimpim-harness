@@ -15,6 +15,8 @@ export interface BuildVerdict {
 
 // design-system/ holds the look the build was given (reference pages with their own forms and links), not pages of the build itself
 const SKIP = new Set(["node_modules", ".git", ".venture", "design-system"]);
+/** What is written about or after a build, not part of the product: the judge reads the product, so a finished folder re-checks the same as it did. */
+const NOT_PRODUCT = new Set(["launch_kit.md", "handoff.html", "handoff_board.json", "build_judge.md", "judge_notes.md", "summary.md", "qa_review.md", "progress.md", "yimpim.md", "actions.json"]);
 const TEXT = /\.(html?|js|mjs|css|md|json|txt)$/i;
 
 /** Every readable text file of the build (page, scripts, README), joined; capped so a huge file cannot slow the check. */
@@ -30,7 +32,7 @@ export function readSite(dir: string): { all: string; page: string; scripts: str
     for (const e of entries) {
       if (e.isDirectory()) {
         if (!SKIP.has(e.name) && depth < 3) walk(path.join(d, e.name), depth + 1);
-      } else if (TEXT.test(e.name)) files.push(path.join(d, e.name));
+      } else if (TEXT.test(e.name) && !(depth === 0 && NOT_PRODUCT.has(e.name.toLowerCase()))) files.push(path.join(d, e.name));
     }
   };
   walk(dir, 0);
@@ -52,6 +54,10 @@ const MONTHLY_CLAIM = /(\/\s*(mo|month)\b|per month|a month|monthly|each month)/
 const SUBSCRIPTION_WORD = /(?<!no |not a |not |non-|never a )subscription/i;
 
 const has = (text: string, re: RegExp): boolean => re.test(text);
+
+/** A free preview with a number on what it handles, in whatever the product works on ("3 paths", "5 pages", "10 files"): a count of anything but time, money or a size. */
+const COUNTED = String.raw`(?<![$\d.,])\b\d+\s*(?!(?:days?|weeks?|months?|years?|hours?|hrs?|minutes?|mins?|seconds?|secs?|px|pt|mm|cm|kb|mb|gb|usd|eur|percent|x)\b)[a-z]{3,}`;
+const CAPPED_PREVIEW = new RegExp("(preview|trial|free)[^<]{0,80}" + COUNTED + "|" + COUNTED + "[^<]{0,80}(preview|trial|free)", "i");
 
 /** One rule of the Build Judge: a short label for a pill, whether the build passes it, and what to tell the builder when it does not. */
 export interface BuildCheck {
@@ -99,7 +105,7 @@ export function judgeChecks(model: Idea["monetizationModel"], site: Site, tracki
     check("verify_license", "License verifier", has(site.scripts + site.page, /verifyLicense/), "Add a deterministic offline verifier named verifyLicense that checks the license key against the Company or Dealer ID."),
     check("dealer_id", "Company / Dealer ID", has(site.page, /(company|dealer|organi[sz]ation)[^<]{0,20}id/i), "Add a Company or Dealer ID field that the license key is tied to."),
     check("sample_key", "Sample key button", has(site.page, /try sample licen[sc]e key/i), "Add a 'Try Sample License Key' button that fills in a sample ID and a valid key."),
-    check("capped_preview", "Capped free preview", has(site.page, /(preview|trial|free)[^<]{0,80}\b\d+\s*(rows?|records?|lines?|entries)|\b\d+\s*(rows?|records?|lines?|entries)[^<]{0,80}(preview|trial|free)/i), "Add a free preview mode capped at a few rows and say the cap on the page."),
+    check("capped_preview", "Capped free preview", has(site.page, CAPPED_PREVIEW), "Add a free preview mode capped at a small number of items (rows, paths, files, pages, whatever the product works on) and say the cap on the page."),
     check("export_gated", "Export gated by key", has(site.all, /export/i) && has(site.scripts, /(licen[sc]e|unlocked|isUnlocked|verified)/i), "Keep the full batch export blocked until a valid license key unlocks it."),
   ];
 }

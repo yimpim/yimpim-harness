@@ -213,6 +213,7 @@ import {
   listTasks,
   reconcileInterruptedTask,
   reconcileInterruptedJobs,
+  appendHistoryEntry,
 } from "./remote/historyLog.js";
 import { buildRemovalCommand } from "./cleanupCommand.js";
 import { runControl, AbortedError, askAnywhere, askChoice, setQuestionExplainer, setAnswerDeadline, setAssumptionRoot, setTimeoutResolver, setCountdownView, takeAutoAnswers } from "./remote/control.js";
@@ -2013,6 +2014,11 @@ async function connectRemote(
     // Asked on the terminal and the phone at once; "wait" means it is never answered for the person, however long it takes.
     ask: (q) => askAnywhere({ id: `invest_${Date.now()}`, kind: "blocking", prompt: q.prompt, choices: q.choices, allowCustom: true, onNoAnswer: "wait", asWritten: true, fallback: q.fallback, askedAt: new Date().toISOString() }, `${q.prompt}\n(an amount such as 5, or no) > `),
     log: (line) => console.log(line),
+    record: (r) => {
+      const name = path.basename(repoRoot);
+      appendHistoryEntry(repoRoot, "task.start", { taskId: r.taskId, prompt: r.prompt, attachments: [] }, r.startedAt, false, name);
+      appendHistoryEntry(repoRoot, "task.end", { taskId: r.taskId, state: r.state, costUsd: r.costUsd }, r.endedAt, false, name);
+    },
   });
 
   try {

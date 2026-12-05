@@ -13,6 +13,7 @@ import { listArtifacts, phaseOfLine, qaCost, type BuildPhase, type BuildUsage } 
 import { checkSpec, SPEC_FILE, SPEC_SYSTEM, specInput } from "./buildSpec.js";
 import { COST_EXAMPLES } from "./setup.js";
 import { SHELL_FILES } from "./hostedShell.js";
+import { contestedFindings, removeNotes } from "./contested.js";
 import type { SmokeResult } from "./smoke.js";
 import { entryOf, loadHistory, noveltyOf, pickAngle, recentBuildLines, recordAngle, recordHistory, seedBlacklist, type HistoryFile } from "./history.js";
 import { FloorStream } from "./floorStream.js";
@@ -697,7 +698,7 @@ export function actions(idea: Idea, kit: Kit, at: string): unknown {
 function table(r: Pick<RunResult, "ranked" | "built">, budget: Budget): string {
   const rows = r.ranked.map((x) => {
     const b = r.built.find((y) => y.idea.id === x.idea.id);
-    const state = !x.survived ? "killed" : !b ? "to build" : b.build?.ok ? (b.build.notes ? "built with notes" : b.launch === "written" ? "built + kit" : "built") : "build stopped";
+    const state = !x.survived ? "killed" : !b ? "to build" : b.build?.ok ? (b.build.needsEyes ? "needs your eyes" : b.build.notes ? "built with notes" : b.launch === "written" ? "built + kit" : "built") : "build stopped";
     const spend = b ? usd(budget.spentOn(`build:${x.idea.id}`) + b.launchSpent) : "-";
     return `  ${String(x.rank).padStart(2)}  ${x.idea.name.slice(0, 28).padEnd(28)}  F${x.average.feasibility.toFixed(1)} W${x.average.willingnessToPay.toFixed(1)} D${x.average.differentiation.toFixed(1)}  ${state.padEnd(13)}  ${spend}`;
   });
@@ -714,7 +715,7 @@ function summary(r: RunResult, opts: RunOptions, budget: Budget, reason?: string
   lines.push("", "## Ideas", "", "| # | Idea | Feasibility | Pay | Different | Result | Spend |", "|---|---|---|---|---|---|---|");
   for (const x of r.ranked) {
     const b = r.built.find((y) => y.idea.id === x.idea.id);
-    const result = x.survived ? (b?.build?.ok ? (b.build.notes ? "built with notes: " + b.build.notes[0] : "built") : b ? `build stopped${b.build?.stopped ? `: ${b.build.stopped}` : ""}` : "survived") : `killed: ${x.killReason ?? ""}`;
+    const result = x.survived ? (b?.build?.ok ? (b.build.needsEyes ? "needs your eyes: " + b.build.needsEyes[0] : b.build.notes ? "built with notes: " + b.build.notes[0] : "built") : b ? `build stopped${b.build?.stopped ? `: ${b.build.stopped}` : ""}` : "survived") : `killed: ${x.killReason ?? ""}`;
     lines.push(`| ${x.rank} | ${x.idea.name} | ${x.average.feasibility.toFixed(1)} | ${x.average.willingnessToPay.toFixed(1)} | ${x.average.differentiation.toFixed(1)} | ${result.replace(/\|/g, "/")} | ${b ? usd(budget.spentOn(`build:${x.idea.id}`) + b.launchSpent) : "-"} |`);
   }
   lines.push("", "## Every idea");
@@ -1028,43 +1029,57 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       if (built.ok && deps.judge) {
         let verdict = deps.judge(idea, dir);
         let repairs = 0;
+        // What the builder already answered as resolved, and the same finding still failing after a repair: neither is sent round again.
+        const answered = verdict.ok ? { contested: [] as string[], claim: "" } : contestedFindings(dir, verdict.issues);
+        let repeated = false;
         while (!verdict.ok && repairs < MAX_REPAIRS) {
+          const fixable = verdict.issues.filter((i) => !answered.contested.includes(i));
           const left = cap + topUp + REPAIR_GRACE - spentHere;
           deps.log(`[VENTURE] ${idea.name}: the Build Judge found ${verdict.issues.length} contradiction${verdict.issues.length === 1 ? "" : "s"} between its pricing and how it works.`);
           feed.emit({ type: "build_judged", idea: c.slug, ok: false, issues: verdict.issues.length, found: verdict.issues.slice(0, 6) });
-          if (left < MIN_REPAIR) break;
+          if (left < MIN_REPAIR || fixable.length === 0) break;
           repairs++;
           // the floor shows the repair at work (not an idle building) and, after it, the judge looking again
           feed.emit({ type: "build_phase", idea: c.slug, phase: "repair", pass: repairs });
           feed.emit({ type: "activity", role: "builder", idea: c.slug, text: "Repair pass " + repairs + "/" + MAX_REPAIRS + ": fixing the Build Judge's findings." });
           {
-            const fixed = await deps.build({ dir, brief: brief(idea), task: fixTask(idea, verdict.issues, true), limitUsd: left, shouldStop: (n) => deps.stopReason?.() ?? (budget.spent + total() + n >= budget.cap - limits.launch ? "the part of the budget set aside for building is used up" : undefined), onLine: (line) => log.push(line) });
+            const fixed = await deps.build({ dir, brief: brief(idea), task: fixTask(idea, fixable, true), limitUsd: left, shouldStop: (n) => deps.stopReason?.() ?? (budget.spent + total() + n >= budget.cap - limits.launch ? "the part of the budget set aside for building is used up" : undefined), onLine: (line) => log.push(line) });
             budget.add(fixed.spent, `build:${idea.id}`);
             writeBuildToLedger(ledger, idea.id, fixed);
             spentHere += fixed.spent;
             built.spent = spentHere;
             if (!fixed.ok) break;
             feed.emit({ type: "build_phase", idea: c.slug, phase: "recheck" });
+            const asked = verdict.issues.join("\n");
             verdict = deps.judge(idea, dir);
+            if (!verdict.ok && verdict.issues.join("\n") === asked) {
+              repeated = true;
+              break;
+            }
           }
         }
         if (!verdict.ok) {
           // The build works; what is left is notes. It is kept, opened and judged by a person, not thrown away.
           built.notes = verdict.issues;
-          writeSafe(path.join(dir, "BUILD_JUDGE.md"), judgeReport(verdict.issues));
+          const stuck = repeated ? verdict.issues : verdict.issues.filter((i) => answered.contested.includes(i));
+          if (stuck.length > 0) built.needsEyes = stuck;
+          writeSafe(path.join(dir, "BUILD_JUDGE.md"), judgeReport(verdict.issues, stuck, answered.claim));
           // "With notes" means a working page with copy to fix. A page that does not run is a failed build, not a finished one.
           const smoke = deps.smoke ? await deps.smoke(dir).catch((): SmokeResult => ({ ok: true, problems: [], skipped: "the smoke check could not run" })) : undefined;
           if (smoke && !smoke.ok) {
             built.ok = false;
             built.stopped = "it did not pass the smoke check: " + smoke.problems[0];
             delete built.notes;
+            delete built.needsEyes;
             writeSafe(path.join(dir, "BUILD_JUDGE.md"), judgeReport(verdict.issues) + "\n## It does not run\n\n" + smoke.problems.map((x) => "- " + x).join("\n") + "\n");
             deps.log("[VENTURE] " + idea.name + ": the page does not run (" + smoke.problems[0] + "), so it is not kept as built with notes.");
           }
         }
-        feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length, ...(verdict.ok ? {} : { found: verdict.issues.slice(0, 6) }) });
+        feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length, ...(verdict.ok ? {} : { found: verdict.issues.slice(0, 6) }), ...(built.needsEyes ? { needsEyes: true } : {}) });
         feed.emit({ type: "activity", role: "builder", idea: c.slug, text: verdict.ok ? "The Build Judge passed the build." : `The Build Judge found ${verdict.issues.length} problem${verdict.issues.length === 1 ? "" : "s"} to fix.` });
       }
+      // the judge's scratch notes are not part of what is handed over
+      removeNotes(dir);
       feed.emit({ type: "role", role: "builder", state: "end", idea: c.slug });
       pool.finish(cap + topUp, spentHere);
       writeSafe(path.join(dir, ".venture", "build.log"), log.join("\n"));
@@ -1146,8 +1161,16 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
 }
 
 /** What is left in a rejected build's folder to say why. */
-const judgeReport = (issues: readonly string[]): string =>
-  ["# Build Judge", "", "Built with notes: the build works, and the Build Judge still found these after the repairs.", "", ...issues.map((x) => `- ${x}`), ""].join("\n");
+const judgeReport = (issues: readonly string[], stuck: readonly string[] = [], claim = ""): string =>
+  [
+    "# Build Judge",
+    "",
+    stuck.length > 0 ? "Needs your eyes: the build works, and these were answered by the builder and still fail the same check. Look at the page and decide." : "Built with notes: the build works, and the Build Judge still found these after the repairs.",
+    "",
+    ...issues.map((x) => "- " + x + (stuck.includes(x) ? " (needs your eyes)" : "")),
+    ...(claim ? ["", "## What the builder said it fixed", "", claim] : []),
+    "",
+  ].join("\n");
 
 /** The ledger's two totals, written to the feed. */
 function emitCost(feed: Feed, runDir: string): void {

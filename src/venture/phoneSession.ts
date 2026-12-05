@@ -11,6 +11,7 @@ import { renameIdea } from "./identity.js";
 import { candidateIn, checkStart, extendQuestion, ideaDir, investAnswer, investQuestion, PhoneQueue, startArgv, type TaskParams } from "./phone.js";
 import { ventureEnabled } from "./setup.js";
 import { readHandoff, toWire } from "./wire.js";
+import { RunHistory, type RunRecord } from "./historyEntry.js";
 
 export interface PhoneCtx {
   push(kind: string, payload: Record<string, unknown>): void;
@@ -27,6 +28,8 @@ export interface PhoneCtx {
   /** Asks a person, on every surface at once. It is never answered for them. */
   ask(q: { prompt: string; choices: string[]; fallback: string }): Promise<string>;
   log(line: string): void;
+  /** Leaves one entry for a finished run in the History list. */
+  record?(r: RunRecord): void;
   /** Test seam: runs the venture command. */
   runMain?: (argv: string[], hooks: import("./cli.js").MainHooks) => Promise<number>;
 }
@@ -100,18 +103,29 @@ export class PhoneVentureSession {
   }
 
   /** Runs what is waiting. Returns whether there was anything. The caller holds the prompt for as long as this takes. */
+  /** The run's entry in the History list. A failure to write it never touches the run. */
+  private leave(history: RunHistory, code: number): void {
+    try {
+      this.ctx.record?.(history.result({ code, stopped: this.ctx.stopReason() !== undefined }));
+    } catch {
+      // History is best-effort
+    }
+  }
+
   async runWaiting(): Promise<boolean> {
     const job = this.queue.take();
     if (!job) return false;
     if (job.kind === "venture") {
       this.running = "";
       this.ctx.push("venture.start_state", { state: "starting" });
+      const history = new RunHistory(job.params.topic);
       try {
         const run = this.ctx.runMain ?? (async (argv, hooks) => (await import("./cli.js")).main(argv, hooks));
         const code = await run(startArgv(job.params), {
           unattended: true,
           stopReason: () => this.ctx.stopReason(),
           onFeed: (e, runId) => {
+            history.feed(e, runId);
             const w = toWire(runId, e);
             if (w) this.ctx.push(w.kind, w.payload);
           },
@@ -121,6 +135,7 @@ export class PhoneVentureSession {
             return investAnswer(await this.ctx.ask(q));
           },
         });
+        this.leave(history, code);
         this.ctx.push("venture.start_state", code === 0 || code === 2 ? { state: "done" } : { state: "refused", reason: "The run could not start. See the computer's terminal." });
       } catch (err) {
         this.ctx.push("venture.start_state", { state: "refused", reason: String((err as Error).message ?? err).slice(0, 200) });

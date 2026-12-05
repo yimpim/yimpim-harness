@@ -536,3 +536,45 @@ describe("a picture asked for by a phone", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 });
+
+test("a finished run leaves one entry for the History list: titled by what it made, with its cost and how it came out; nothing is announced live, and a failed write never touches the run", async () => {
+  await withVentureOn(true, async () => {
+    const records: import("../src/venture/historyEntry.js").RunRecord[] = [];
+    const t = session({
+      record: (r) => void records.push(r),
+      runMain: async (_argv, hooks: MainHooks) => {
+        hooks.onFeed?.({ type: "idea_cleared_bar", idea: "alpha", name: "Alpha Tool", round: 1, at: "x" } as never, "run-7");
+        hooks.onFeed?.({ type: "funnel", round: 1, bar: 6, posts: 4, proposed: 3, ideas: [{ survived: true }, { survived: false }, { survived: false }] } as never, "run-7");
+        hooks.onFeed?.({ type: "build_judged", idea: "alpha", ok: false, issues: 1 } as never, "run-7");
+        hooks.onFeed?.({ type: "build_finished", idea: "alpha", floor: 1, ok: true, cost: 1.8 } as never, "run-7");
+        hooks.onFeed?.({ type: "cost", discovery: 0.28, build: { alpha: 1.81 } } as never, "run-7");
+        return 0;
+      },
+    });
+    t.setIdle(false);
+    t.s.handlers().onVentureStart!({ budget: 6, buildBudget: 4.5, maxBuilds: 1 });
+    await t.s.runWaiting();
+    assert.equal(records.length, 1);
+    const r = records[0]!;
+    assert.equal(r.taskId, "venture_run-7");
+    assert.equal(r.title, "Venture: Alpha Tool");
+    assert.equal(r.prompt, "Venture: Alpha Tool\nAlpha Tool built with notes; 2 ideas dropped.");
+    assert.equal(r.state, "done");
+    assert.ok(Math.abs(r.costUsd - 2.09) < 1e-9);
+    assert.ok(!t.sent.some((e) => e.kind === "task.start" || e.kind === "task.end"), "a run is not announced as a task");
+
+    const u = session({ record: () => { throw new Error("disk full"); }, runMain: async () => 0 });
+    u.setIdle(false);
+    u.s.handlers().onVentureStart!({ budget: 6 });
+    assert.equal(await u.s.runWaiting(), true);
+    assert.deepEqual(u.states(), ["queued", "starting", "done"]);
+
+    const w = session({ record: (r) => void records.push(r), runMain: async () => 1 });
+    w.setIdle(false);
+    w.s.handlers().onVentureStart!({ budget: 6, topic: "scrap yards" });
+    await w.s.runWaiting();
+    assert.equal(records.at(-1)!.title, "Venture: scrap yards");
+    assert.equal(records.at(-1)!.state, "failed");
+    assert.match(records.at(-1)!.prompt, /did not finish/);
+  });
+});
