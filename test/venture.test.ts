@@ -2755,3 +2755,26 @@ test("every call a venture makes (the Inventor, the judges, the launch writer, t
   assert.match(source, /ask: \(o\) => runLabeledCompletion\([^\n]*background: true/);
   assert.match(source, /asWorker\("SCOUT"[^;]*\{ background: true \}\)/);
 });
+
+test("a finished build's design hand-off board is written the moment the build is done, before the launch kits, not at the end of the run; a build that did not finish gets none", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["Fee Eater", "Margin Mate"], scores: [8, 7, 8] }] });
+  let n = 0;
+  const real = h.deps.build;
+  // the first idea built is stopped, the second finishes
+  h.deps.build = async (o) => {
+    const r = await real(o);
+    return ++n === 1 ? { ...r, ok: false, stopped: "its share was nearly used" } : r;
+  };
+  const r = await runVenture(options(out, { rounds: 1, survivors: 2, maxParallel: 1, budget: 20, buildBudget: 12, screenshot: false }), h.deps);
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+  const at = (pred: (l: Record<string, any>) => boolean): number => lines.findIndex(pred);
+  const ready = lines.filter((l) => l.type === "handoff_ready");
+  assert.equal(ready.length, 1, "only the build that finished has a board");
+  const launch = at((l) => l.type === "stage" && l.stage === "launch");
+  const finishedOk = at((l) => l.type === "build_finished" && l.ok === true);
+  const boardAt = at((l) => l.type === "handoff_ready");
+  assert.ok(finishedOk >= 0 && boardAt > finishedOk, "after that build finished");
+  assert.ok(launch === -1 || boardAt < launch, "and before the launch stage");
+  assert.ok(lines.filter((l) => l.type === "build_finished").length === 2);
+});

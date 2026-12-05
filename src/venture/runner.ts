@@ -822,6 +822,25 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
     return { c, cap, order: started, floor: started };
   };
 
+  /**
+   * The design hand-off board of a build that finished: its pictures and facts (nothing to run), written the moment the build is done so it can be opened while the other builds and the
+   * launch kits are still going; HANDOFF.html stays on the computer for the interactive page.
+   */
+  const publishBoard = async (idea: Idea, dir: string, slug: string): Promise<void> => {
+    const cand = env.candidates.find((x) => x.slug === idea.id);
+    if (!cand) return;
+    try {
+      const rollup = readRollup(runDir);
+      const runName = path.basename(runDir);
+      const made = await writeBoard({ candidate: cand, dir, rollup, runId: runName, screenshot: opts.screenshot, ...(deps.capture ? { capture: deps.capture } : {}) });
+      const desktop = made.board.screens.find((s) => s.viewport === "desktop");
+      const file = await writeHandoff({ candidate: cand, dir, rollup, runId: runName, shot: desktop ? Buffer.from(desktop.data, "base64") : null, write: writeSafe });
+      deps.log("[VENTURE] " + idea.name + ": design hand-off board written (" + made.board.screens.length + " picture" + (made.board.screens.length === 1 ? "" : "s") + "): " + made.file + "; interactive page: " + file);
+      feed.emit({ type: "handoff_ready", idea: slug, file: made.file, bytes: made.bytes });
+    } catch (err) {
+      deps.log("[VENTURE] The hand-off page for " + idea.name + " could not be written: " + String((err as Error).message).slice(0, 100));
+    }
+  };
   const usedLooks: Look[] = [];
   /** Spec calls go one at a time: each is priced and booked to its own idea through the one active scope. */
   let specGate: Promise<unknown> = Promise.resolve();
@@ -1014,9 +1033,11 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         if (cand) recordHistory(opts.outDir, [entryOf({ name: cand.name, audience: cand.audience, problem: cand.pain || cand.oneLiner, oneLiner: cand.oneLiner }, built.ok ? "built" : "failed", path.basename(runDir), cand.slug)]);
       }
       done.push({ order, built: { idea, dir, build: built, sweep, launchSpent: 0, launch: "skipped" } });
+      if (built.ok) await publishBoard(idea, dir, c.slug);
     }
   };
   await Promise.all(Array.from({ length: Math.min(parallel, Math.max(1, todo.length)) }, worker));
+  // (each finished build's design hand-off board was written when that build finished: see `publishBoard`)
   result.built = done.sort((a, b) => a.order - b.order).map((d) => d.built);
   if (result.built.length === 0) return finish(result, runDir, opts, budget, deps, reason ?? "Nothing was built.", summaryName);
   deps.log(table(result, budget));
@@ -1074,24 +1095,6 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
     }
   }
 
-  // ------------------------------------------------------------------ the hand-off page for each build that finished
-  for (const b of result.built) {
-    if (!b.build?.ok) continue;
-    const cand = env.candidates.find((x) => x.slug === b.idea.id);
-    if (!cand) continue;
-    try {
-      const rollup = readRollup(runDir);
-      const runName = path.basename(runDir);
-      // The board is what a phone gets (pictures and facts, nothing to run); HANDOFF.html stays on the computer for the interactive page.
-      const made = await writeBoard({ candidate: cand, dir: b.dir, rollup, runId: runName, screenshot: opts.screenshot, ...(deps.capture ? { capture: deps.capture } : {}) });
-      const desktop = made.board.screens.find((s) => s.viewport === "desktop");
-      const file = await writeHandoff({ candidate: cand, dir: b.dir, rollup, runId: runName, shot: desktop ? Buffer.from(desktop.data, "base64") : null, write: writeSafe });
-      deps.log(`[VENTURE] ${b.idea.name}: design hand-off board written (${made.board.screens.length} picture${made.board.screens.length === 1 ? "" : "s"}): ${made.file}; interactive page: ${file}`);
-      feed.emit({ type: "handoff_ready", idea: b.idea.id, file: made.file, bytes: made.bytes });
-    } catch (err) {
-      deps.log(`[VENTURE] The hand-off page for ${b.idea.name} could not be written: ${String((err as Error).message).slice(0, 100)}`);
-    }
-  }
   emitCost(feed, runDir);
   return finish(result, runDir, opts, budget, deps, reason, summaryName);
 }

@@ -120,9 +120,9 @@ describe("what goes to the phone about the plan, the funnel and the Build Judge"
   });
 
   test("the Build Judge's ruling carries what it found, clipped, and a round of the funnel is checked field by field", () => {
-    const j = toWire("run-1", { type: "build_judged", idea: "a", ok: false, issues: 2, found: ["x".repeat(400), "second"] } as never)!;
+    const j = toWire("run-1", { type: "build_judged", idea: "a", ok: false, issues: 2, found: ["x".repeat(600), "second"] } as never)!;
     assert.equal(j.kind, "venture.build_judged");
-    assert.equal((j.payload.found as string[])[0]!.length, 160);
+    assert.equal((j.payload.found as string[])[0]!.length, 320);
     assert.equal(toWire("run-1", { type: "build_judged", idea: "../a", ok: true, issues: 0 } as never), null);
     const idea = { idea: "a", name: "Alpha", oneLiner: "o", audience: "au", pain: "p", model: "saas", feasibility: 8, willingnessToPay: 7, differentiation: 6, mean: 7, survived: true, reason: "kept" };
     const f = toWire("run-1", { type: "funnel", round: 1, bar: 7, posts: 12, proposed: 5, ideas: [idea, { ...idea, idea: "../bad" }, { ...idea, idea: "b", mean: 99 }] } as never)!;
