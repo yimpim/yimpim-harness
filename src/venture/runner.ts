@@ -12,6 +12,7 @@ import { readRollup, RunLedger, stageOfScope, type Rollup } from "./ledger.js";
 import { listArtifacts, phaseOfLine, qaCost, type BuildPhase, type BuildUsage } from "./buildProgress.js";
 import { checkSpec, SPEC_FILE, SPEC_SYSTEM, specInput } from "./buildSpec.js";
 import { COST_EXAMPLES } from "./setup.js";
+import { SHELL_FILES } from "./hostedShell.js";
 import { entryOf, loadHistory, noveltyOf, pickAngle, recentBuildLines, recordAngle, recordHistory, seedBlacklist, type HistoryFile } from "./history.js";
 import { FloorStream } from "./floorStream.js";
 import type { YimpimEvent } from "../events.js";
@@ -693,7 +694,7 @@ export function actions(idea: Idea, kit: Kit, at: string): unknown {
 function table(r: Pick<RunResult, "ranked" | "built">, budget: Budget): string {
   const rows = r.ranked.map((x) => {
     const b = r.built.find((y) => y.idea.id === x.idea.id);
-    const state = !x.survived ? "killed" : !b ? "to build" : b.build?.ok ? (b.launch === "written" ? "built + kit" : "built") : "build stopped";
+    const state = !x.survived ? "killed" : !b ? "to build" : b.build?.ok ? (b.build.notes ? "built with notes" : b.launch === "written" ? "built + kit" : "built") : "build stopped";
     const spend = b ? usd(budget.spentOn(`build:${x.idea.id}`) + b.launchSpent) : "-";
     return `  ${String(x.rank).padStart(2)}  ${x.idea.name.slice(0, 28).padEnd(28)}  F${x.average.feasibility.toFixed(1)} W${x.average.willingnessToPay.toFixed(1)} D${x.average.differentiation.toFixed(1)}  ${state.padEnd(13)}  ${spend}`;
   });
@@ -710,7 +711,7 @@ function summary(r: RunResult, opts: RunOptions, budget: Budget, reason?: string
   lines.push("", "## Ideas", "", "| # | Idea | Feasibility | Pay | Different | Result | Spend |", "|---|---|---|---|---|---|---|");
   for (const x of r.ranked) {
     const b = r.built.find((y) => y.idea.id === x.idea.id);
-    const result = x.survived ? (b?.build?.ok ? "built" : b ? `build stopped${b.build?.stopped ? `: ${b.build.stopped}` : ""}` : "survived") : `killed: ${x.killReason ?? ""}`;
+    const result = x.survived ? (b?.build?.ok ? (b.build.notes ? "built with notes: " + b.build.notes[0] : "built") : b ? `build stopped${b.build?.stopped ? `: ${b.build.stopped}` : ""}` : "survived") : `killed: ${x.killReason ?? ""}`;
     lines.push(`| ${x.rank} | ${x.idea.name} | ${x.average.feasibility.toFixed(1)} | ${x.average.willingnessToPay.toFixed(1)} | ${x.average.differentiation.toFixed(1)} | ${result.replace(/\|/g, "/")} | ${b ? usd(budget.spentOn(`build:${x.idea.id}`) + b.launchSpent) : "-"} |`);
   }
   lines.push("", "## Every idea");
@@ -845,6 +846,25 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       deps.log("[VENTURE] The hand-off page for " + idea.name + " could not be written: " + String((err as Error).message).slice(0, 100));
     }
   };
+  /**
+   * The Build Judge's cheap checks, run after each phase while the build is still going, so a contradiction is one line to fix in the next phase and not a repair of the whole build at the end.
+   * What it finds is left in JUDGE_NOTES.md (the build's instructions say to read it) and removed once nothing is wrong; nothing is stopped, and a page that is not there yet is not judged.
+   */
+  const earlyJudge = (idea: Idea, dir: string, slug: string): void => {
+    try {
+      const verdict = deps.judge!(idea, dir);
+      const file = path.join(dir, "JUDGE_NOTES.md");
+      if (verdict.ok) {
+        fs.rmSync(file, { force: true });
+        return;
+      }
+      if (verdict.issues.length === 1 && /no index\.html/i.test(verdict.issues[0]!)) return;
+      writeSafe(file, ["# What the Build Judge found so far", "", "Fix each of these in your next phase, and do not write them again:", "", ...verdict.issues.map((x) => "- " + x), ""].join("\n"));
+      feed.emit({ type: "activity", role: "builder", idea: slug, text: "Build Judge, early look: " + verdict.issues.length + " thing" + (verdict.issues.length === 1 ? "" : "s") + " to fix in the next phase." });
+    } catch {
+      // an early look that cannot be made is no reason to stop a build
+    }
+  };
   const usedLooks: Look[] = [];
   /** Spec calls go one at a time: each is priced and booked to its own idea through the one active scope. */
   let specGate: Promise<unknown> = Promise.resolve();
@@ -921,6 +941,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       feed.emit({ type: "build_phase", idea: c.slug, phase: "plan" });
       lastPhase = "plan";
       const specPlan = await planSpec(idea, dir, cap, c.slug);
+      if (idea.monetizationModel === "saas") for (const [rel, text] of Object.entries(SHELL_FILES)) writeSafe(path.join(dir, rel), text);
       if (specPlan.ok) feed.emit({ type: "build_phase", idea: c.slug, phase: "code" });
       if (specPlan.ok) lastPhase = "code";
       if (specPlan.ok) {
@@ -940,6 +961,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         limitUsd: Math.max(0.1, cap - specPlan.spent),
         extra: () => topUp,
         onEvent: (raw) => {
+          if (raw.type === "phase.end" && deps.judge) earlyJudge(idea, dir, c.slug);
           for (const t of stream.feed(raw as unknown as YimpimEvent)) feed.emit({ type: "floor_event", idea: c.slug, kind: t.kind, payload: t.payload });
         },
         onNearLimit: ({ spent, limit }) => {
@@ -1024,9 +1046,9 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
           }
         }
         if (!verdict.ok) {
-            built.ok = false;
-            built.stopped = `the Build Judge rejected it: ${verdict.issues[0]}`;
-            writeSafe(path.join(dir, "BUILD_JUDGE.md"), judgeReport(verdict.issues));
+          // The build works; what is left is notes. It is kept, opened and judged by a person, not thrown away.
+          built.notes = verdict.issues;
+          writeSafe(path.join(dir, "BUILD_JUDGE.md"), judgeReport(verdict.issues));
         }
         feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length, ...(verdict.ok ? {} : { found: verdict.issues.slice(0, 6) }) });
         feed.emit({ type: "activity", role: "builder", idea: c.slug, text: verdict.ok ? "The Build Judge passed the build." : `The Build Judge found ${verdict.issues.length} problem${verdict.issues.length === 1 ? "" : "s"} to fix.` });
@@ -1113,7 +1135,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
 
 /** What is left in a rejected build's folder to say why. */
 const judgeReport = (issues: readonly string[]): string =>
-  ["# Build Judge", "", "Rejected: the pricing or copy contradicts how the product works.", "", ...issues.map((x) => `- ${x}`), ""].join("\n");
+  ["# Build Judge", "", "Built with notes: the build works, and the Build Judge still found these after the repairs.", "", ...issues.map((x) => `- ${x}`), ""].join("\n");
 
 /** The ledger's two totals, written to the feed. */
 function emitCost(feed: Feed, runDir: string): void {

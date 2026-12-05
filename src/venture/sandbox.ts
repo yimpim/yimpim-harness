@@ -23,6 +23,8 @@ export interface BuildResult {
   exitCode: number | null;
   /** Why the build was stopped by the runner, when it was. */
   stopped?: string;
+  /** What the Build Judge still found after the repairs: the build works and is kept, with these notes. */
+  notes?: string[];
   /** What the child spent on each of its roles (Editor, QA, reviewers), from its own ledger. */
   byRole?: Record<string, number>;
 }

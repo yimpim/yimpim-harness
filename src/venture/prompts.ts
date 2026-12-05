@@ -225,6 +225,7 @@ export const saasBuildRules = (moat: string, tracking = false): string =>
   "THIS IS A SUBSCRIPTION PRODUCT (monetizationModel saas), so it must look and read like a hosted web app, never like a file that works alone. " +
   "Never claim that it runs from a local folder, offline, or with no account or internet, and never write 'open index.html' as how a customer uses it. " +
   "The Build Judge fails a hosted build for any of these, anywhere on the page, in the README or in the pricing, in any wording: 'open index.html', 'without an account', 'no account', 'no server', 'works offline', 'runs locally', 'runs from a folder', and a local file path. Never swap one of them for another phrase that says the same thing (for example 'workspace without an account'): say what the hosted workspace gives (account sync, saved records, delivery and escalation history), and present the interactive page as a sample preview inside that hosted workspace. " +
+  "The workspace already has hosted-shell/header.html (the hosted app header naming the workspace and the account) and hosted-shell/hosted-shell.css: paste that header unchanged at the top of the body in index.html, link the stylesheet, and style it only through the design tokens. " +
   "It charges a recurring hosted subscription, so never write 'no server', 'runs purely locally', 'zero backend', 'serverless' or 'no account' as a claim about the product. Describe the hosted value accurately (a saved workspace and packets, updates, account access); a privacy note may say what is not uploaded, but must not say there is no server. " +
   "Build the front end of the hosted app: a header showing the workspace and the account (a demo account is fine), a history of the work done in the app that the server keeps, and an honest backend API boundary: one api.js, or one clearly marked section, listing the calls the real backend will serve, with no real network calls. " +
   (tracking ? "This product works under rules that change and must be tracked, so it also shows a live rules or schema sync status with a version badge, and its history is an audit log kept by the server. " : "") +
@@ -263,6 +264,7 @@ export const SPEC_RULE =
 
 /** What every page must do about its forms and its type, for a first build and for each repair. */
 export const PAGE_RULES =
+  "If JUDGE_NOTES.md exists in this folder, it lists what the Build Judge found in the work so far: fix every item in your next phase, and do not write it again. " +
   "Every <form> on the page has a JavaScript submit handler that calls e.preventDefault() and is connected to real behaviour (a live calculation, a preview that updates, localStorage state or a download): no dead-end forms. " +
   "If the design system pins a heading font, load that exact font with the <link> that fetches it (for example from Google Fonts) and use it through the pinned CSS variables in design-system/tokens.css, never a generic serif or sans-serif fallback. ";
 

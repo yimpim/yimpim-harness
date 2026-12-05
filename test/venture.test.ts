@@ -1997,7 +1997,7 @@ test("the Build Judge fails copy and price that contradict how the product works
   assert.match(sub.issues.join("\n"), /calls it a subscription/);
 });
 
-test("a build the Build Judge rejects is repaired twice, each time with the exact problems, and only stopped if it is still wrong after both", async () => {
+test("a build the Build Judge rejects is repaired twice, each time with the exact problems, and kept with notes if it is still wrong after both", async () => {
   const out = tmp();
   const tasks: string[] = [];
   let verdicts = 0;
@@ -2015,10 +2015,11 @@ test("a build the Build Judge rejects is repaired twice, each time with the exac
   assert.match(tasks[2]!, /Build Judge rejected[^]*The copy says it runs offline\./);
   assert.equal(verdicts, 3, "judged again after each repair");
   const b = r.built[0]!;
-  assert.equal(b.build?.ok, false);
-  assert.match(b.build?.stopped ?? "", /Build Judge rejected it: The copy says it runs offline/);
-  assert.match(read(b.dir, "BUILD_JUDGE.md"), /Rejected[^]*runs offline/);
-  assert.ok(!calls.some((c) => /^Launch kit/.test(c.reason)), "a rejected build gets no launch kit");
+  assert.equal(b.build?.ok, true, "a build that works is not thrown away");
+  assert.equal(b.build?.stopped, undefined);
+  assert.deepEqual(b.build?.notes, ["The copy says it runs offline."]);
+  assert.match(read(b.dir, "BUILD_JUDGE.md"), /Built with notes[^]*runs offline/);
+  assert.ok(calls.some((c) => /^Launch kit/.test(c.reason)), "and it still gets its launch kit");
   assert.ok(files(r.runDir).some((f) => f.endsWith("events.jsonl")));
   assert.match(read(r.runDir, "events.jsonl"), /"type":"build_judged","idea":"a","ok":false/);
 });
@@ -2795,7 +2796,7 @@ test("a build the Build Judge rejects is not thrown away: the second repair can 
   assert.equal(r.built[0]!.build?.stopped, undefined);
 });
 
-test("a repair that fails to run stops the loop at once, a build that is out of allowance is not repaired, and the cap is two repairs", async () => {
+test("a repair that fails to run stops the loop at once, and the build is kept with its notes", async () => {
   const out = tmp();
   let builds = 0;
   const { deps } = harness({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] }, { judge: () => ({ ok: false, issues: ["Still wrong."] }) });
@@ -2807,7 +2808,8 @@ test("a repair that fails to run stops the loop at once, a build that is out of 
   };
   const r = await runVenture(options(out, { survivors: 1, screenshot: false }), deps);
   assert.equal(builds, 2, "the first repair failed to run, so there is no second");
-  assert.equal(r.built[0]!.build?.ok, false);
+  assert.equal(r.built[0]!.build?.ok, true, "the first build worked and is kept");
+  assert.deepEqual(r.built[0]!.build?.notes, ["Still wrong."]);
   assert.ok(MAX_REPAIRS === 2);
 });
 
@@ -2876,4 +2878,70 @@ test("a repair gets a small allowance above the build's own, so a finished build
   assert.ok(Math.abs(limits[1]! - (limits[0]! - 0.5 + REPAIR_GRACE)) < 1e-6, `${limits[0]} then ${limits[1]}`);
   assert.equal(r.built[0]!.build?.ok, true);
   assert.equal(REPAIR_GRACE, 0.75);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+// Early judging, built with notes, and the hosted shell
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+import { SHELL_FILES } from "../src/venture/hostedShell.js";
+
+test("the Build Judge's cheap checks look after each phase the build finishes, leave notes for the next one, and clear them once nothing is wrong; a page not there yet is not judged", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
+  const notes: (string | null)[] = [];
+  let looks = 0;
+  h.deps.judge = () => (++looks === 1 ? { ok: false, issues: ["There is no index.html (or any page) to judge."] } : looks === 2 ? { ok: false, issues: ["Remove 'no server'."] } : { ok: true, issues: [] });
+  h.deps.build = async (o) => {
+    fs.mkdirSync(o.dir, { recursive: true });
+    fs.writeFileSync(path.join(o.dir, "index.html"), "<h1>x</h1>");
+    const read = () => (fs.existsSync(path.join(o.dir, "JUDGE_NOTES.md")) ? fs.readFileSync(path.join(o.dir, "JUDGE_NOTES.md"), "utf8") : null);
+    for (let i = 0; i < 3; i++) {
+      o.onEvent?.({ type: "phase.end", phaseId: "p" + i, name: "Phase " + i, passed: true, attempts: 1 });
+      notes.push(read());
+    }
+    return { ok: true, spent: 0.5, exitCode: 0 };
+  };
+  const logs: string[] = [];
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+  assert.equal(notes[0], null, "no page yet: nothing to say");
+  assert.match(notes[1] ?? "", /What the Build Judge found so far[^]*Remove 'no server'\./);
+  assert.equal(notes[2], null, "cleared once it is right");
+  assert.ok(r.built[0]!.build?.ok);
+  void logs;
+});
+
+test("the build's instructions say to read the notes, and a hosted build is given the header and styles to paste in, and a licensed one is not", async () => {
+  const out = tmp();
+  const seen: { task: string; shell: boolean }[] = [];
+  for (const model of ["saas", "licensed_tool"] as const) {
+    const h = studio({ rounds: [{ names: ["A " + model], scores: [9, 9, 9] }] });
+    const real = h.deps.build;
+    h.deps.build = async (o) => (seen.push({ task: o.task, shell: fs.existsSync(path.join(o.dir, "hosted-shell", "header.html")) }), real(o));
+    const base = h.deps.ask;
+    h.deps.ask = async (o) => {
+      const reply = await base(o);
+      return o.system.includes("find small software businesses") ? reply.split('"monetizationModel":"saas"').join('"monetizationModel":"' + model + '"') : reply;
+    };
+    await runVenture(options(tmp(), { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+  }
+  void out;
+  assert.ok(seen.every((x) => /JUDGE_NOTES\.md exists in this folder/.test(x.task)));
+  assert.ok(seen.some((x) => x.shell && /hosted-shell\/header\.html[^]*paste that header unchanged/.test(x.task)));
+  assert.match(SHELL_FILES["hosted-shell/header.html"]!, /Workspace:[^]*Account:/);
+  assert.ok(!/no server|offline|index\.html/i.test(Object.values(SHELL_FILES).join(" ").replace(/<!--[^]*?-->/g, "")), "the shell itself says nothing the judge would fail");
+});
+
+test("a build the Build Judge still rejects after the repairs is kept as built with notes: it is a finished build for the run, the hand-off board is written, and the floor and the history say so", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
+  h.deps.judge = () => ({ ok: false, issues: ["The page shows social proof."] });
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+  assert.equal(r.built[0]!.build?.ok, true);
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+  assert.ok(lines.some((l) => l.type === "build_judged" && l.ok === false && l.found?.[0] === "The page shows social proof."));
+  assert.ok(lines.some((l) => l.type === "build_finished" && l.ok === true), "the floor finishes as built");
+  assert.ok(lines.some((l) => l.type === "handoff_ready"), "and its board can be opened");
+  assert.match(read(r.runDir, "SUMMARY.md"), /built with notes/);
+  assert.ok(readHistory(out).entries.some((e) => e.outcome === "built"));
 });
