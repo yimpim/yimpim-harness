@@ -8,7 +8,7 @@ import path from "node:path";
 import type { RemoteHandlers } from "../remote/client.js";
 import { runFollowUp } from "./followup.js";
 import { renameIdea } from "./identity.js";
-import { candidateIn, checkStart, ideaDir, investAnswer, investQuestion, PhoneQueue, startArgv, type TaskParams } from "./phone.js";
+import { candidateIn, checkStart, extendQuestion, ideaDir, investAnswer, investQuestion, PhoneQueue, startArgv, type TaskParams } from "./phone.js";
 import { ventureEnabled } from "./setup.js";
 import { readHandoff, toWire } from "./wire.js";
 
@@ -115,6 +115,7 @@ export class PhoneVentureSession {
             const w = toWire(runId, e);
             if (w) this.ctx.push(w.kind, w.payload);
           },
+          extend: async (o) => investAnswer(await this.ctx.ask(extendQuestion({ name: o.idea.name, spent: o.spent, limit: o.limit, phase: o.phase }))),
           invest: async (o) => {
             const q = investQuestion({ next: o.next, waiting: o.waiting, remaining: o.remaining, suggested: o.suggested });
             return investAnswer(await this.ctx.ask(q));

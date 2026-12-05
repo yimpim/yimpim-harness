@@ -126,6 +126,42 @@ export async function askToInvest(o: { next: { name: string }; waiting: { name: 
   });
 }
 
+/** A build that is running has used three quarters of its share: ask a person at the terminal whether to put more in. The build keeps going meanwhile. */
+export async function askToExtend(o: { idea: { name: string }; spent: number; limit: number; phase: { done: number; total: number } | null }): Promise<number | null> {
+  if (!canRunWizard()) return null;
+  return withExclusiveStdin(async () => {
+    try {
+      p.log.message(
+        [
+          `${o.idea.name} is still building and may run out of money.`,
+          `It has used ${dollars(o.spent)} of its ${dollars(o.limit)}${o.phase ? `, with ${o.phase.done} of ${o.phase.total} parts finished` : ""}. Without more it stops at about ${dollars(o.limit * 0.9)}, unfinished (it can be resumed later).`,
+          "The build keeps working while you decide. Nothing is spent unless you say so.",
+        ].join("\n")
+      );
+      const choice = answered(
+        await p.select({
+          message: "Put more in so it can finish?",
+          initialValue: "1",
+          options: [
+            { value: "1", label: "Put in $1.00" },
+            { value: "2", label: "Put in $2.00" },
+            { value: "custom", label: "A different amount…" },
+            { value: "no", label: "Let it stop", hint: "the folder is kept; resume it later with --build" },
+          ],
+        })
+      );
+      if (choice === "no") return null;
+      if (choice !== "custom") return Number(choice);
+      const typed = answered(await p.text({ message: `How much to put in, in dollars  ${ESC_HINT}`, validate: (v) => (parseInvestAmount(v ?? "").ok ? undefined : "Enter an amount in dollars.") }));
+      const parsed = parseInvestAmount(typed);
+      return parsed.ok ? parsed.amount : null;
+    } catch (err) {
+      if (err instanceof WizardCancelled) return null;
+      throw err;
+    }
+  });
+}
+
 /** The saved caps, from the settings in force here. */
 export function savedBudget(): { total: number; build: number | undefined } {
   const v = resolveConfig({ repoRoot: process.cwd() }).config.venture;

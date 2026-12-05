@@ -55,6 +55,13 @@ export class BuildPool {
     if (Number.isFinite(amount) && amount > 0) this.extra += amount;
   }
 
+  /** Money put in for a build that is already running: it is added to the run's allowance and held by that build. Give `finish` the allowance plus this. */
+  grow(amount: number): void {
+    if (!(Number.isFinite(amount) && amount > 0)) return;
+    this.extra += amount;
+    this.held += amount;
+  }
+
   finish(cap: number, spent: number): void {
     this.held = Math.max(0, this.held - cap);
     this.spent += Math.max(0, spent);

@@ -12,6 +12,8 @@ import { scrubbedEnv } from "../sandboxRunTest.js";
 import { usageSnapshot, type BuildUsage } from "./buildProgress.js";
 
 const KILL_AT = 0.9;
+/** How much of its share a build has used when the person is asked whether to put more in. */
+const NEAR_AT = 0.75;
 const POLL_MS = 3000;
 
 export interface BuildResult {
@@ -146,6 +148,10 @@ export function buildPrototype(o: {
   onLine?: (line: string) => void;
   /** What the build has used so far, every time the usage is looked at while it runs (and once more when it ends). */
   onUsage?: (usage: BuildUsage) => void;
+  /** Money added to `limitUsd` while the build runs (a person put more in). Read every time the limit is checked. */
+  extra?: () => number;
+  /** Told once, when the build has used three quarters of its limit, and again if the limit is raised and three quarters of the new one is reached. Must not block. */
+  onNearLimit?: (u: { spent: number; limit: number }) => void;
   entry?: { args: string[] };
   env?: NodeJS.ProcessEnv;
   pollMs?: number;
@@ -170,14 +176,24 @@ export function buildPrototype(o: {
     };
     child.stdout?.on("data", feed);
     child.stderr?.on("data", feed);
+    let warnedAt = -1;
     const timer = setInterval(() => {
+      const limit = o.limitUsd + Math.max(0, o.extra?.() ?? 0);
       let spent: number;
       if (o.onUsage) {
         const snap = usageSnapshot(usageFile);
         spent = snap.cost;
         o.onUsage(snap);
       } else spent = spentIn(usageFile);
-      const why = spent >= o.limitUsd * KILL_AT ? `its $${o.limitUsd.toFixed(2)} share was nearly used ($${spent.toFixed(2)})` : o.shouldStop(spent);
+      if (o.onNearLimit && spent >= limit * NEAR_AT && warnedAt !== limit) {
+        warnedAt = limit;
+        try {
+          o.onNearLimit({ spent, limit });
+        } catch {
+          // a question that cannot be asked is no reason to stop the build
+        }
+      }
+      const why = spent >= limit * KILL_AT ? `its $${limit.toFixed(2)} share was nearly used ($${spent.toFixed(2)})` : o.shouldStop(spent);
       if (why && !stopped) {
         stopped = why;
         killTree(child.pid);

@@ -24,7 +24,7 @@ import { parseBuildTarget, type Candidate } from "./candidates.js";
 import { connectVentureLink, type VentureLink } from "./remote.js";
 import type { FeedEvent } from "./feed.js";
 import { BRAVE_NOTICE, readPreferences, shouldShowBraveNotice, writePreferences } from "./preferences.js";
-import { askToInvest, enableVenture, offerBraveKey } from "./setup.js";
+import { askToExtend, askToInvest, enableVenture, offerBraveKey } from "./setup.js";
 import { loadBraveKey } from "../secrets.js";
 import readline from "node:readline/promises";
 
@@ -193,6 +193,7 @@ export interface MainHooks {
   /** Each line the run writes to its feed, with the run's id. */
   onFeed?: (e: FeedEvent & { at: string }, runId: string) => void;
   invest?: Deps["invest"];
+  extend?: Deps["extend"];
   confirm?: Deps["confirm"];
   stopReason?: () => string | undefined;
   /** No questions at the terminal: Venture Studio must already be on, and the Brave key is whatever is saved. */
@@ -314,6 +315,8 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
   // When the build allowance runs out with ideas waiting, a person at a terminal is asked whether to put in more. With no one to ask, the run stops and keeps them.
   if (hooks.invest) deps.invest = hooks.invest;
   else if (process.stdin.isTTY && process.stdout.isTTY && !hooks.unattended) deps.invest = askToInvest;
+  if (hooks.extend) deps.extend = hooks.extend;
+  else if (process.stdin.isTTY && process.stdout.isTTY && !hooks.unattended) deps.extend = askToExtend;
   if (hooks.confirm) deps.confirm = hooks.confirm;
   if (hooks.stopReason) deps.stopReason = hooks.stopReason;
   if (hooks.onFeed) {

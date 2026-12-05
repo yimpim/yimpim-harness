@@ -11,6 +11,7 @@ import { Budget, BudgetExceeded, type Scope } from "./budget.js";
 import { readRollup, RunLedger, stageOfScope, type Rollup } from "./ledger.js";
 import { listArtifacts, phaseOfLine, qaCost, type BuildPhase, type BuildUsage } from "./buildProgress.js";
 import { checkSpec, SPEC_FILE, SPEC_SYSTEM, specInput } from "./buildSpec.js";
+import { COST_EXAMPLES } from "./setup.js";
 import { candidatesOf, CANDIDATES_FILE, markBuilt, readCandidates, type Candidate, type CandidatesFile } from "./candidates.js";
 import { Feed, type FeedEvent, type FunnelIdea } from "./feed.js";
 import { BuildPool, MIN_FURTHER_BUILD } from "./pool.js";
@@ -91,6 +92,11 @@ export interface Deps {
    * the dollars to add, or null for none. It is never answered on a person's behalf: with no one to ask, this is left out and the run stops.
    */
   invest?(o: { next: Candidate; waiting: Candidate[]; remaining: number; suggested: number }): Promise<number | null>;
+  /**
+   * A build that is running has used three quarters of its share: asks a person whether to put more in so it can finish. The build keeps going while it waits. Dollars to add, or
+   * null for none. Never answered for them; with no answer the build stops at its limit as before and can be resumed.
+   */
+  extend?(o: { idea: Idea; spent: number; limit: number; phase: { done: number; total: number } | null }): Promise<number | null>;
   /** Told each line the run adds to events.jsonl, as it is written (a live link to a phone uses this). */
   onFeed?(e: FeedEvent & { at: string }): void;
   /** The gate before a build: what the person answers about this candidate, with the others they could pick instead. */
@@ -107,7 +113,7 @@ export interface Deps {
   brave?(o: { query: string; site: string | null }): Promise<WebResult[]>;
   /** What already exists for a short description. */
   alternatives(query: string): Promise<Alternative[]>;
-  build(o: { dir: string; brief: string; task: string; limitUsd: number; shouldStop: (spentHere: number) => string | undefined; onLine: (line: string) => void; /** What the build has used so far, as it runs. */ onUsage?: (usage: BuildUsage) => void; /** The look pinned for this idea: written into the workspace before the build starts. */ look?: { files: Record<string, string>; brief: string } }): Promise<BuildResult>;
+  build(o: { dir: string; brief: string; task: string; limitUsd: number; shouldStop: (spentHere: number) => string | undefined; onLine: (line: string) => void; /** What the build has used so far, as it runs. */ onUsage?: (usage: BuildUsage) => void; /** Money added to limitUsd while the build runs. */ extra?: () => number; /** Told when the build has used three quarters of its limit. */ onNearLimit?: (u: { spent: number; limit: number }) => void; /** The look pinned for this idea: written into the workspace before the build starts. */ look?: { files: Record<string, string>; brief: string } }): Promise<BuildResult>;
   /** Chooses each idea's look (palette, type and section patterns) from the UI bank. Left out, builds are not given one. */
   looks?: LookService;
   sweep(dir: string): SweepResult;
@@ -691,6 +697,10 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
   if (buildLimit < 0.5) return finish(result, runDir, opts, budget, deps, "Not enough budget is left to build anything.", summaryName);
   const fill = opts.continueWithinBudget !== false;
   let invested = 0;
+  if (buildLimit < COST_EXAMPLES.build[1]) {
+    deps.log(`[VENTURE] Heads-up: the build allowance is ${usd(buildLimit)}, and a build has cost ${usd(COST_EXAMPLES.build[0])} to ${usd(COST_EXAMPLES.build[1])} or more in our runs. A build that runs out is stopped unfinished${deps.extend ? "; you will be asked before that happens" : "; nobody can be asked to put more in here"}.`);
+    feed.emit({ type: "activity", role: "builder", text: `The build allowance is ${usd(buildLimit)}; builds have cost up to ${usd(COST_EXAMPLES.build[1])} or more.` });
+  }
   const parallel = Math.max(1, Math.floor(opts.maxParallel ?? 1));
   const pool = new BuildPool({ limit: buildLimit, parallel, fill, minNext: 0.5 });
   const todo = fill ? [...queue] : queue.slice(0, Math.max(1, opts.survivors));
@@ -820,6 +830,10 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       const dir = path.join(runDir, c.slug);
       const log: string[] = [];
       let lastPhase: BuildPhase | null = null;
+      /** Money a person put in while this build was running, and how far through its phases it is. */
+      let topUp = 0;
+      let buildEnded = false;
+      let progress: { done: number; total: number } | null = null;
       const told = new Map<string, string>();
       feed.emit({ type: "build_started", idea: c.slug, floor, allowance: cap });
       feed.emit({ type: "role", role: "builder", state: "start", idea: c.slug });
@@ -844,6 +858,24 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         ...(picked ? { look: { files: picked.files, brief: picked.brief } } : {}),
         // what the Planner spent on the spec is part of this idea's allowance
         limitUsd: Math.max(0.1, cap - specPlan.spent),
+        extra: () => topUp,
+        onNearLimit: ({ spent, limit }) => {
+          if (!deps.extend) return;
+          feed.emit({ type: "activity", role: "builder", idea: c.slug, text: `${idea.name} has used ${usd(spent)} of its ${usd(limit)}: asking whether to put more in.` });
+          void (async () => {
+            const answer = await deps.extend!({ idea, spent, limit, phase: progress });
+            // an answer that comes after the build has stopped is money for nothing: it is not taken
+            if (!(answer !== null && answer > 0) || buildEnded) return;
+            // new money the person chose to put in: the run's cap and this build's allowance both go up by it
+            budget.raiseCap(answer);
+            pool.grow(answer);
+            topUp += answer;
+            invested += answer;
+            result.invested = invested;
+            feed.emit({ type: "investment", amount: answer, cap: budget.cap });
+            deps.log(`[VENTURE] ${idea.name}: ${usd(answer)} put in while it was building; the cap is now ${usd(budget.cap)}.`);
+          })().catch(() => undefined);
+        },
         shouldStop: (spentHere) => {
           live.set(idea.id, spentHere);
           const halt = deps.stopReason?.();
@@ -853,6 +885,8 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         onLine: (line) => {
           log.push(line);
           if (log.length > 4000) log.splice(0, 1000);
+          const at = /PHASE (\d+)\/(\d+)/.exec(line);
+          if (at) progress = { done: Number(at[1]) - 1, total: Number(at[2]) };
           // Writing the code, or checking it: one at a time, said once each time it changes.
           const phase = phaseOfLine(line);
           if (phase !== null && phase !== lastPhase) {
@@ -873,6 +907,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
           }
         },
       });
+      buildEnded = true;
       budget.add(built.spent, `build:${idea.id}`);
       writeBuildToLedger(ledger, idea.id, built);
       feed.live.delete(c.slug);
@@ -903,10 +938,11 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length, ...(verdict.ok ? {} : { found: verdict.issues.slice(0, 6) }) });
         feed.emit({ type: "activity", role: "builder", idea: c.slug, text: verdict.ok ? "The Build Judge passed the build." : `The Build Judge found ${verdict.issues.length} problem${verdict.issues.length === 1 ? "" : "s"} to fix.` });
       }
-      pool.finish(cap, spentHere);
+      pool.finish(cap + topUp, spentHere);
       writeSafe(path.join(dir, ".venture", "build.log"), log.join("\n"));
       const sweep = deps.sweep(dir);
       deps.log(`[VENTURE] ${idea.name}: ${built.ok ? "built" : `stopped (${built.stopped ?? `exit ${built.exitCode}`})`} for ${usd(built.spent)}.`);
+      if (!built.ok && /share was nearly used/.test(built.stopped ?? "")) deps.log(`[VENTURE] The folder is kept with its spec and what was built so far. Resume it with more money: --build ${path.basename(runDir)}/${c.slug}`);
       feed.emit({ type: "build_finished", idea: c.slug, floor, ok: built.ok, cost: built.spent });
       emitCost(feed, runDir);
       markBuilt(runDir, c.slug, { folder: dir, ok: built.ok });

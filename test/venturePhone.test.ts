@@ -471,3 +471,29 @@ test("the wire carries what each role has spent and a line of what it did, and a
   const r = roleSpend(roll as never);
   assert.deepEqual({ scout: +r.scout.toFixed(2), inventor: r.inventor, judge: r.judge, builder: r.builder, launch_writer: +r.launch_writer.toFixed(2) }, { scout: 0.12, inventor: 0.3, judge: 0.2, builder: 1.5, launch_writer: 0.05 });
 });
+
+test("a build that is nearing its share asks the phone, on every surface, whether to put more in, and the answer is dollars", async () => {
+  await withVentureOn(true, async () => {
+    const asked: { prompt: string; choices: string[]; fallback: string }[] = [];
+    let answer = "Put in $2";
+    const got: (number | null)[] = [];
+    const t = session({
+      ask: async (q) => (asked.push(q), answer),
+      runMain: async (_argv, hooks: MainHooks) => {
+        assert.ok(hooks.extend, "the run is given a way to ask");
+        got.push(await hooks.extend!({ idea: { name: "SepticFieldNote" } as never, spent: 0.9, limit: 1.19, phase: { done: 3, total: 6 } }));
+        answer = "Let it stop";
+        got.push(await hooks.extend!({ idea: { name: "SepticFieldNote" } as never, spent: 0.9, limit: 1.19, phase: null }));
+        return 0;
+      },
+    });
+    t.setIdle(false);
+    t.s.handlers().onVentureStart!({ budget: 3, buildBudget: 1.2, maxBuilds: 1 });
+    await t.s.runWaiting();
+    assert.deepEqual(got, [2, null]);
+    assert.match(asked[0]!.prompt, /SepticFieldNote is still building/);
+    assert.match(asked[0]!.prompt, /3 of 6 parts finished/);
+    assert.deepEqual(asked[0]!.choices, ["Put in $1", "Put in $2", "Put in $3", "Let it stop"]);
+    assert.equal(asked[0]!.fallback, "Let it stop", "no answer means no money");
+  });
+});

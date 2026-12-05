@@ -124,6 +124,21 @@ export function investQuestion(o: { next: { name: string }; waiting: { name: str
   };
 }
 
+/** The question shown while a build is still running and has used three quarters of its share. Asked as written; the build carries on while it waits. */
+export function extendQuestion(o: { name: string; spent: number; limit: number; phase: { done: number; total: number } | null; remaining?: number }): { prompt: string; choices: string[]; fallback: string } {
+  const stopAt = o.limit * 0.9;
+  return {
+    prompt: [
+      `${o.name} is still building and may run out of money.`,
+      `It has used $${o.spent.toFixed(2)} of its $${o.limit.toFixed(2)}${o.phase ? `, with ${o.phase.done} of ${o.phase.total} parts finished` : ""}.`,
+      `Put more in and it can finish. If you do not, it stops at about $${stopAt.toFixed(2)} with the build unfinished (it can be resumed later). The build keeps working while you decide.`,
+      "Nothing is spent unless you say so.",
+    ].join("\n"),
+    choices: ["Put in $1", "Put in $2", "Put in $3", "Let it stop"],
+    fallback: "Let it stop",
+  };
+}
+
 /** What an answer to that question means in dollars. Anything unclear, and "no thanks", is no money. */
 export function investAnswer(text: string): number | null {
   const t = text.trim();

@@ -2443,3 +2443,124 @@ test("the funnel is said as soon as the judges finish: every idea with its score
   assert.ok(kept.name && kept.oneLiner && kept.audience && kept.pain && kept.reason);
   assert.ok(kept.mean > 0 && kept.feasibility > 0);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+// Asking for more money while a build is still running
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+import { extendQuestion, investAnswer as answerInDollars } from "../src/venture/phone.js";
+
+test("a running build tells its owner once when it has used three quarters of its share, and money put in raises the line it is stopped at", async () => {
+  const dir = tmp();
+  prepareWorkspace(dir, "# brief");
+  const script = path.join(dir, "fake-harness.mjs");
+  // 1.6 of a 2.00 share (80%), then 1.9 (which would be stopped at 90% = 1.8 without more), then it finishes
+  fs.writeFileSync(
+    script,
+    `import fs from "node:fs"; const w = (c) => fs.writeFileSync(process.env.YIMPIM_USAGE_FILE, JSON.stringify({ totals: { cost: c } }));
+     w(1.6); setTimeout(() => w(1.9), 700); setTimeout(() => process.exit(0), 1800);`
+  );
+  const warned: { spent: number; limit: number }[] = [];
+  let more = 0;
+  const r = await buildPrototype({
+    dir, task: "t", limitUsd: 2, shouldStop: () => undefined, onLine: () => {}, entry: { args: [script] }, pollMs: 150,
+    extra: () => more,
+    onNearLimit: (u) => {
+      warned.push(u);
+      more = 1;
+    },
+  });
+  assert.equal(r.ok, true, "it was not stopped, because the limit went up in time");
+  assert.equal(warned.length, 1, "asked once");
+  assert.equal(warned[0]!.limit, 2);
+  assert.ok(warned[0]!.spent >= 1.5);
+  assert.equal(r.spent, 1.9);
+});
+
+test("with no money put in, the same build is stopped at 90% as before", async () => {
+  const dir = tmp();
+  prepareWorkspace(dir, "# brief");
+  const script = path.join(dir, "fake-harness.mjs");
+  fs.writeFileSync(script, `import fs from "node:fs"; fs.writeFileSync(process.env.YIMPIM_USAGE_FILE, JSON.stringify({ totals: { cost: 1.9 } })); setInterval(() => {}, 1000);`);
+  let asked = 0;
+  const r = await buildPrototype({ dir, task: "t", limitUsd: 2, shouldStop: () => undefined, onLine: () => {}, entry: { args: [script] }, pollMs: 150, onNearLimit: () => void asked++ });
+  assert.equal(r.ok, false);
+  assert.match(r.stopped ?? "", /share was nearly used/);
+  assert.equal(asked, 1);
+});
+
+test("the run asks a person while the build keeps going, and the dollars they give go to that build and the run's cap", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  const asked: { name: string; spent: number; limit: number; phase: { done: number; total: number } | null }[] = [];
+  h.deps.extend = async (o) => {
+    asked.push({ name: o.idea.name, spent: o.spent, limit: o.limit, phase: o.phase });
+    return 2;
+  };
+  let seenExtra = -1;
+  h.deps.build = async (o) => {
+    fs.mkdirSync(o.dir, { recursive: true });
+    fs.writeFileSync(path.join(o.dir, "index.html"), "<h1>x</h1>");
+    o.onLine("### PHASE 4/6: Hosted interface");
+    o.onNearLimit?.({ spent: 0.9, limit: 1.2 });
+    await new Promise((r) => setTimeout(r, 30));
+    seenExtra = o.extra?.() ?? -1;
+    return { ok: true, spent: 1.0, exitCode: 0 };
+  };
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0]!.phase, { done: 3, total: 6 });
+  assert.equal(seenExtra, 2, "the build is given the dollars to its limit");
+  assert.equal(r.invested, 2);
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+  assert.ok(lines.some((l) => l.type === "investment" && l.amount === 2));
+  assert.ok(lines.some((l) => l.type === "activity" && /asking whether to put more in/.test(l.text)));
+});
+
+test("no answer, 'let it stop', or an answer that comes after the build is over puts no money in", async () => {
+  for (const mode of ["none", "late"] as const) {
+    const out = tmp();
+    const h = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+    let release: (n: number | null) => void = () => undefined;
+    h.deps.extend = () => (mode === "none" ? Promise.resolve(null) : new Promise<number | null>((res) => (release = res)));
+    h.deps.build = async (o) => {
+      fs.mkdirSync(o.dir, { recursive: true });
+      fs.writeFileSync(path.join(o.dir, "index.html"), "<h1>x</h1>");
+      o.onNearLimit?.({ spent: 0.9, limit: 1.2 });
+      await new Promise((r) => setTimeout(r, 30));
+      return { ok: false, spent: 1.1, exitCode: null, stopped: "its $1.20 share was nearly used ($1.10)" };
+    };
+    const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false }), h.deps);
+    release(5);
+    await new Promise((res) => setTimeout(res, 30));
+    assert.equal(r.invested, undefined, mode);
+    const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+    assert.ok(!lines.some((l) => l.type === "investment"), mode);
+  }
+});
+
+test("a build with nobody to ask is stopped as before, and says how to resume it", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  const logs: string[] = [];
+  h.deps.log = (l) => void logs.push(l);
+  h.deps.build = async (o) => {
+    fs.mkdirSync(o.dir, { recursive: true });
+    fs.writeFileSync(path.join(o.dir, "index.html"), "<h1>x</h1>");
+    return { ok: false, spent: 1.1, exitCode: null, stopped: "its $1.20 share was nearly used ($1.10)" };
+  };
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 3, buildBudget: 1.2, screenshot: false }), h.deps);
+  assert.ok(logs.some((l) => /Heads-up: the build allowance is \$1\.\d\d/.test(l) && /nobody can be asked/.test(l)), "warned at the start");
+  assert.ok(logs.some((l) => /Resume it with more money: --build /.test(l)), "says how to resume");
+  assert.equal(r.built[0]!.build?.ok, false);
+});
+
+test("the question says what is used, what happens with no answer, and that nothing is spent unless the person says so; its answers are dollars", () => {
+  const q = extendQuestion({ name: "SepticFieldNote", spent: 0.9, limit: 1.19, phase: { done: 3, total: 6 } });
+  assert.match(q.prompt, /SepticFieldNote is still building/);
+  assert.match(q.prompt, /used \$0\.90 of its \$1\.19, with 3 of 6 parts finished/);
+  assert.match(q.prompt, /stops at about \$1\.07/);
+  assert.match(q.prompt, /Nothing is spent unless you say so/);
+  assert.equal(q.fallback, "Let it stop");
+  assert.deepEqual(q.choices.map((c) => answerInDollars(c)), [1, 2, 3, null]);
+});
