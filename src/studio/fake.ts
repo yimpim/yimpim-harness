@@ -1,0 +1,115 @@
+/**
+ * Fake services for the studio: the same operations the real adapters will offer, kept in memory, so the whole flow (plans, tests, the audit log, the secret scan) can be run
+ * with no account and no money. Each one behaves like the real thing in the ways that matter here: it needs a token, it gives back secrets it generates, and it only knows
+ * the operations on the list. Nothing here makes a network call.
+ */
+import type { OpSpec, Provider } from "./gateway.js";
+
+export interface FakeState {
+  pages: Record<string, Record<string, string>>;
+  workers: Record<string, { script: string; secrets: string[] }>;
+  dns: { zone: string; type: string; name: string; content: string }[];
+  paddle: { products: { id: string; name: string }[]; prices: { id: string; product: string; amountUsd: number }[]; hooks: { id: string; url: string }[] };
+  resend: { domains: string[]; sent: { to: string; subject: string; text: string }[] };
+  neon: { projects: { id: string; name: string }[]; migrations: { project: string; sql: string }[] };
+  /** What each fake service was handed as a secret, to check it is only ever handed what was meant. */
+  handed: { service: string; key: string }[];
+}
+
+export const emptyFakeState = (): FakeState => ({ pages: {}, workers: {}, dns: [], paddle: { products: [], prices: [], hooks: [] }, resend: { domains: [], sent: [] }, neon: { projects: [], migrations: [] }, handed: [] });
+
+const str = (v: unknown, name: string): string => {
+  if (typeof v !== "string" || v.trim() === "") throw new Error(`${name} is required.`);
+  return v;
+};
+const rand = (n = 24): string => Array.from({ length: n }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 36)]).join("");
+
+export function fakeProviders(state: FakeState = emptyFakeState()): { providers: Provider[]; state: FakeState } {
+  const op = (mutating: boolean, run: OpSpec["run"], costUsd = 0): OpSpec => ({ mutating, costUsd, run });
+  const cloudflare: Provider = {
+    id: "cloudflare",
+    ops: {
+      "pages.deploy": op(true, (a, { cred }) => {
+        state.handed.push({ service: "cloudflare", key: "token" });
+        void str(cred.token, "token");
+        const project = str(a.project, "project");
+        state.pages[project] = (a.files as Record<string, string>) ?? {};
+        return { result: { url: `https://${project}.pages.dev`, files: Object.keys(state.pages[project]!).length } };
+      }),
+      "worker.deploy": op(true, (a) => {
+        const name = str(a.name, "name");
+        state.workers[name] = { script: str(a.script, "script"), secrets: state.workers[name]?.secrets ?? [] };
+        return { result: { url: `https://${name}.workers.dev` } };
+      }),
+      "worker.setSecret": op(true, (a) => {
+        const w = state.workers[str(a.name, "name")];
+        if (!w) throw new Error("That worker is not deployed.");
+        // the value is received here and kept by the service; it is never returned
+        w.secrets.push(str(a.key, "key"));
+        void str(a.value, "value");
+        return { result: { set: a.key } };
+      }),
+      "dns.add": op(true, (a) => {
+        state.dns.push({ zone: str(a.zone, "zone"), type: str(a.type, "type"), name: str(a.name, "name"), content: str(a.content, "content") });
+        return { result: { added: state.dns.length } };
+      }),
+      "dns.list": op(false, (a) => ({ result: state.dns.filter((d) => d.zone === a.zone) })),
+    },
+  };
+  const paddle: Provider = {
+    id: "paddle",
+    ops: {
+      "product.create": op(true, (a) => {
+        const p = { id: `pro_${rand(8)}`, name: str(a.name, "name") };
+        state.paddle.products.push(p);
+        return { result: p };
+      }),
+      "price.create": op(true, (a) => {
+        const p = { id: `pri_${rand(8)}`, product: str(a.product, "product"), amountUsd: Number(a.amountUsd) };
+        if (!Number.isFinite(p.amountUsd) || p.amountUsd <= 0) throw new Error("amountUsd must be a positive number.");
+        state.paddle.prices.push(p);
+        return { result: p };
+      }),
+      "webhook.create": op(true, (a) => {
+        const h = { id: `ntfset_${rand(8)}`, url: str(a.url, "url") };
+        state.paddle.hooks.push(h);
+        const secret = `pdl_ntfset_${rand(32)}`;
+        state.handed.push({ service: "paddle", key: "webhookSecret" });
+        return { result: { ...h, secret }, store: { webhookSecret: secret } };
+      }),
+    },
+  };
+  const resend: Provider = {
+    id: "resend",
+    ops: {
+      "domain.verify": op(true, (a) => {
+        const d = str(a.domain, "domain");
+        state.resend.domains.push(d);
+        return { result: { domain: d, records: [{ type: "TXT", name: `send.${d}`, content: "v=spf1 include:amazonses.com ~all" }, { type: "TXT", name: `resend._domainkey.${d}`, content: `p=${rand(40)}` }] } };
+      }),
+      "email.send": op(true, (a) => {
+        state.resend.sent.push({ to: str(a.to, "to"), subject: str(a.subject, "subject"), text: str(a.text, "text") });
+        return { result: { id: `em_${rand(8)}` } };
+      }),
+    },
+  };
+  const neon: Provider = {
+    id: "neon",
+    ops: {
+      "project.create": op(true, (a) => {
+        const p = { id: `proj_${rand(8)}`, name: str(a.name, "name") };
+        state.neon.projects.push(p);
+        const url = `postgres://owner:${rand(20)}@${p.id}.neon.example/db`;
+        state.handed.push({ service: "neon", key: `dbUrl:${p.id}` });
+        return { result: { ...p, connectionString: url }, store: { [`dbUrl:${p.id}`]: url } };
+      }),
+      "migration.run": op(true, (a) => {
+        if (!state.neon.projects.some((p) => p.id === a.project)) throw new Error("No such project.");
+        state.neon.migrations.push({ project: String(a.project), sql: str(a.sql, "sql") });
+        return { result: { applied: state.neon.migrations.length } };
+      }),
+      "project.list": op(false, () => ({ result: state.neon.projects })),
+    },
+  };
+  return { providers: [cloudflare, paddle, resend, neon], state };
+}
