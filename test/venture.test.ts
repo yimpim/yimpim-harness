@@ -2825,3 +2825,55 @@ test("while a build the Build Judge rejected is being repaired the floor stays a
   assert.ok(end > lastRecheck, "the builder is still at work until the judge has looked the last time");
   assert.ok(lines.some((l) => l.type === "activity" && /Repair pass 2\/2/.test(l.text)));
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+// A pass is charged only for what it spent, and a repair has a little room
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+import { DatabaseSync } from "node:sqlite";
+import { REPAIR_GRACE } from "../src/venture/runner.js";
+
+test("a repair pass in a folder that already has spend is charged only for what it spent, per worker, and is held to its own limit and not to the folder's total", async () => {
+  const dir = tmp();
+  prepareWorkspace(dir, "# brief");
+  const file = path.join(dir, ".venture", "usage.json.sqlite");
+  // what the first pass left behind: $1.85, of which the Editor spent $1.00 and QA $0.85
+  const db = new DatabaseSync(file);
+  db.exec("CREATE TABLE usage_meta (id INTEGER PRIMARY KEY, totals_json TEXT NOT NULL); CREATE TABLE usage_buckets (kind TEXT NOT NULL, key TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0);");
+  db.prepare("INSERT INTO usage_meta (id, totals_json) VALUES (1, ?)").run(JSON.stringify({ cost: 1.85, total: 1000 }));
+  db.prepare("INSERT INTO usage_buckets (kind, key, total, cost) VALUES ('agent', 'EDITOR', 600, 1.0), ('agent', 'QA', 400, 0.85)").run();
+  db.close();
+  // the repair adds $0.30 to the Editor and $0.30 to QA: the file now says $2.45
+  const script = path.join(dir, "fake-harness.mjs");
+  fs.writeFileSync(
+    script,
+    `import { DatabaseSync } from "node:sqlite";
+     const db = new DatabaseSync(process.env.YIMPIM_USAGE_FILE + ".sqlite");
+     db.prepare("UPDATE usage_meta SET totals_json = ? WHERE id = 1").run(JSON.stringify({ cost: 2.45, total: 1500 }));
+     db.prepare("UPDATE usage_buckets SET cost = 1.3, total = 800 WHERE key = 'EDITOR'").run();
+     db.prepare("UPDATE usage_buckets SET cost = 1.15, total = 700 WHERE key = 'QA'").run();
+     db.close();
+     setTimeout(() => process.exit(0), 900);`
+  );
+  const seen: number[] = [];
+  const r = await buildPrototype({ dir, task: "fix", limitUsd: 1.0, shouldStop: () => undefined, onLine: () => {}, onUsage: (u) => void seen.push(u.cost), entry: { args: [script] }, pollMs: 150 });
+  assert.equal(r.ok, true, "held to its own $1.00, not to the folder's $2.45");
+  assert.ok(Math.abs(r.spent - 0.6) < 1e-9, "charged $0.60, not $2.45: " + r.spent);
+  assert.ok(Math.abs(r.byRole!.EDITOR! - 0.3) < 1e-9 && Math.abs(r.byRole!.QA! - 0.3) < 1e-9, JSON.stringify(r.byRole));
+  assert.ok(seen.every((c) => c <= 0.6 + 1e-9), "what it reports while it runs is its own too: " + seen.join(", "));
+});
+
+test("a repair gets a small allowance above the build's own, so a finished build is not stopped at the finish line, and the first pass in a new folder is unchanged", async () => {
+  const out = tmp();
+  const limits: number[] = [];
+  let verdicts = 0;
+  const { deps } = harness({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] }, { judge: () => (++verdicts === 1 ? { ok: false, issues: ["Remove 'no server'."] } : { ok: true, issues: [] }) });
+  const base = deps.build;
+  deps.build = async (o) => (limits.push(o.limitUsd), base(o));
+  const r = await runVenture(options(out, { survivors: 1, screenshot: false }), deps);
+  assert.equal(limits.length, 2);
+  // the fake build spends $0.50 and the spec $0.00: the repair may spend what is left plus the allowance
+  assert.ok(Math.abs(limits[1]! - (limits[0]! - 0.5 + REPAIR_GRACE)) < 1e-6, `${limits[0]} then ${limits[1]}`);
+  assert.equal(r.built[0]!.build?.ok, true);
+  assert.equal(REPAIR_GRACE, 0.75);
+});

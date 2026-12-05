@@ -90,6 +90,8 @@ export interface ResearchPlan {
 const MIN_REPAIR = 0.25;
 /** How many times a build the Build Judge rejects is repaired, each time with the judge's exact findings, before it is stopped. */
 export const MAX_REPAIRS = 2;
+/** Dollars above its allowance a build may spend on repairs, so a finished build is not stopped at the finish line by a minor fix. The whole run's budget still holds. */
+export const REPAIR_GRACE = 0.75;
 
 export interface Deps {
   /** Polled between steps and while a build runs: a reason to stop now (a person pressed Stop), or nothing. Whatever is already built stays. */
@@ -1002,7 +1004,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         let verdict = deps.judge(idea, dir);
         let repairs = 0;
         while (!verdict.ok && repairs < MAX_REPAIRS) {
-          const left = cap + topUp - spentHere;
+          const left = cap + topUp + REPAIR_GRACE - spentHere;
           deps.log(`[VENTURE] ${idea.name}: the Build Judge found ${verdict.issues.length} contradiction${verdict.issues.length === 1 ? "" : "s"} between its pricing and how it works.`);
           feed.emit({ type: "build_judged", idea: c.slug, ok: false, issues: verdict.issues.length, found: verdict.issues.slice(0, 6) });
           if (left < MIN_REPAIR) break;

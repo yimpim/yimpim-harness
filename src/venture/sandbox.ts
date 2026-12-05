@@ -160,6 +160,20 @@ export function buildPrototype(o: {
 }): Promise<BuildResult> {
   const usageFile = path.join(o.dir, ".venture", "usage.json");
   const entry = o.entry ?? harnessEntry();
+  // A repair or a resumed build runs in the same folder, whose usage file keeps adding up. What a pass spent is what the file gained since the pass began: measured against what
+  // was already there, so one pass is never charged for another, and its own limit is kept against its own spending.
+  const before = { cost: spentIn(usageFile), byRole: spentByRole(usageFile), snap: usageSnapshot(usageFile) };
+  const gained = (snap: BuildUsage): BuildUsage => ({
+    cost: Math.max(0, snap.cost - before.snap.cost),
+    tokens: Math.max(0, snap.tokens - before.snap.tokens),
+    byAgent: Object.fromEntries(Object.entries(snap.byAgent).map(([k, v]) => [k, { cost: Math.max(0, v.cost - (before.snap.byAgent[k]?.cost ?? 0)), tokens: Math.max(0, v.tokens - (before.snap.byAgent[k]?.tokens ?? 0)) }])),
+  });
+  const spentNow = (): number => Math.max(0, spentIn(usageFile) - before.cost);
+  const byRoleNow = (): Record<string, number> => {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(spentByRole(usageFile))) if (v - (before.byRole[k] ?? 0) > 1e-9) out[k] = v - (before.byRole[k] ?? 0);
+    return out;
+  };
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [...entry.args, "run", "--repo", o.dir, "--yes", ...(o.onEvent ? ["--json"] : []), "--set", "interaction.autonomous=true", "--task", o.task], {
       cwd: o.dir,
@@ -194,10 +208,10 @@ export function buildPrototype(o: {
       const limit = o.limitUsd + Math.max(0, o.extra?.() ?? 0);
       let spent: number;
       if (o.onUsage) {
-        const snap = usageSnapshot(usageFile);
+        const snap = gained(usageSnapshot(usageFile));
         spent = snap.cost;
         o.onUsage(snap);
-      } else spent = spentIn(usageFile);
+      } else spent = spentNow();
       if (o.onNearLimit && spent >= limit * NEAR_AT && warnedAt !== limit) {
         warnedAt = limit;
         try {
@@ -215,12 +229,12 @@ export function buildPrototype(o: {
     child.on("close", (code) => {
       clearInterval(timer);
       if (buffer) o.onLine?.(buffer);
-      o.onUsage?.(usageSnapshot(usageFile));
-      resolve({ ok: code === 0 && !stopped, spent: spentIn(usageFile), exitCode: code, byRole: spentByRole(usageFile), ...(stopped ? { stopped } : {}) });
+      o.onUsage?.(gained(usageSnapshot(usageFile)));
+      resolve({ ok: code === 0 && !stopped, spent: spentNow(), exitCode: code, byRole: byRoleNow(), ...(stopped ? { stopped } : {}) });
     });
     child.on("error", () => {
       clearInterval(timer);
-      resolve({ ok: false, spent: spentIn(usageFile), exitCode: null, stopped: "the harness could not be started" });
+      resolve({ ok: false, spent: spentNow(), exitCode: null, stopped: "the harness could not be started" });
     });
   });
 }
