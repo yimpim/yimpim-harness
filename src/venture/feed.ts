@@ -17,6 +17,8 @@ export type FeedEvent =
   | { type: "build_started"; idea: string; floor: number; allowance: number }
   | { type: "build_finished"; idea: string; floor: number; ok: boolean; cost: number }
   | { type: "build_judged"; idea: string; ok: boolean; issues: number; /** The first few things the Build Judge found, worded as short plain lines. */ found?: string[] }
+  /** One thing the build itself did, in the events a phone already understands for a normal task: a worker starting or ending, a file changed, a check, a phase. */
+  | { type: "floor_event"; idea: string; kind: string; payload: Record<string, unknown> }
   /** The funnel of one round, said as soon as the judges have finished: what was found, proposed, scored and kept or dropped, and why. */
   | { type: "funnel"; round: number; bar: number; posts: number; proposed: number; ideas: FunnelIdea[] }
   | { type: "cost"; discovery: number; build: Record<string, number>; roles?: Record<string, number>; /** Tokens each running or finished build has used, by slug. */ buildTokens?: Record<string, number>; /** What each build has spent on checking (QA), by slug: the rest of its cost is the writing. */ buildQa?: Record<string, number>; /** What the Planner has spent writing each build's spec, by slug: counted inside the build's cost. */ buildPlan?: Record<string, number> }

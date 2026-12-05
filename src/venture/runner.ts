@@ -12,6 +12,8 @@ import { readRollup, RunLedger, stageOfScope, type Rollup } from "./ledger.js";
 import { listArtifacts, phaseOfLine, qaCost, type BuildPhase, type BuildUsage } from "./buildProgress.js";
 import { checkSpec, SPEC_FILE, SPEC_SYSTEM, specInput } from "./buildSpec.js";
 import { COST_EXAMPLES } from "./setup.js";
+import { FloorStream } from "./floorStream.js";
+import type { YimpimEvent } from "../events.js";
 import { candidatesOf, CANDIDATES_FILE, markBuilt, readCandidates, type Candidate, type CandidatesFile } from "./candidates.js";
 import { Feed, type FeedEvent, type FunnelIdea } from "./feed.js";
 import { BuildPool, MIN_FURTHER_BUILD } from "./pool.js";
@@ -113,7 +115,7 @@ export interface Deps {
   brave?(o: { query: string; site: string | null }): Promise<WebResult[]>;
   /** What already exists for a short description. */
   alternatives(query: string): Promise<Alternative[]>;
-  build(o: { dir: string; brief: string; task: string; limitUsd: number; shouldStop: (spentHere: number) => string | undefined; onLine: (line: string) => void; /** What the build has used so far, as it runs. */ onUsage?: (usage: BuildUsage) => void; /** Money added to limitUsd while the build runs. */ extra?: () => number; /** Told when the build has used three quarters of its limit. */ onNearLimit?: (u: { spent: number; limit: number }) => void; /** The look pinned for this idea: written into the workspace before the build starts. */ look?: { files: Record<string, string>; brief: string } }): Promise<BuildResult>;
+  build(o: { dir: string; brief: string; task: string; limitUsd: number; shouldStop: (spentHere: number) => string | undefined; onLine: (line: string) => void; /** What the build has used so far, as it runs. */ onUsage?: (usage: BuildUsage) => void; /** The build's own events, one at a time (it is run with --json). */ onEvent?: (event: Record<string, unknown>) => void; /** Money added to limitUsd while the build runs. */ extra?: () => number; /** Told when the build has used three quarters of its limit. */ onNearLimit?: (u: { spent: number; limit: number }) => void; /** The look pinned for this idea: written into the workspace before the build starts. */ look?: { files: Record<string, string>; brief: string } }): Promise<BuildResult>;
   /** Chooses each idea's look (palette, type and section patterns) from the UI bank. Left out, builds are not given one. */
   looks?: LookService;
   sweep(dir: string): SweepResult;
@@ -168,6 +170,18 @@ type Ask = (scope: Scope, role: Role, models: string[], system: string, user: st
 const usd = (n: number): string => `$${n.toFixed(2)}`;
 
 /** What was kept and why, or dropped and why, in the words of the judges: the first thing a person wants to see of a round. */
+// eslint-disable-next-line no-control-regex
+const ANSI_CODES = /\u001b\[[0-9;?]*[A-Za-z]/g;
+const WORKER_LINE = /^\[(EDITOR|REPAIR|REPAIR_PLANNER|DESIGNER|PLANNER|TESTABILITY_PLANNER|SETUP|VERIFIER|QA|QA ADVISORY|SECURITY|DISCOVERY)\]/;
+const WORTH_SHOWING = /(✎|✓|✔|✖|✗|Running verification|Starting implementation|ADVISORY\]|Static review|Produced \d+ phase)/;
+
+/** The one line of a build's own output worth printing on the console, or nothing: a worker's file edits, its result, a check starting, QA's findings; never the progress frames of a call. */
+export function consoleLine(line: string): string | undefined {
+  const text = line.replace(ANSI_CODES, "").replace(/\s+/g, " ").trim();
+  if (!WORKER_LINE.test(text) || text.includes("[API]") || !WORTH_SHOWING.test(text)) return undefined;
+  return text.length > 150 ? text.slice(0, 147) + "..." : text;
+}
+
 export function funnelIdeas(ranked: Ranked[]): FunnelIdea[] {
   return ranked.slice(0, 12).map((r) => {
     const notes = r.scores.map((s) => s.note.trim()).filter(Boolean);
@@ -833,6 +847,8 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       /** Money a person put in while this build was running, and how far through its phases it is. */
       let topUp = 0;
       let buildEnded = false;
+      /** This build's own events, turned into the ones a phone understands for a normal task. One stream for each build, so builds at once never mix. */
+      const stream = new FloorStream(c.slug);
       let progress: { done: number; total: number } | null = null;
       const told = new Map<string, string>();
       feed.emit({ type: "build_started", idea: c.slug, floor, allowance: cap });
@@ -859,6 +875,9 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         // what the Planner spent on the spec is part of this idea's allowance
         limitUsd: Math.max(0.1, cap - specPlan.spent),
         extra: () => topUp,
+        onEvent: (raw) => {
+          for (const t of stream.feed(raw as unknown as YimpimEvent)) feed.emit({ type: "floor_event", idea: c.slug, kind: t.kind, payload: t.payload });
+        },
         onNearLimit: ({ spent, limit }) => {
           if (!deps.extend) return;
           feed.emit({ type: "activity", role: "builder", idea: c.slug, text: `${idea.name} has used ${usd(spent)} of its ${usd(limit)}: asking whether to put more in.` });
@@ -885,6 +904,9 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         onLine: (line) => {
           log.push(line);
           if (log.length > 4000) log.splice(0, 1000);
+          // The workers' lines on the desktop console, condensed: what each is doing and what it cost, as the discovery stage shows its own.
+          const shown = consoleLine(line);
+          if (shown) deps.log(shown);
           const at = /PHASE (\d+)\/(\d+)/.exec(line);
           if (at) progress = { done: Number(at[1]) - 1, total: Number(at[2]) };
           // Writing the code, or checking it: one at a time, said once each time it changes.

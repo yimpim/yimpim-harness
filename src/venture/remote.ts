@@ -33,12 +33,17 @@ export interface LinkOptions {
 /** The feed lines worth sending again to a phone that pairs part-way through: each one only restates something, so a repeat changes nothing. */
 const RESTATES = new Set(["venture.stage", "venture.cost", "venture.idea_cleared_bar", "venture.build_started", "venture.build_finished", "venture.handoff_ready", "venture.run_started", "venture.build_phase", "venture.artifact", "venture.build_judged", "venture.funnel"]);
 
+/** How many of a build's events are kept to tell a phone that pairs late. */
+const FLOOR_REPLAY = 300;
+
 export class VentureWire {
   private readonly known = new Set<string>();
   /** The latest of each restating event, by kind and the idea it is about. */
   private readonly latest = new Map<string, WireEvent>();
   /** What the roles did, in order and bounded: a phone that pairs part-way through is told it, so its folders are not empty. */
   private readonly activity: WireEvent[] = [];
+  /** What each build did, in order and bounded, so a phone that pairs part-way through can draw the floors as they stand. */
+  private readonly floors = new Map<string, WireEvent[]>();
 
   constructor(private readonly push: (kind: string, payload: Record<string, unknown>) => void, readonly runId: string) {
     this.known.add(runId);
@@ -53,6 +58,12 @@ export class VentureWire {
     if (!wire) return;
     if (RESTATES.has(wire.kind)) this.latest.set(`${wire.kind}:${String(wire.payload.idea ?? "")}:${String(wire.payload.path ?? "")}:${String(wire.payload.round ?? "")}`, wire);
     if (wire.kind === "venture.activity") this.activity.push(wire), this.activity.length > 60 && this.activity.shift();
+    if (wire.kind === "venture.floor_event") {
+      const list = this.floors.get(String(wire.payload.idea)) ?? [];
+      list.push(wire);
+      if (list.length > FLOOR_REPLAY) list.shift();
+      this.floors.set(String(wire.payload.idea), list);
+    }
     this.push(wire.kind, wire.payload);
   }
 
@@ -60,6 +71,7 @@ export class VentureWire {
   catchUp(): void {
     for (const w of this.latest.values()) this.push(w.kind, w.payload);
     for (const w of this.activity) this.push(w.kind, w.payload);
+    for (const list of this.floors.values()) for (const w of list) this.push(w.kind, w.payload);
   }
 }
 

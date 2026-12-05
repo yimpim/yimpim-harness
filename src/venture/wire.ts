@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { FeedEvent } from "./feed.js";
 import { BOARD_FILE } from "./board.js";
+import { FLOOR_KINDS, MAX_FLOOR_EVENT_BYTES } from "./floorStream.js";
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -95,6 +96,17 @@ export function toWire(runId: string, e: FeedEvent): WireEvent | null {
       const file = typeof e.path === "string" && /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+){0,2}$/.test(e.path) && !e.path.includes("..") ? e.path : null;
       const bytes = num(e.bytes, 100_000_000);
       return idea && file && bytes !== null && (e.role === "planner" || e.role === "builder" || e.role === "qa" || e.role === "launch") ? { kind: "venture.artifact", payload: { ...base, idea, role: e.role, path: file, bytes } } : null;
+    }
+    case "floor_event": {
+      const idea = slug(e.idea);
+      if (!idea || typeof e.kind !== "string" || !FLOOR_KINDS.has(e.kind) || !e.payload || typeof e.payload !== "object" || Array.isArray(e.payload)) return null;
+      let size = 0;
+      try {
+        size = JSON.stringify(e.payload).length;
+      } catch {
+        return null;
+      }
+      return size <= MAX_FLOOR_EVENT_BYTES ? { kind: "venture.floor_event", payload: { ...base, idea, event: { kind: e.kind, payload: e.payload } } } : null;
     }
     case "build_judged": {
       const idea = slug(e.idea);

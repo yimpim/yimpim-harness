@@ -2564,3 +2564,40 @@ test("the question says what is used, what happens with no answer, and that noth
   assert.equal(q.fallback, "Let it stop");
   assert.deepEqual(q.choices.map((c) => answerInDollars(c)), [1, 2, 3, null]);
 });
+
+test("a build's own events reach the feed tagged with its floor, its worker lines reach the console, and two builds at once keep to their own floors", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["Fee Eater", "Margin Mate"], scores: [8, 7, 8] }] });
+  const logs: string[] = [];
+  h.deps.log = (l) => void logs.push(l);
+  h.deps.build = async (o) => {
+    fs.mkdirSync(o.dir, { recursive: true });
+    fs.writeFileSync(path.join(o.dir, "index.html"), "<h1>x</h1>");
+    const mine = path.basename(o.dir);
+    o.onEvent?.({ type: "agent.start", agent: "EDITOR", models: ["m/x"] });
+    await new Promise((r) => setTimeout(r, 20));
+    o.onEvent?.({ type: "file.write", agent: "EDITOR", path: `${mine}.css`, created: true, added: 3, removed: 0, changeId: "c1" });
+    o.onEvent?.({ type: "log", level: "info", message: "text stays home" });
+    o.onEvent?.({ type: "agent.end", agent: "EDITOR", rounds: 1, outcome: "completed" });
+    o.onEvent?.({ type: "agent.start", agent: "QA", models: ["m/x"] });
+    o.onEvent?.({ type: "agent.end", agent: "QA", rounds: 1, outcome: "completed" });
+    o.onLine("[EDITOR] ✎ patched index.html  +2 -0");
+    o.onLine("\u001b[K[API] Calling x (EDITOR) — 3s elapsed");
+    return { ok: true, spent: 0.5, exitCode: 0 };
+  };
+  const r = await runVenture(options(out, { rounds: 1, survivors: 2, maxParallel: 2, budget: 12, buildBudget: 10, screenshot: false }), h.deps);
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+  const floor = lines.filter((l) => l.type === "floor_event");
+  const ideas = [...new Set(floor.map((l) => l.idea as string))];
+  assert.equal(ideas.length, 2, "both floors told");
+  for (const idea of ideas) {
+    const mine = floor.filter((l) => l.idea === idea);
+    assert.deepEqual(mine.map((l) => l.kind), ["worker.start", "file.changed", "worker.end", "worker.start", "worker.end"], "every worker, in order, and the build's text stays home");
+    assert.ok(mine.every((l) => l.payload.taskId === `floor-${idea}`), "its own task");
+    assert.ok(mine.every((l) => String(l.payload.workerId).startsWith(`${idea}-w`)), "its own workers");
+    assert.equal(mine[1]!.payload.path, `${idea}.css`);
+    assert.equal(mine[1]!.payload.added, 3);
+  }
+  assert.ok(logs.some((l) => l === "[EDITOR] ✎ patched index.html +2 -0"), "the worker line is on the console");
+  assert.ok(!logs.some((l) => l.includes("[API]")), "progress frames are not");
+});

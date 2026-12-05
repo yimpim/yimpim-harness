@@ -643,6 +643,8 @@ export type RemoteEvent =
   | { kind: "venture.build_phase"; runId: string; idea: string; phase: "plan" | "code" | "qa" }
   /** A file in a build's folder that tells its story (the brief, the design notes, the progress notes, the QA review) now exists, with its size. Its name and size only, never its content. */
   | { kind: "venture.artifact"; runId: string; idea: string; role: "planner" | "builder" | "qa" | "launch"; path: string; bytes: number }
+  /** One thing a build did, as the same event a normal task sends (a worker starting or ending, a file changed with its lines, a check, a phase): the floor is drawn from these exactly as the Office is. `event.payload` is that event's own payload. */
+  | { kind: "venture.floor_event"; runId: string; idea: string; event: { kind: "plan.ready" | "phase.start" | "phase.end" | "worker.start" | "worker.end" | "file.changed" | "gate.result" | "verdict"; payload: Record<string, unknown> } }
   /** The Build Judge ruled on a build: whether it passed and, if not, the first few things it found. */
   | { kind: "venture.build_judged"; runId: string; idea: string; ok: boolean; issues: number; found?: string[] }
   /** One round of the Garage's funnel, said as soon as the judges finish: how many posts the Scout read and ideas were proposed, and each idea with its scores, whether it survived, and why. */

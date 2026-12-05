@@ -146,6 +146,8 @@ export function buildPrototype(o: {
   limitUsd: number;
   shouldStop: (spentHere: number) => string | undefined;
   onLine?: (line: string) => void;
+  /** The build's own events, one at a time as it prints them. Given, the build is run with `--json`: its events come here and its text still comes to `onLine`. */
+  onEvent?: (event: Record<string, unknown>) => void;
   /** What the build has used so far, every time the usage is looked at while it runs (and once more when it ends). */
   onUsage?: (usage: BuildUsage) => void;
   /** Money added to `limitUsd` while the build runs (a person put more in). Read every time the limit is checked. */
@@ -159,7 +161,7 @@ export function buildPrototype(o: {
   const usageFile = path.join(o.dir, ".venture", "usage.json");
   const entry = o.entry ?? harnessEntry();
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [...entry.args, "run", "--repo", o.dir, "--yes", "--set", "interaction.autonomous=true", "--task", o.task], {
+    const child = spawn(process.execPath, [...entry.args, "run", "--repo", o.dir, "--yes", ...(o.onEvent ? ["--json"] : []), "--set", "interaction.autonomous=true", "--task", o.task], {
       cwd: o.dir,
       env: o.env ?? childEnv(o.dir),
       stdio: ["ignore", "pipe", "pipe"],
@@ -172,7 +174,18 @@ export function buildPrototype(o: {
       buffer += chunk.toString("utf8");
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() ?? "";
-      for (const l of lines) o.onLine?.(l);
+      for (const l of lines) {
+        // an event line (only printed under --json) is the build's own event, not text for the log
+        if (l.startsWith('{"v":')) {
+          try {
+            o.onEvent?.(JSON.parse(l) as Record<string, unknown>);
+            continue;
+          } catch {
+            // not an event after all: it is text
+          }
+        }
+        o.onLine?.(l);
+      }
     };
     child.stdout?.on("data", feed);
     child.stderr?.on("data", feed);
