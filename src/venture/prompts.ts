@@ -224,6 +224,7 @@ export const brief = (i: Idea): string =>
 export const saasBuildRules = (moat: string, tracking = false): string =>
   "THIS IS A SUBSCRIPTION PRODUCT (monetizationModel saas), so it must look and read like a hosted web app, never like a file that works alone. " +
   "Never claim that it runs from a local folder, offline, or with no account or internet, and never write 'open index.html' as how a customer uses it. " +
+  "The Build Judge fails a hosted build for any of these, anywhere on the page, in the README or in the pricing, in any wording: 'open index.html', 'without an account', 'no account', 'no server', 'works offline', 'runs locally', 'runs from a folder', and a local file path. Never swap one of them for another phrase that says the same thing (for example 'workspace without an account'): say what the hosted workspace gives (account sync, saved records, delivery and escalation history), and present the interactive page as a sample preview inside that hosted workspace. " +
   "It charges a recurring hosted subscription, so never write 'no server', 'runs purely locally', 'zero backend', 'serverless' or 'no account' as a claim about the product. Describe the hosted value accurately (a saved workspace and packets, updates, account access); a privacy note may say what is not uploaded, but must not say there is no server. " +
   "Build the front end of the hosted app: a header showing the workspace and the account (a demo account is fine), a history of the work done in the app that the server keeps, and an honest backend API boundary: one api.js, or one clearly marked section, listing the calls the real backend will serve, with no real network calls. " +
   (tracking ? "This product works under rules that change and must be tracked, so it also shows a live rules or schema sync status with a version badge, and its history is an audit log kept by the server. " : "") +
@@ -260,15 +261,20 @@ const modelRules = (i: Idea): string => (i.monetizationModel === "saas" ? saasBu
 export const SPEC_RULE =
   "BUILD_SPEC.md in this folder is the product specification and comes before everything else, including the one-line description: build what it says, keep to its guardrails, use its sample data, and never add what it forbids (testimonials, customer counts, ratings, dead links or forms, card or personal-data fields). ";
 
+/** What every page must do about its forms and its type, for a first build and for each repair. */
+export const PAGE_RULES =
+  "Every <form> on the page has a JavaScript submit handler that calls e.preventDefault() and is connected to real behaviour (a live calculation, a preview that updates, localStorage state or a download): no dead-end forms. " +
+  "If the design system pins a heading font, load that exact font with the <link> that fetches it (for example from Google Fonts) and use it through the pinned CSS variables in design-system/tokens.css, never a generic serif or sans-serif fallback. ";
+
 export const fixTask = (i: Idea, issues: readonly string[], spec = false): string =>
   `The Build Judge rejected "${i.name}" because its build breaks a rule. Fix exactly these, in this folder:\n${issues.map((x) => `- ${x}`).join("\n")}\n` +
-  (spec ? SPEC_RULE : "") +
+  (spec ? SPEC_RULE : "") + PAGE_RULES +
   "Then read BRIEF.md and make every page, the README and the pricing agree with the model. " + modelRules(i) + buildJudgeRubric(needsRuleTracking(i));
 
 export const buildTask = (i: Idea, pinnedLook = false, spec = false): string =>
   `Build "${i.name}" as a real, working website in this folder: ${i.oneLiner.slice(0, 220)} It is for ${i.audience.slice(0, 200)}. The problem it solves: ${i.painPoint.slice(0, 300)} ` +
   "The look and the wording must belong to this audience and its trade, not to a generic notes, to-do or productivity app. " +
-  (spec ? SPEC_RULE + "Then read BRIEF.md for the background. " : "Read BRIEF.md first. ") +
+  (spec ? SPEC_RULE + "Then read BRIEF.md for the background. " : "Read BRIEF.md first. ") + PAGE_RULES +
   "It needs a landing page and, on the same site, a WORKING interactive tool that does what the brief's demo says, with real logic, real inputs and real results (not a mock, not placeholder text, not a screenshot). " +
   "Plain HTML, CSS and JavaScript with no build step, so that opening index.html shows a working preview; keep data in the page or in localStorage. " +
   "No real network calls, no API keys, no analytics. " +

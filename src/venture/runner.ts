@@ -995,7 +995,6 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       budget.add(built.spent, `build:${idea.id}`);
       writeBuildToLedger(ledger, idea.id, built);
       feed.live.delete(c.slug);
-      feed.emit({ type: "role", role: "builder", state: "end", idea: c.slug });
       live.delete(idea.id);
       let spentHere = built.spent + specPlan.spent;
       // The Build Judge: copy and price must agree with how the product works. A rejected build is repaired, with the judge's exact findings, up to twice within what is left of this idea's allowance, and only stopped if it still fails.
@@ -1008,6 +1007,9 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
           feed.emit({ type: "build_judged", idea: c.slug, ok: false, issues: verdict.issues.length, found: verdict.issues.slice(0, 6) });
           if (left < MIN_REPAIR) break;
           repairs++;
+          // the floor shows the repair at work (not an idle building) and, after it, the judge looking again
+          feed.emit({ type: "build_phase", idea: c.slug, phase: "repair", pass: repairs });
+          feed.emit({ type: "activity", role: "builder", idea: c.slug, text: "Repair pass " + repairs + "/" + MAX_REPAIRS + ": fixing the Build Judge's findings." });
           {
             const fixed = await deps.build({ dir, brief: brief(idea), task: fixTask(idea, verdict.issues, true), limitUsd: left, shouldStop: (n) => deps.stopReason?.() ?? (budget.spent + total() + n >= budget.cap - limits.launch ? "the part of the budget set aside for building is used up" : undefined), onLine: (line) => log.push(line) });
             budget.add(fixed.spent, `build:${idea.id}`);
@@ -1015,6 +1017,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
             spentHere += fixed.spent;
             built.spent = spentHere;
             if (!fixed.ok) break;
+            feed.emit({ type: "build_phase", idea: c.slug, phase: "recheck" });
             verdict = deps.judge(idea, dir);
           }
         }
@@ -1026,6 +1029,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length, ...(verdict.ok ? {} : { found: verdict.issues.slice(0, 6) }) });
         feed.emit({ type: "activity", role: "builder", idea: c.slug, text: verdict.ok ? "The Build Judge passed the build." : `The Build Judge found ${verdict.issues.length} problem${verdict.issues.length === 1 ? "" : "s"} to fix.` });
       }
+      feed.emit({ type: "role", role: "builder", state: "end", idea: c.slug });
       pool.finish(cap + topUp, spentHere);
       writeSafe(path.join(dir, ".venture", "build.log"), log.join("\n"));
       const sweep = deps.sweep(dir);

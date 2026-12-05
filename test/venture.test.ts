@@ -2810,3 +2810,18 @@ test("a repair that fails to run stops the loop at once, a build that is out of 
   assert.equal(r.built[0]!.build?.ok, false);
   assert.ok(MAX_REPAIRS === 2);
 });
+
+test("while a build the Build Judge rejected is being repaired the floor stays at work, each repair pass and the judge's second look are announced, and the builder only ends after them", async () => {
+  const out = tmp();
+  let verdicts = 0;
+  const { deps } = harness({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] }, { judge: () => (++verdicts < 3 ? { ok: false, issues: ["Remove 'no server'."] } : { ok: true, issues: [] }) });
+  const r = await runVenture(options(out, { survivors: 1, screenshot: false }), deps);
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+  const phases = lines.filter((l) => l.type === "build_phase").map((l) => (l.pass ? l.phase + l.pass : l.phase));
+  assert.deepEqual(phases, ["plan", "code", "repair1", "recheck", "repair2", "recheck"]);
+  const at = (pred: (l: Record<string, any>) => boolean): number => lines.findIndex(pred);
+  const lastRecheck = lines.map((l, i) => (l.type === "build_phase" && l.phase === "recheck" ? i : -1)).filter((i) => i >= 0).at(-1)!;
+  const end = at((l) => l.type === "role" && l.role === "builder" && l.state === "end");
+  assert.ok(end > lastRecheck, "the builder is still at work until the judge has looked the last time");
+  assert.ok(lines.some((l) => l.type === "activity" && /Repair pass 2\/2/.test(l.text)));
+});

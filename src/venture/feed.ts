@@ -23,7 +23,7 @@ export type FeedEvent =
   | { type: "funnel"; round: number; bar: number; posts: number; proposed: number; ideas: FunnelIdea[] }
   | { type: "cost"; discovery: number; build: Record<string, number>; roles?: Record<string, number>; /** Tokens each running or finished build has used, by slug. */ buildTokens?: Record<string, number>; /** What each build has spent on checking (QA), by slug: the rest of its cost is the writing. */ buildQa?: Record<string, number>; /** What the Planner has spent writing each build's spec, by slug: counted inside the build's cost. */ buildPlan?: Record<string, number> }
   /** A build moved between writing code and checking it. */
-  | { type: "build_phase"; idea: string; phase: "plan" | "code" | "qa" }
+  | { type: "build_phase"; idea: string; phase: "plan" | "code" | "qa" | "repair" | "recheck"; /** Which repair pass, counted from 1, while the phase is `repair`. */ pass?: number }
   /** A file of a build's story appeared or grew: only its name and size, never its content. */
   | { type: "artifact"; idea: string; role: "planner" | "builder" | "qa" | "launch"; path: string; bytes: number }
   /** One line of what a role did, for the phone to show when its folder is opened. */

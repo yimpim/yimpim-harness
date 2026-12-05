@@ -89,7 +89,7 @@ export function toWire(runId: string, e: FeedEvent): WireEvent | null {
     }
     case "build_phase": {
       const idea = slug(e.idea);
-      return idea && (e.phase === "plan" || e.phase === "code" || e.phase === "qa") ? { kind: "venture.build_phase", payload: { ...base, idea, phase: e.phase } } : null;
+      return idea && (e.phase === "plan" || e.phase === "code" || e.phase === "qa" || e.phase === "repair" || e.phase === "recheck") ? { kind: "venture.build_phase", payload: { ...base, idea, phase: e.phase, ...(num(e.pass, 9) !== null ? { pass: num(e.pass, 9)! } : {}) } } : null;
     }
     case "artifact": {
       const idea = slug(e.idea);
