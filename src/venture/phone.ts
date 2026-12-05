@@ -162,6 +162,19 @@ export function ideaDir(outDir: string, runId: string, idea: string): string | n
   return fs.existsSync(dir) && fs.statSync(dir).isDirectory() ? dir : null;
 }
 
+/**
+ * Where the file for a `fetch_screenshot` request is. A normal request is a picture of the project this session works in, reduced to its own file name and read from that
+ * project's own screenshot folder. A request for a venture build's picture names the run and the idea (`venture:<run>/<idea>/<file>`) and is read from that build's own folder
+ * in the same way: only the file name of what the phone sent is used, so no path it sends can reach anything else, and a run or idea that is not a plain name in the folder the
+ * runs live in falls back to the project's own folder (where it is simply not found).
+ */
+export function screenshotFile(o: { requested: string; repoRoot: string; outDir: string }): string {
+  const venture = /^venture:([^/]+)\/([^/]+)\/(.+)$/.exec(o.requested);
+  const build = venture ? ideaDir(o.outDir, venture[1]!, venture[2]!) : null;
+  const base = path.basename((venture ? venture[3]! : o.requested).split("\\").join("/"));
+  return path.join(build ?? path.resolve(o.repoRoot), ".agent", "screenshots", base);
+}
+
 /** What a task on an idea starts with: who it is for, what it does, what it costs to run, and a few quotes, the quotes marked as data. */
 export function ideaContext(c: Candidate): string {
   const quotes = c.verifiedQuotes.slice(0, 3).map((q) => `  - "${q.quote}"`).join("\n");

@@ -197,6 +197,7 @@ import { buildSessionHello } from "./remote/hello.js";
 import { PendingQuestion, RemoteStatus } from "./remote/protocol.js";
 import { translateForRemote } from "./remoteEventTranslator.js";
 import { PhoneVentureSession, WAKE_LINE } from "./venture/phoneSession.js";
+import { screenshotFile } from "./venture/phone.js";
 import { PlannerStage } from "./plannerStage.js";
 import { ensureGitRepo } from "./ensureGitRepo.js";
 import { InspectionCache } from "./inspectionCache.js";
@@ -2138,8 +2139,8 @@ async function connectRemote(
         // path elsewhere) impossible by construction rather than by
         // validation: whatever the phone sends, only a file actually inside
         // .agent/screenshots/ for THIS repo can ever be read.
-        const screenshotDir = path.resolve(repoRoot, ".agent", "screenshots");
-        const absolute = path.join(screenshotDir, path.basename(requestedPath));
+        // A picture from a venture build is asked for as venture:<run>/<idea>/<file> and read from that build's own screenshots, the same way.
+        const absolute = screenshotFile({ requested: requestedPath, repoRoot, outDir: path.resolve(".ventures") });
         const id = `shot_${Date.now()}_${Math.random().toString(36).slice(2)}`;
         if (!session.pushScreenshot(id, path.basename(absolute), absolute)) {
           session.pushScreenshotUnavailable(requestedPath, "That screenshot no longer exists on disk.");

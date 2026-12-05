@@ -2,7 +2,7 @@
  * Starting a venture, working on an idea's floor, putting more money in and renaming an idea, as a paired phone asks for them.
  * Every run and every build here is a fake: nothing is spent and no model is called.
  */
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -495,5 +495,44 @@ test("a build that is nearing its share asks the phone, on every surface, whethe
     assert.match(asked[0]!.prompt, /3 of 6 parts finished/);
     assert.deepEqual(asked[0]!.choices, ["Put in $1", "Put in $2", "Put in $3", "Let it stop"]);
     assert.equal(asked[0]!.fallback, "Let it stop", "no answer means no money");
+  });
+});
+
+import { screenshotFile } from "../src/venture/phone.js";
+
+describe("a picture asked for by a phone", () => {
+  const setup = () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "shots-"));
+    const repo = path.join(root, "project");
+    const out = path.join(root, ".ventures");
+    fs.mkdirSync(path.join(out, "run1", "alpha", ".agent", "screenshots"), { recursive: true });
+    fs.mkdirSync(path.join(repo, ".agent", "screenshots"), { recursive: true });
+    return { root, repo, out };
+  };
+
+  test("an ordinary request is read from the project's own screenshots, by its file name only", () => {
+    const { root, repo, out } = setup();
+    assert.equal(screenshotFile({ requested: ".agent/screenshots/web-1.png", repoRoot: repo, outDir: out }), path.join(repo, ".agent", "screenshots", "web-1.png"));
+    assert.equal(screenshotFile({ requested: "../../etc/secret.png", repoRoot: repo, outDir: out }), path.join(repo, ".agent", "screenshots", "secret.png"));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  test("a venture build's picture is read from that build's own screenshots", () => {
+    const { root, repo, out } = setup();
+    const got = screenshotFile({ requested: "venture:run1/alpha/.agent/screenshots/web-1796436990485.png", repoRoot: repo, outDir: out });
+    assert.equal(got, path.join(out, "run1", "alpha", ".agent", "screenshots", "web-1796436990485.png"));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  test("nothing a phone sends can reach another folder: a bad run or idea, a climb in the file name, or a missing build falls back to the project and its file name", () => {
+    const { root, repo, out } = setup();
+    const inRepo = (name: string) => path.join(repo, ".agent", "screenshots", name);
+    assert.equal(screenshotFile({ requested: "venture:../alpha/x.png", repoRoot: repo, outDir: out }), inRepo("x.png"));
+    assert.equal(screenshotFile({ requested: "venture:run1/../../project/x.png", repoRoot: repo, outDir: out }), inRepo("x.png"));
+    assert.equal(screenshotFile({ requested: "venture:nope/alpha/x.png", repoRoot: repo, outDir: out }), inRepo("x.png"), "no such run");
+    assert.equal(screenshotFile({ requested: "venture:run1/nope/x.png", repoRoot: repo, outDir: out }), inRepo("x.png"), "no such idea");
+    assert.equal(screenshotFile({ requested: "venture:run1/alpha/../../../../secret.png", repoRoot: repo, outDir: out }), path.join(out, "run1", "alpha", ".agent", "screenshots", "secret.png"), "only the file name is used");
+    assert.equal(screenshotFile({ requested: "venture:run1/alpha/" + String.raw`..\..\secret.png`, repoRoot: repo, outDir: out }), path.join(out, "run1", "alpha", ".agent", "screenshots", "secret.png"));
+    fs.rmSync(root, { recursive: true, force: true });
   });
 });
