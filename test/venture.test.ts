@@ -2721,3 +2721,37 @@ test("a venture judged out is remembered as rejected, so a later run does not pi
   const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false, runId: "run2" }), again.deps);
   assert.equal(r.built.length, 0, "the same name as one judged out lately is a repeat too");
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+// The studio's own workers are not the task's workers
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+import { fileURLToPath } from "node:url";
+import { asWorker } from "../src/agentLoop.js";
+import { events as eventBus } from "../src/events.js";
+import { translateForRemote } from "../src/remoteEventTranslator.js";
+
+test("the venture's Scout is a background worker: no worker card reaches a phone, so the main Office does not get up for it, and its usage still counts", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const off = eventBus.onEmit((e) => void seen.push(e as unknown as Record<string, unknown>));
+  try {
+    await asWorker("SCOUT", ["m/x"], "searching", async () => "done", { background: true });
+    await asWorker("SCOUT", ["m/x"], "a normal worker", async () => "done");
+  } finally {
+    off();
+  }
+  const starts = seen.filter((e) => e.type === "agent.start");
+  const ends = seen.filter((e) => e.type === "agent.end");
+  assert.equal(starts[0]!.background, true);
+  assert.equal(ends[0]!.background, true);
+  assert.equal(translateForRemote(starts[0] as never, undefined, "t", "w", true), undefined, "no worker.start for it");
+  assert.equal(translateForRemote(ends[0] as never, undefined, "t", "w", true), undefined, "no worker.end for it");
+  assert.equal(starts[1]!.background, undefined, "an ordinary worker is unchanged");
+  assert.equal(translateForRemote(starts[1] as never, undefined, "t", "w", true)?.kind, "worker.start");
+});
+
+test("every call a venture makes (the Inventor, the judges, the launch writer, the build Planner, the Scout) is marked as background, so a run started from a phone does not animate the main Office's Planner, Judges or Advisor", () => {
+  const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "venture", "cli.ts"), "utf8");
+  assert.match(source, /ask: \(o\) => runLabeledCompletion\([^\n]*background: true/);
+  assert.match(source, /asWorker\("SCOUT"[^;]*\{ background: true \}\)/);
+});

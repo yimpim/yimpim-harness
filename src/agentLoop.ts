@@ -333,15 +333,17 @@ export interface LabeledCompletionOptions {
  * Any other wait on a model (a picture being drawn) reported as the same worker, so a paired client never sees nobody
  * working while one is, and the cost is counted to that worker.
  */
-export async function asWorker<T>(agent: string, models: string[], reason: string, work: () => Promise<T>): Promise<T> {
-  events.emit({ type: "agent.start", agent, models, reason });
+export async function asWorker<T>(agent: string, models: string[], reason: string, work: () => Promise<T>, options: { background?: boolean } = {}): Promise<T> {
+  // A background worker is not one of the task's workers: no card, and nobody in the Office gets up for it (its usage still counts).
+  const background = options.background ? { background: true } : {};
+  events.emit({ type: "agent.start", agent, models, reason, ...background });
   let outcome = "error";
   try {
     const result = await work();
     outcome = "completed";
     return result;
   } finally {
-    events.emit({ type: "agent.end", agent, rounds: 1, outcome });
+    events.emit({ type: "agent.end", agent, rounds: 1, outcome, ...background });
   }
 }
 
