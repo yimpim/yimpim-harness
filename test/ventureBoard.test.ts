@@ -91,14 +91,15 @@ test("the board carries the review facts, the model and moat, the palette and th
   assert.deepEqual(board.screens.map((s) => [s.viewport, s.width, s.height]), [["desktop", 1440, 900], ["mobile", 390, 844]]);
   assert.equal(board.screensNote, undefined);
   assert.equal(board.judge.ok, true);
-  assert.deepEqual(board.judge.checks.map((c) => c.id), ["no_offline_claim", "account_header", "sync_badge", "audit_log", "api_boundary", "demo_sandbox", "no_fake_proof", "no_fake_counts", "no_raw_card", "ssn_masked", "sample_first", "no_dead_links", "forms_work"]);
+  assert.deepEqual(board.judge.checks.map((c) => c.id), ["no_offline_claim", "account_header", "api_boundary", "demo_sandbox", "no_fake_proof", "no_fake_counts", "no_raw_card", "ssn_masked", "sample_first", "no_dead_links", "forms_work"]);
   assert.ok(board.judge.checks.every((c) => c.ok));
 });
 
 test("the checklist shows what failed, and is the same set of rules the Build Judge fails a build on", () => {
   const bad = { all: "<h1>x $29/month</h1><p>Runs offline with no account</p>", page: "<h1>x $29/month</h1><p>Runs offline with no account</p>", scripts: "", readme: "" };
   const checks = judgeChecks("saas", bad);
-  assert.equal(checks.filter((c) => !c.ok).length, 6);
+  assert.equal(checks.filter((c) => !c.ok).length, 4);
+  assert.equal(judgeChecks("saas", bad, true).filter((c) => !c.ok).length, 6, "a product with rules to track is also asked for the rules badge and the audit log");
   assert.deepEqual(judgeSite("saas", bad).issues, checks.flatMap((c) => (c.ok ? [] : [c.issue!])));
   assert.equal(judgeChecks("licensed_tool", bad).length, 6);
   assert.deepEqual(judgeChecks("saas", { all: "", page: "", scripts: "", readme: "" }).map((c) => [c.id, c.ok]), [["page", false]]);

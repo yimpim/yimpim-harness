@@ -919,14 +919,38 @@ test("the Scout and the Planner are told to look for the three kinds of wedge, i
   assert.match(WEDGES, /A GENERIC lighter, cheaper or simpler version of a big software category for everyone/);
   assert.match(WEDGES, /ONE specific small group that the big tools serve badly[^]*exactly what to look for/);
   assert.match(WEDGES, /100 to 1,000 dollars a month from 10 to 100 paying users/);
-  assert.match(WEDGES, /unserved regional, regulatory or niche-trade workflow/);
-  assert.match(WEDGES, /painful manual glue.*reformatting, reconciling or converting/);
-  assert.match(WEDGES, /pricing cliff or missing feature/);
+  assert.match(WEDGES, /recurring workflow of one small group that broad software does not serve/);
+  assert.match(WEDGES, /painful manual glue.*reformatting, reconciling, retyping or converting/);
+  assert.match(WEDGES, /missing feature or a price cliff/);
+  assert.match(WEDGES, /repetitive manual conversion between messy formats[^]*error-prone quoting or estimating[^]*multi-step handoffs[^]*recurring operational checklists[^]*spreadsheet bottlenecks/);
   for (const prompt of [QUERY_SYSTEM, GENERATE_SYSTEM, ANGLE_SYSTEM]) assert.ok(prompt.includes(WEDGES), "every prompt that chooses a direction carries the same rule");
-  assert.match(WEB_SCOUT_SYSTEM, /local rules and paperwork for a specific trade/);
   assert.match(QUERY_SYSTEM, /by hand, manually, every week, reformat, reconcile, convert/);
-  assert.equal(ANGLES.length, 5);
-  assert.ok(ANGLES.every((a) => !/time tracker|invoic|profit calculator/i.test(a)), "the starting angles are wedges, not the crowded categories");
+  assert.ok(ANGLES.length >= 10, "a first search starts from one of many ways people complain");
+  assert.ok(ANGLES.every((a) => !/time tracker|invoic|profit calculator/i.test(a)), "the starting angles are ways of complaining, not the crowded categories");
+});
+
+test("the prompts that steer the Scout and the Inventor name no industry, no tool type and no example search, so there is nothing for the model to parrot", () => {
+  const anchors = /septic|backflow|payroll|wh-?347|certified|clinic|marina|farm|photo studio|repair shop|tutor|event crew|permit|inspection|licen[cs]ing|regulator|county|filer|compliance|local rules|paperwork|etsy|shopify|ebay|amazon|supplier price|price increase|refund fees|invoice reminder|recalculate margin|time tracker|profit calculator/i;
+  for (const [name, text] of Object.entries({ QUERY_SYSTEM, GENERATE_SYSTEM, ANGLE_SYSTEM, WEB_SCOUT_SYSTEM, RESEARCH_PLAN_SYSTEM, WEDGES })) {
+    const hit = anchors.exec(text);
+    assert.equal(hit, null, name + " names " + (hit?.[0] ?? ""));
+  }
+  assert.ok(ANGLES.every((a) => !anchors.test(a)), "and neither do the starting angles");
+});
+
+test("everyone who finds or judges a venture is told what is at stake: it must earn a real profit or the Scout and the Inventor go bankrupt", () => {
+  for (const [name, text] of Object.entries({ WEDGES, WEB_SCOUT_SYSTEM, JUDGE_PROMPT })) {
+    assert.match(text, /survival game/, name);
+    assert.match(text, /go bankrupt/, name);
+    assert.match(text, /real profit|actually make money/, name);
+  }
+  assert.match(WEDGES, /Honesty is part of survival: an invented quote, number or market is caught/);
+});
+
+test("the judges score a calculator, an estimator, a converter, a planner, a portal and an intake tool by the same test as anything else, and no kind of work scores higher for being regulated", () => {
+  assert.match(JUDGE_PROMPT, /calculator, an estimator, a format converter, an operational planner, a client portal and an intake or triage tool/);
+  assert.match(JUDGE_PROMPT, /working time it saves[^]*fit to that group's own domain|fits that group's own domain/);
+  assert.match(JUDGE_PROMPT, /no kind of work, regulated or not, scores higher for being what it is/);
 });
 
 test("judges name the incumbents, and a rejected round becomes a do-not-repeat list without duplicates", () => {
@@ -948,7 +972,7 @@ test("judges name the incumbents, and a rejected round becomes a do-not-repeat l
   assert.equal(list.ideas.length, 2);
   assert.match(list.critiques[0]!, /lighter version of an existing product/);
   const text = blacklistText(list);
-  assert.match(text, /DO NOT REPEAT these rejected ideas or their categories:\n- AuditBinder: AuditBinder for small teams/);
+  assert.match(text, /DO NOT REPEAT these ideas, rejected or already built, or their categories:\n- AuditBinder: AuditBinder for small teams/);
   assert.match(text, /do not compete with these:\n- Vanta\n- Drata\n- Delve\n- Clockify/);
   assert.equal(blacklistText(emptyBlacklist()), "");
   assert.equal(namesIncumbent({ name: "Clockify Lite", oneLiner: "", painPoint: "" }, ["Vanta", "Clockify"]), "Clockify");
@@ -982,12 +1006,12 @@ const weak = (names: string[]): Plan["rounds"][number] => ({ names, scores: [5, 
 test("after a rejected round the next one is told what failed, who already covers it, and is sent to a different angle", async () => {
   const out = tmp();
   const { deps, calls, angles } = wedgeHarness([weak(["Time Tracker"]), weak(["Permit Filer"]), weak(["Third Idea"])]);
-  const r = await runVenture(options(out, { rounds: 3 }), deps);
+  const r = await runVenture(options(out, { rounds: 3, history: false }), deps);
   assert.equal(r.rounds.length, 3);
   assert.ok(!calls.some((c) => c.reason.startsWith("Round 1") && c.reason.includes("different angle")), "round 1 has nothing to avoid yet");
   const round1Queries = calls.find((c) => c.reason === "Round 1: what would people search for")!;
   assert.ok(!round1Queries.user.includes("DO NOT REPEAT"));
-  assert.equal(r.rounds[0]!.area, ANGLES[0], "with no topic, round 1 starts from a built-in wedge angle");
+  assert.equal(r.rounds[0]!.area, `people complaining in the pattern '${ANGLES[0]}'`, "with no topic, round 1 starts from a way people complain");
   // round 2
   assert.equal(angles.length, 2, "an angle is chosen for rounds 2 and 3");
   assert.match(angles[0]!, /DO NOT REPEAT[^]*Time Tracker/);
@@ -1036,8 +1060,8 @@ test("a round that passes needs no pivot, and a pivot the Planner cannot answer 
   assert.equal(ok.angles.length, 0);
   const out2 = tmp();
   const bad = wedgeHarness([weak(["One"]), weak(["Two"])], { angle: "x" });
-  const r = await runVenture(options(out2, { rounds: 2 }), bad.deps);
-  assert.equal(r.rounds[1]!.area, ANGLES[1], "an unusable angle is replaced by the next wedge angle");
+  const r = await runVenture(options(out2, { rounds: 2, history: false }), bad.deps);
+  assert.equal(r.rounds[1]!.area, `people complaining in the pattern '${ANGLES[1]}'`, "an unusable angle is replaced by the next way people complain");
 });
 
 
@@ -1851,8 +1875,8 @@ test("the budget can be raised only by what a person put in", () => {
 // ------------------------------------------------------------------------------------------------ business model: saas or licensed_tool
 
 import { enforceModel, parseIdeasChecked, pricingFits, readModel } from "../src/venture/funnel.js";
-import { judgeSite } from "../src/venture/buildJudge.js";
-import { BUILD_JUDGE_RUBRIC, buildTask, fixTask, GENERATE_SYSTEM as GEN_PROMPT, JUDGE_SYSTEM as JUDGE_TEXT, LAUNCH_SYSTEM, brief as briefOf } from "../src/venture/prompts.js";
+import { judgeChecks, judgeSite } from "../src/venture/buildJudge.js";
+import { BUILD_JUDGE_RUBRIC, buildJudgeRubric, buildTask, fixTask, GENERATE_SYSTEM as GEN_PROMPT, JUDGE_SYSTEM as JUDGE_TEXT, LAUNCH_SYSTEM, brief as briefOf } from "../src/venture/prompts.js";
 
 const SAAS_PAGE = `<header>Workspace: Acme Dealers · Account: demo@acme</header><span>Rules v2026.12 · synced</span>
 <label><input type="checkbox" checked> Interactive Demo Sandbox</label><section id="audit">Audit log kept by the server</section><script src="api.js"></script>`;
@@ -1918,8 +1942,8 @@ test("a subscription with no server-side moat becomes a licensed tool at the jud
 
 test("the inventor, the judges, the builder and the launch writer are all told the two models and what each must contain", () => {
   assert.match(GEN_PROMPT, /monetizationModel is exactly one of "saas" or "licensed_tool"/);
-  assert.match(GEN_PROMPT, /cannot replicate[^]*live rule or schema updates[^]*third party's API or webhooks[^]*team seats[^]*audit trail/);
-  assert.match(GEN_PROMPT, /never a monthly subscription[^]*capped at a few rows[^]*license key tied to an organisation or dealer ID/);
+  assert.match(GEN_PROMPT, /cannot replicate[^]*data kept current[^]*another service's API or webhooks[^]*team accounts[^]*history kept over time/);
+  assert.match(GEN_PROMPT, /never a monthly subscription[^]*capped at a few rows[^]*license key tied to an organisation or account ID/);
   assert.match(GEN_PROMPT, /If you cannot name a real server-side moat, the idea is a licensed_tool/);
   assert.match(JUDGE_TEXT, /set moat to "real" or "none"[^]*modelVerdict to "licensed_tool"[^]*licensePricing/);
   assert.match(JUDGE_TEXT, /licensed_tool idea must be priced as a one-time or yearly license/);
@@ -1927,7 +1951,11 @@ test("the inventor, the judges, the builder and the launch writer are all told t
 
   const saas = buildTask(saasIdea({ name: "Dealer Filer" }));
   assert.match(saas, /Never claim that it runs from a local folder, offline, or with no account or internet/);
-  assert.match(saas, /workspace and the account[^]*sync status with a version badge[^]*audit log[^]*backend API boundary/);
+  // this one works under a regulator's rules, so it also shows the rules sync status and keeps an audit log
+  assert.match(saas, /workspace and the account[^]*backend API boundary[^]*sync status with a version badge[^]*audit log/);
+  const plainSaas = buildTask(saasIdea({ name: "Quote Pad", oneLiner: "Prices small jobs from a photo", audience: "handy people", painPoint: "quotes take an evening", valueMoat: "price data kept current and a shared team workspace" }));
+  assert.match(plainSaas, /workspace and the account[^]*backend API boundary/);
+  assert.ok(!/sync status|audit log|schema sync/.test(plainSaas), "a product with no rules to track is not made to show a rules badge or an audit log");
   assert.match(saas, /'Interactive Demo Sandbox' toggle/);
   assert.ok(!/THIS IS A LICENSED TOOL/.test(saas) && !/fills in a sample ID/.test(saas));
 
@@ -1936,7 +1964,9 @@ test("the inventor, the judges, the builder and the launch writer are all told t
   assert.match(lic, /free preview mode that works on at most 5 rows/);
   assert.match(lic, /Company or Dealer ID[^]*verifyLicense[^]*'Try Sample License Key' button/);
   assert.match(lic, /prices the license as \$99 one-time/);
-  for (const t of [saas, lic]) assert.ok(t.includes(BUILD_JUDGE_RUBRIC), "the builder is told the rule it will be judged by");
+  assert.ok(saas.includes(buildJudgeRubric(true)), "the builder is told the rule it will be judged by");
+  assert.ok(lic.includes(BUILD_JUDGE_RUBRIC) && plainSaas.includes(BUILD_JUDGE_RUBRIC), "and, with no rules to track, the plain rule");
+  assert.ok(!/audit log/.test(BUILD_JUDGE_RUBRIC));
   assert.match(briefOf(saasIdea()), /Monetization model: saas[^]*Value moat: live schema updates/);
   assert.match(fixTask(saasIdea(), ["Remove the offline claim."]), /Build Judge rejected[^]*- Remove the offline claim\.[^]*Interactive Demo Sandbox/);
 });
@@ -1949,7 +1979,10 @@ test("the Build Judge fails copy and price that contradict how the product works
   assert.match(offline.issues.join("\n"), /works on its own[^]*contradicts a hosted subscription/);
   const bare = judgeSite("saas", site("<h1>Dealer Filer $29/month</h1><p>Open index.html</p>"));
   assert.equal(bare.ok, false);
-  for (const part of [/workspace and account/, /version badge/, /audit log/, /API boundary/, /Interactive Demo Sandbox/, /works on its own/]) assert.match(bare.issues.join("\n"), part);
+  for (const part of [/workspace and account/, /API boundary/, /Interactive Demo Sandbox/, /works on its own/]) assert.match(bare.issues.join("\n"), part);
+  assert.doesNotMatch(bare.issues.join("\n"), /version badge|audit log/, "not asked of a product with no rules to track");
+  const tracked = judgeChecks("saas", site("<h1>Dealer Filer $29/month</h1><p>Open index.html</p>"), true).flatMap((c) => (c.ok ? [] : [c.issue!])).join("\n");
+  for (const part of [/version badge/, /audit log/]) assert.match(tracked, part);
   assert.equal(judgeSite("saas", site("", "")).ok, false, "no page at all fails");
   // licensed tool
   assert.equal(judgeSite("licensed_tool", site(LICENSED_PAGE, LICENSED_JS, "A one-time license; no subscription.")).ok, true);
@@ -2600,4 +2633,91 @@ test("a build's own events reach the feed tagged with its floor, its worker line
   }
   assert.ok(logs.some((l) => l === "[EDITOR] ✎ patched index.html +2 -0"), "the worker line is on the console");
   assert.ok(!logs.some((l) => l.includes("[API]")), "progress frames are not");
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+// Memory across runs: an exclusion list, and a first search that is not the same every time
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+import { HISTORY_FILE, readHistory } from "../src/venture/history.js";
+
+test("a second run in the same folder is told what the first built, as an exclusion list for the search, the Inventor and the judges", async () => {
+  const out = tmp();
+  const first = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false, runId: "run1" }), first.deps);
+  const kept = readHistory(out).entries;
+  assert.ok(kept.some((e) => e.name === "Fee Eater" && e.outcome === "built" && e.runId === "run1"), "the first run's venture is in the ledger once it is built");
+  assert.ok(fs.existsSync(path.join(out, HISTORY_FILE)));
+
+  const second = studio({ rounds: [{ names: ["Margin Mate"], scores: [8, 7, 8] }] });
+  await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false, runId: "run2" }), second.deps);
+  const search = second.calls.find((c) => c.reason.includes("what would people search for"))!;
+  assert.match(search.user, /DO NOT REPEAT these ideas, rejected or already built[^]*Fee Eater/, "the search is told");
+  assert.match(search.user, /Kinds of work already built in recent runs \(an exclusion list/);
+  const invent = second.calls.find((c) => c.reason.includes("ideas from"))!;
+  assert.match(invent.user, /EXCLUSION LIST from earlier rounds and earlier runs: do not repeat, imitate or stay close to any of it\. It is not a list of examples\.[^]*Fee Eater/);
+  const judge = second.calls.find((c) => c.role === "JUDGE")!;
+  assert.match(judge.user, /RECENT BUILDS from earlier runs \(an exclusion list, not examples\)[^]*Fee Eater/);
+  assert.match(judge.user, /IDEAS TO SCORE:/);
+  assert.equal(read(path.join(out, "run1"), "SUMMARY.md").includes("run1"), true);
+});
+
+test("a pitch that repeats a venture built in a recent run is thrown out by the judges' own scoring, and logged, and the new one that does not repeat goes on", async () => {
+  const out = tmp();
+  const first = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false, runId: "run1" }), first.deps);
+
+  const again = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  const logs: string[] = [];
+  again.deps.log = (l) => void logs.push(l);
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false, runId: "run2" }), again.deps);
+  assert.equal(r.built.length, 0, "nothing is built for a repeat");
+  assert.equal(r.rejected, true);
+  assert.ok(logs.some((l) => /Fee Eater: repeats Fee Eater \(built in run run1\)/.test(l)), logs.join("\n"));
+  const lines = read(r.runDir, "events.jsonl").trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+  assert.ok(lines.some((l) => l.type === "activity" && l.role === "judge" && /repeats Fee Eater: skipped/.test(l.text)));
+  const funnel = lines.find((l) => l.type === "funnel")!;
+  assert.equal(funnel.ideas[0].survived, false);
+  assert.match(funnel.ideas[0].reason, /repeats Fee Eater/);
+});
+
+test("with no topic the first search starts from a way people complain that the last run did not use, and the run's angle is remembered", async () => {
+  const out = tmp();
+  const areas: string[] = [];
+  for (const id of ["run1", "run2", "run3"]) {
+    const h = studio({ rounds: [{ names: ["Only " + id], scores: [2, 2, 2] }] });
+    const r = await runVenture(options(out, { rounds: 1, ideasOnly: true, budget: 6, runId: id }), h.deps);
+    areas.push(r.rounds[0]!.area);
+  }
+  assert.ok(areas.every((a) => a.startsWith("people complaining in the pattern '")), areas.join(" | "));
+  assert.equal(new Set(areas).size, 3, "three runs, three different places to start: " + areas.join(" | "));
+  assert.equal(readHistory(out).angles.length, 3);
+  // a person's own topic is never replaced, and is not noted as an angle
+  const topic = studio({ rounds: [{ names: ["Topical"], scores: [2, 2, 2] }] });
+  const t = await runVenture(options(out, { rounds: 1, ideasOnly: true, budget: 6, runId: "run4", topic: "dog groomers" }), topic.deps);
+  assert.equal(t.rounds[0]!.area, "dog groomers");
+  assert.equal(readHistory(out).angles.length, 3);
+});
+
+test("a run can be told to start from nothing: no exclusion list, and no ledger written", async () => {
+  const out = tmp();
+  const first = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false, runId: "run1" }), first.deps);
+  const fresh = tmp();
+  fs.cpSync(out, fresh, { recursive: true });
+  const bare = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  const r = await runVenture(options(fresh, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false, runId: "run2", history: false }), bare.deps);
+  assert.ok(!bare.calls.some((c) => /EXCLUSION LIST|RECENT BUILDS/.test(c.user)));
+  assert.equal(r.built.length, 1, "nothing is held against it");
+  assert.equal(readHistory(fresh).entries.filter((e) => e.runId === "run2").length, 0);
+});
+
+test("a venture judged out is remembered as rejected, so a later run does not pitch it again", async () => {
+  const out = tmp();
+  const weakRun = studio({ rounds: [{ names: ["Weak Idea"], scores: [3, 3, 3] }] });
+  await runVenture(options(out, { rounds: 1, budget: 6, runId: "run1" }), weakRun.deps);
+  assert.ok(readHistory(out).entries.some((e) => e.name === "Weak Idea" && e.outcome === "rejected"));
+  const again = studio({ rounds: [{ names: ["Weak Idea"], scores: [8, 8, 8] }] });
+  const r = await runVenture(options(out, { rounds: 1, survivors: 1, budget: 6, buildBudget: 5, screenshot: false, runId: "run2" }), again.deps);
+  assert.equal(r.built.length, 0, "the same name as one judged out lately is a repeat too");
 });

@@ -63,8 +63,17 @@ export interface BuildCheck {
 
 type Site = { all: string; page: string; scripts: string; readme: string };
 
+/**
+ * Whether a product works under rules that change and must be tracked (a regulator's, a standard's, a contract's), which is the only case where its hosted app must show a rules
+ * sync status and keep an audit log. Read from what the idea says about itself; nothing else is asked for them.
+ */
+export function needsRuleTracking(idea: Partial<Pick<Idea, "name" | "oneLiner" | "audience" | "painPoint" | "valueMoat">>): boolean {
+  const text = [idea.name, idea.oneLiner, idea.audience, idea.painPoint, idea.valueMoat].filter(Boolean).join(" ");
+  return /regulat|complian|statut|legal requirement|audit trail|audit log|certif|inspection|filing deadline|rule changes|rules change/i.test(text);
+}
+
 /** Every rule for the idea's model, each passed or failed. The verdict is these, so the pills a phone shows are exactly what failed a build. */
-export function judgeChecks(model: Idea["monetizationModel"], site: Site): BuildCheck[] {
+export function judgeChecks(model: Idea["monetizationModel"], site: Site, tracking = false): BuildCheck[] {
   if (site.page.trim().length === 0) return [{ id: "page", label: "Has a page", ok: false, issue: "There is no index.html (or any page) to judge." }];
   const copy = site.page + "\n" + site.readme;
   const check = (id: string, label: string, ok: boolean, issue: string): BuildCheck => (ok ? { id, label, ok } : { id, label, ok, issue });
@@ -73,10 +82,14 @@ export function judgeChecks(model: Idea["monetizationModel"], site: Site): Build
     return [
       check("no_offline_claim", "No offline claims", !claim, `The copy says the product works on its own ("${claim?.[0].trim().slice(0, 80) ?? ""}"), which contradicts a hosted subscription. Remove that claim.`),
       check("account_header", "Workspace & account header", has(site.page, /workspace/i) && has(site.page, /account/i), "Add a workspace and account header, so it reads as a hosted app."),
-      check("sync_badge", "Rules sync badge", has(site.page, /(sync|synced|updated)[^<]{0,60}(v\d|\d{4})|(v\d|\d{4})[^<]{0,60}(sync|synced)/i), "Add a live rules or schema sync status with a version badge (for example 'Rules v2026.12 · synced')."),
-      check("audit_log", "Audit log", has(site.all, /audit/i), "Add an audit log of submissions that the server keeps."),
       check("api_boundary", "Backend API boundary", has(site.all, /(api\.js|api boundary|backend api|\/api\/)/i), "Add an honest backend API boundary (api.js or a clearly marked section listing the calls the real backend serves)."),
       check("demo_sandbox", "Demo Sandbox toggle", has(site.page, /interactive demo sandbox/i), "Add a clearly labelled 'Interactive Demo Sandbox' toggle so the preview works without faking production guarantees."),
+      ...(tracking
+        ? [
+          check("sync_badge", "Rules sync badge", has(site.page, /(sync|synced|updated)[^<]{0,60}(v\d|\d{4})|(v\d|\d{4})[^<]{0,60}(sync|synced)/i), "Add a live rules or schema sync status with a version badge (for example 'Rules v2026.12 · synced')."),
+          check("audit_log", "Audit log", has(site.all, /audit/i), "Add an audit log of submissions that the server keeps."),
+        ]
+        : []),
     ];
   }
   const monthly = MONTHLY_CLAIM.test(copy);
@@ -158,7 +171,7 @@ export function specChecks(site: Site, spec: string): BuildCheck[] {
 }
 
 /** Every rule for a build in its folder: the ones for how it earns money, and, when a look was pinned for it, the ones that hold it to that look. */
-export function allChecks(model: Idea["monetizationModel"], dir: string): BuildCheck[] {
+export function allChecks(model: Idea["monetizationModel"], dir: string, tracking = false): BuildCheck[] {
   const site = readSite(dir);
   let spec = "";
   try {
@@ -166,11 +179,11 @@ export function allChecks(model: Idea["monetizationModel"], dir: string): BuildC
   } catch {
     spec = "";
   }
-  return [...judgeChecks(model, site), ...safetyChecks(site), ...specChecks(site, spec), ...(checkPin(dir) ?? [])];
+  return [...judgeChecks(model, site, tracking), ...safetyChecks(site), ...specChecks(site, spec), ...(checkPin(dir) ?? [])];
 }
 
-export function judgeBuild(idea: Pick<Idea, "monetizationModel">, dir: string): BuildVerdict {
-  const issues = allChecks(idea.monetizationModel, dir).flatMap((c) => (c.ok || !c.issue ? [] : [c.issue]));
+export function judgeBuild(idea: Pick<Idea, "monetizationModel"> & Partial<Pick<Idea, "name" | "oneLiner" | "audience" | "painPoint" | "valueMoat">>, dir: string): BuildVerdict {
+  const issues = allChecks(idea.monetizationModel, dir, needsRuleTracking(idea)).flatMap((c) => (c.ok || !c.issue ? [] : [c.issue]));
   return { ok: issues.length === 0, issues };
 }
 

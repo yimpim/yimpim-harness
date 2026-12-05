@@ -364,9 +364,11 @@ export interface Blacklist {
   ideas: string[];
   incumbents: string[];
   critiques: string[];
+  /** Kinds of work already built in recent runs: an exclusion list for the search, never an example of what to look for. */
+  verticals: string[];
 }
 
-export const emptyBlacklist = (): Blacklist => ({ ideas: [], incumbents: [], critiques: [] });
+export const emptyBlacklist = (): Blacklist => ({ ideas: [], incumbents: [], critiques: [], verticals: [] });
 
 const known = (list: string[], name: string): boolean => list.some((x) => x.toLowerCase() === name.toLowerCase());
 

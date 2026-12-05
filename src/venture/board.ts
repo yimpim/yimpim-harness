@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { readPin } from "../uiBank.js";
 import path from "node:path";
 import type { Candidate } from "./candidates.js";
-import { allChecks, readSite, type BuildCheck } from "./buildJudge.js";
+import { allChecks, needsRuleTracking, readSite, type BuildCheck } from "./buildJudge.js";
 import { redactDeep } from "../outputRedaction.js";
 import type { Rollup } from "./ledger.js";
 
@@ -242,15 +242,15 @@ export interface BoardInput {
 }
 
 /** The checklist as the Build Judge sees the finished files. */
-export function boardChecks(model: Board["model"], dir: string): BuildCheck[] {
-  return allChecks(model, dir);
+export function boardChecks(model: Board["model"], dir: string, tracking = false): BuildCheck[] {
+  return allChecks(model, dir, tracking);
 }
 
 export async function buildBoard(i: BoardInput): Promise<Board> {
   const c = i.candidate;
   const css = allCss(i.dir);
   const fonts = extractFonts(i.dir, css);
-  const checks = boardChecks(c.idea.monetizationModel, i.dir);
+  const checks = boardChecks(c.idea.monetizationModel, i.dir, needsRuleTracking(c.idea));
   const shots: Shots = i.screenshot !== true ? { shots: [], note: "Pictures were turned off for this run." } : await (i.capture ?? captureShots)(i.dir);
   const board: Board = {
     version: BOARD_VERSION,

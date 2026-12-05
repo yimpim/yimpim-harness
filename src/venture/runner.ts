@@ -12,6 +12,7 @@ import { readRollup, RunLedger, stageOfScope, type Rollup } from "./ledger.js";
 import { listArtifacts, phaseOfLine, qaCost, type BuildPhase, type BuildUsage } from "./buildProgress.js";
 import { checkSpec, SPEC_FILE, SPEC_SYSTEM, specInput } from "./buildSpec.js";
 import { COST_EXAMPLES } from "./setup.js";
+import { entryOf, loadHistory, noveltyOf, pickAngle, recentBuildLines, recordAngle, recordHistory, seedBlacklist, type HistoryFile } from "./history.js";
 import { FloorStream } from "./floorStream.js";
 import type { YimpimEvent } from "../events.js";
 import { candidatesOf, CANDIDATES_FILE, markBuilt, readCandidates, type Candidate, type CandidatesFile } from "./candidates.js";
@@ -51,6 +52,8 @@ export interface RunOptions {
   continueWithinBudget?: boolean;
   /** Ask a person before each build: yes, no, or pick another candidate. Needs `deps.confirm`. */
   confirmBuild?: boolean;
+  /** Remember ventures across runs, and keep away from what earlier runs already found (default on). Off for a run that should start from nothing. */
+  history?: boolean;
   /** Take a still picture of each built site for its hand-off page (needs a browser; default on). */
   screenshot?: boolean;
   /** How many times the search starts over when the judges reject everything. */
@@ -266,6 +269,15 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     const allPosts: Evidence[] = [];
     let feedback: string | undefined;
     const blacklist = emptyBlacklist();
+    // What earlier runs found goes on the do-not-repeat list from the very start (and never as an example of what to look for).
+    const hist: HistoryFile | null = opts.history === false ? null : loadHistory(opts.outDir);
+    if (hist) {
+      seedBlacklist(blacklist, hist);
+      if (blacklist.ideas.length > 0) deps.log("[VENTURE] " + hist.entries.length + " venture" + (hist.entries.length === 1 ? "" : "s") + " from earlier runs are on the do-not-repeat list.");
+    }
+    // With no topic the first search starts from a way people complain, one not used lately, so what people complain about decides the line of work.
+    const firstSignal = opts.topic ? undefined : hist ? pickAngle(ANGLES, hist, opts.runId) : ANGLES[0]!;
+    const firstAt = firstSignal === undefined ? 0 : Math.max(0, ANGLES.indexOf(firstSignal));
     let passed: Ranked[] = [];
     let webFailed = false;
     let braveFailed = false;
@@ -275,7 +287,8 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
         const halt = deps.stopReason?.();
         if (halt) throw new RunStopped(halt);
         // Round 1 starts from the person's topic or one of the built-in angles. After a rejected round the Planner is made to pick a different corner, away from everything on the blacklist.
-        let area = opts.topic ?? ANGLES[(n - 1) % ANGLES.length]!;
+        let area = opts.topic ?? "people complaining in the pattern '" + ANGLES[(firstAt + n - 1) % ANGLES.length]! + "'";
+        if (n === 1 && hist && firstSignal) recordAngle(opts.outDir, firstSignal, opts.runId);
         if (n > 1 && blacklist.ideas.length > 0) {
           try {
             const next = parseAngle(await ask(find, "PLANNER", opts.models.generator, ANGLE_SYSTEM, angleInput(opts.topic, blacklist), `Round ${n}: a different angle`));
@@ -346,7 +359,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
         allPosts.push(...posts);
         if (posts.length < 4) deps.log(`[VENTURE] Round ${n}: only ${posts.length} real post(s) found, so ideas here will have to rest on adjacent tools and scenarios.`);
 
-        const reply = await ask(find, "PLANNER", opts.models.generator, GENERATE_SYSTEM, generate(opts.ideas, posts, [...used], feedback, blacklist.incumbents), `Round ${n}: ideas from ${posts.length} real posts`);
+        const reply = await ask(find, "PLANNER", opts.models.generator, GENERATE_SYSTEM, generate(opts.ideas, posts, [...used], feedback, blacklist.incumbents, blacklistText(blacklist)), `Round ${n}: ideas from ${posts.length} real posts`);
         const proposed = parseIdeas(reply);
         if (proposed.length === 0) deps.log(`[VENTURE] Round ${n}: no usable ideas in the reply: ${redactOutbound(reply).replace(/s+/g, " ").slice(0, 300)}`);
         round.proposed = proposed.length;
@@ -444,7 +457,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
         const scored = await Promise.all(
           opts.models.judges.map(async (model) => {
             try {
-              return parseScores(await ask(find, "JUDGE", [model], JUDGE_SYSTEM, judgeInput(grounded), `Round ${n}: scoring ${grounded.length} ideas`), grounded.map((g) => g.id));
+              return parseScores(await ask(find, "JUDGE", [model], JUDGE_SYSTEM, judgeInput(grounded, hist ? recentBuildLines(hist) : []), `Round ${n}: scoring ${grounded.length} ideas`), grounded.map((g) => g.id));
             } catch (err) {
               if (err instanceof BudgetExceeded) result.stoppedBy = err.message;
               else deps.log(`[VENTURE] A judge failed: ${String((err as Error).message).slice(0, 120)}`);
@@ -452,6 +465,28 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
             }
           })
         );
+        // A pitch that repeats something already built or tried is thrown out (the same venture) or marked down (the same line of work).
+        if (hist) {
+          for (const g of grounded) {
+            const seen = noveltyOf({ name: g.name, audience: g.audience, problem: g.painPoint, oneLiner: g.oneLiner }, hist);
+            if (!seen) continue;
+            for (const byIdea of scored) {
+              const sc = byIdea.get(g.id);
+              if (!sc) continue;
+              if (seen.kind === "duplicate") {
+                sc.feasibility = 1;
+                sc.willingnessToPay = 1;
+                sc.differentiation = 1;
+                sc.note = g.name + " repeats " + seen.of.name + ", already " + seen.of.outcome + " in run " + seen.of.runId + ": skipped as a repeat.";
+              } else {
+                sc.differentiation = Math.max(1, sc.differentiation - 2);
+                sc.note = (sc.note ? sc.note + " " : "") + "Same line of work as " + seen.of.name + ", built in a recent run: marked down for novelty.";
+              }
+            }
+            deps.log("[VENTURE] " + g.name + ": " + (seen.kind === "duplicate" ? "repeats " : "same line of work as ") + seen.of.name + " (" + seen.of.outcome + " in run " + seen.of.runId + ").");
+            feed.emit({ type: "activity", role: "judge", text: g.name + (seen.kind === "duplicate" ? " repeats " : " is the same line of work as ") + seen.of.name + ": " + (seen.kind === "duplicate" ? "skipped." : "marked down.") });
+          }
+        }
         scored.forEach((byIdea, j) => {
           for (const [id, sc] of byIdea) feed.emit({ type: "judge_scored", round: n, judge: `Judge ${j + 1}`, idea: id, feasibility: sc.feasibility, willingnessToPay: sc.willingnessToPay, differentiation: sc.differentiation });
         });
@@ -482,6 +517,12 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     writeSafe(path.join(runDir, "evidence.json"), allPosts);
     const candidates = candidatesOf(everyone);
     writeSafe(path.join(runDir, CANDIDATES_FILE), { runId: opts.runId, createdAt: new Date().toISOString(), bar, ...(opts.topic ? { topic: opts.topic } : {}), candidates } satisfies CandidatesFile);
+    if (hist) {
+      recordHistory(
+        opts.outDir,
+        candidates.filter((c) => !c.clearedBar).map((c) => entryOf({ name: c.name, audience: c.audience, problem: c.pain || c.oneLiner, oneLiner: c.oneLiner }, "rejected", opts.runId, c.slug))
+      );
+    }
     for (const r of passed) feed.emit({ type: "idea_cleared_bar", idea: r.idea.id, name: r.idea.name, round: result.rounds.length });
     result.ranked = passed.length ? result.rounds.at(-1)!.ranked : [...everyone].sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
 
@@ -968,6 +1009,10 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       feed.emit({ type: "build_finished", idea: c.slug, floor, ok: built.ok, cost: built.spent });
       emitCost(feed, runDir);
       markBuilt(runDir, c.slug, { folder: dir, ok: built.ok });
+      if (opts.history !== false) {
+        const cand = env.candidates.find((x) => x.slug === c.slug);
+        if (cand) recordHistory(opts.outDir, [entryOf({ name: cand.name, audience: cand.audience, problem: cand.pain || cand.oneLiner, oneLiner: cand.oneLiner }, built.ok ? "built" : "failed", path.basename(runDir), cand.slug)]);
+      }
       done.push({ order, built: { idea, dir, build: built, sweep, launchSpent: 0, launch: "skipped" } });
     }
   };
