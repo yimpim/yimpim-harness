@@ -27,6 +27,8 @@ export interface BuildResult {
   notes?: string[];
   /** Which of the notes the builder says it already fixed and the judge still fails unchanged: a person decides those. */
   needsEyes?: string[];
+  /** The unit tests node --test ran at the end of the build. */
+  tests?: { passed: number; failed: number };
   /** What the child spent on each of its roles (Editor, QA, reviewers), from its own ledger. */
   byRole?: Record<string, number>;
 }

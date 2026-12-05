@@ -3034,3 +3034,46 @@ test("a repair that leaves the judge saying exactly the same thing is the last o
   assert.equal(r2.built[0]!.build?.notes, undefined);
   assert.equal(r2.built[0]!.build?.needsEyes, undefined);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+// Pain evidence and unit tests, in the run
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+test("a build's unit tests are part of its sign-off: missing ones are repaired in, the passing count lands in the summary and QA_REVIEW.md, and a build whose tests pass is not touched", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
+  let runs = 0;
+  h.deps.judge = () => ({ ok: true, issues: [] });
+  h.deps.tests = () => (++runs === 1 ? { files: 0, passed: 0, failed: 0, output: "" } : { files: 2, passed: 5, failed: 0, output: "" });
+  const tasks: string[] = [];
+  const base = h.deps.build;
+  h.deps.build = async (o) => {
+    tasks.push(o.task);
+    fs.mkdirSync(o.dir, { recursive: true });
+    return base(o);
+  };
+  const r = await runVenture(options(out, { survivors: 1, screenshot: false }), h.deps);
+  assert.equal(tasks.length, 2, "the build and one repair");
+  assert.match(tasks[1]!, /There are no unit tests/);
+  const b = r.built[0]!;
+  assert.equal(b.build?.ok, true);
+  assert.deepEqual(b.build?.tests, { passed: 5, failed: 0 });
+  assert.equal(b.build?.notes, undefined);
+  assert.match(read(b.dir, "QA_REVIEW.md"), /5 passing in 2 files/);
+  assert.match(read(r.runDir, "SUMMARY.md"), /built · 5 unit tests passing/);
+});
+
+test("discovery sets aside vendor pages and freelancer listings before any idea can quote them, and drops an idea whose cited posts show no money or time at all", async () => {
+  const out = tmp();
+  const h = studio({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] });
+  const logs: string[] = [];
+  h.deps.log = (l) => void logs.push(l);
+  const base = h.deps.research;
+  h.deps.research = async (q, start) => [
+    ...(await base(q, start)),
+    { id: "E90", source: "web", url: "https://www.upwork.com/hire/x/", title: "Hire", text: "Find freelancers from $5 per hour to clean your files by hand every week.", date: "" },
+    { id: "E91", source: "web", url: "https://vendor.example/pricing", title: "Pricing", text: "Request a free quote. Our team converts files starting at $8 each, with fast turnaround time.", date: "" },
+  ];
+  await runVenture(options(out, { survivors: 1, screenshot: false }), h.deps);
+  assert.ok(logs.some((l) => /set aside as not a person describing their own problem \((listing, vendor|vendor, listing)\)/.test(l)), logs.filter((l) => /Round 1/.test(l)).join(" | "));
+});

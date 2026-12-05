@@ -14,6 +14,8 @@ import { checkSpec, SPEC_FILE, SPEC_SYSTEM, specInput } from "./buildSpec.js";
 import { COST_EXAMPLES } from "./setup.js";
 import { SHELL_FILES } from "./hostedShell.js";
 import { contestedFindings, removeNotes } from "./contested.js";
+import { citedPostShowsMoney, filterPainPosts } from "./painEvidence.js";
+import { recordTests, testIssues, type TestRun } from "./unitTests.js";
 import type { SmokeResult } from "./smoke.js";
 import { entryOf, loadHistory, noveltyOf, pickAngle, recentBuildLines, recordAngle, recordHistory, seedBlacklist, type HistoryFile } from "./history.js";
 import { FloorStream } from "./floorStream.js";
@@ -133,6 +135,8 @@ export interface Deps {
   judge?(idea: Idea, dir: string): BuildVerdict;
   /** Does the build run at all? Asked before a build the judge still has notes on is kept as built with notes. */
   smoke?(dir: string): Promise<SmokeResult>;
+  /** Runs the build's unit tests (node --test) at the end of the build: they must run and pass, and their count is recorded. */
+  tests?(dir: string): TestRun;
   /** Takes the pictures for a hand-off board; the real headless browser when left out. */
   capture?(dir: string): Promise<Shots>;
   log(line: string): void;
@@ -359,7 +363,11 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
           }
         }
         gathered.push(...plan.local.filter((l) => !gathered.some((g) => g.url === l.url)));
-        const posts = gathered.map((p, i) => ({ ...p, id: `E${allPosts.length + i + 1}` }));
+        // A vendor's price or services page, an agency or freelancer listing and a general cost article describe a market, not a person's problem: ideas may not quote them.
+        const pain = filterPainPosts(gathered);
+        if (pain.dropped.length > 0) deps.log(`[VENTURE] Round ${n}: ${pain.dropped.length} result${pain.dropped.length === 1 ? "" : "s"} set aside as not a person describing their own problem (${[...new Set(pain.dropped.map((d) => d.kind))].join(", ")}).`);
+        else if (pain.starved) deps.log(`[VENTURE] Round ${n}: too few first-hand posts were found, so nothing was set aside this round.`);
+        const posts = pain.kept.map((p, i) => ({ ...p, id: `E${allPosts.length + i + 1}` }));
         for (const p of posts) round.sources[p.source] = (round.sources[p.source] ?? 0) + 1;
         round.posts = posts.length;
         // The Scout's work is searching, not a model call, so it has no line of its own unless it is given one.
@@ -392,6 +400,11 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
           }
           if (q.verified.length === 0 && !idea.businessCase.adjacent && !idea.businessCase.scenario) {
             round.ungrounded.push({ name: idea.name, reason: "no verified quote and no reasoning from adjacent tools or a scenario" });
+            continue;
+          }
+          // At least one post an idea cites must show money or time spent or complained about (not every post, so a sparse niche still passes).
+          if (q.verified.length > 0 && !pay.ok && !citedPostShowsMoney(q.verified, posts)) {
+            round.ungrounded.push({ name: idea.name, reason: "none of the posts it cites shows anyone paying, spending or complaining about a price or time" });
             continue;
           }
           if (users !== null && users > MAX_USERS_FOR_GOAL) {
@@ -715,7 +728,7 @@ function summary(r: RunResult, opts: RunOptions, budget: Budget, reason?: string
   lines.push("", "## Ideas", "", "| # | Idea | Feasibility | Pay | Different | Result | Spend |", "|---|---|---|---|---|---|---|");
   for (const x of r.ranked) {
     const b = r.built.find((y) => y.idea.id === x.idea.id);
-    const result = x.survived ? (b?.build?.ok ? (b.build.needsEyes ? "needs your eyes: " + b.build.needsEyes[0] : b.build.notes ? "built with notes: " + b.build.notes[0] : "built") : b ? `build stopped${b.build?.stopped ? `: ${b.build.stopped}` : ""}` : "survived") : `killed: ${x.killReason ?? ""}`;
+    const result = x.survived ? (b?.build?.ok ? (b.build.needsEyes ? "needs your eyes: " + b.build.needsEyes[0] : b.build.notes ? "built with notes: " + b.build.notes[0] : "built") + (b.build.tests ? ` · ${b.build.tests.passed} unit test${b.build.tests.passed === 1 ? "" : "s"} passing${b.build.tests.failed ? `, ${b.build.tests.failed} failing` : ""}` : "") : b ? `build stopped${b.build?.stopped ? `: ${b.build.stopped}` : ""}` : "survived") : `killed: ${x.killReason ?? ""}`;
     lines.push(`| ${x.rank} | ${x.idea.name} | ${x.average.feasibility.toFixed(1)} | ${x.average.willingnessToPay.toFixed(1)} | ${x.average.differentiation.toFixed(1)} | ${result.replace(/\|/g, "/")} | ${b ? usd(budget.spentOn(`build:${x.idea.id}`) + b.launchSpent) : "-"} |`);
   }
   lines.push("", "## Every idea");
@@ -1027,7 +1040,20 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       let spentHere = built.spent + specPlan.spent;
       // The Build Judge: copy and price must agree with how the product works. A rejected build is repaired, with the judge's exact findings, up to twice within what is left of this idea's allowance, and only stopped if it still fails.
       if (built.ok && deps.judge) {
-        let verdict = deps.judge(idea, dir);
+        let lastTests: TestRun | undefined;
+        // The Build Judge's rules, and the build's own unit tests: they run (node --test) and pass, with enough of them, before it is signed off.
+        const judgeFinal = (): BuildVerdict => {
+          const v = deps.judge!(idea, dir);
+          if (!deps.tests) return v;
+          try {
+            lastTests = deps.tests(dir);
+          } catch {
+            return v;
+          }
+          const extra = testIssues(lastTests);
+          return extra.length > 0 ? { ok: false, issues: [...v.issues, ...extra] } : v;
+        };
+        let verdict = judgeFinal();
         let repairs = 0;
         // What the builder already answered as resolved, and the same finding still failing after a repair: neither is sent round again.
         const answered = verdict.ok ? { contested: [] as string[], claim: "" } : contestedFindings(dir, verdict.issues);
@@ -1051,7 +1077,7 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
             if (!fixed.ok) break;
             feed.emit({ type: "build_phase", idea: c.slug, phase: "recheck" });
             const asked = verdict.issues.join("\n");
-            verdict = deps.judge(idea, dir);
+            verdict = judgeFinal();
             if (!verdict.ok && verdict.issues.join("\n") === asked) {
               repeated = true;
               break;
@@ -1074,6 +1100,10 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
             writeSafe(path.join(dir, "BUILD_JUDGE.md"), judgeReport(verdict.issues) + "\n## It does not run\n\n" + smoke.problems.map((x) => "- " + x).join("\n") + "\n");
             deps.log("[VENTURE] " + idea.name + ": the page does not run (" + smoke.problems[0] + "), so it is not kept as built with notes.");
           }
+        }
+        if (lastTests && lastTests.files > 0) {
+          recordTests(dir, lastTests);
+          built.tests = { passed: lastTests.passed, failed: lastTests.failed };
         }
         feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length, ...(verdict.ok ? {} : { found: verdict.issues.slice(0, 6) }), ...(built.needsEyes ? { needsEyes: true } : {}) });
         feed.emit({ type: "activity", role: "builder", idea: c.slug, text: verdict.ok ? "The Build Judge passed the build." : `The Build Judge found ${verdict.issues.length} problem${verdict.issues.length === 1 ? "" : "s"} to fix.` });

@@ -96,6 +96,9 @@ const stack = async (q: string, fetcher: Fetcher): Promise<Omit<Evidence, "id">[
 export async function gatherEvidence(queries: readonly string[], fetcher: Fetcher = realFetch, cap = 40, startAt = 1): Promise<Evidence[]> {
   const seen = new Set<string>();
   const out: Evidence[] = [];
+  // No one source fills the pool: the news and technology sites are not where most trades talk, so each may hold at most about half of it.
+  const perSource = Math.max(1, Math.ceil(cap * 0.5));
+  const held: Record<string, number> = {};
   for (const q of queries.slice(0, 8)) {
     for (const search of [hn, stack, github]) {
       let found: Omit<Evidence, "id">[] = [];
@@ -105,8 +108,9 @@ export async function gatherEvidence(queries: readonly string[], fetcher: Fetche
         // an unreachable source: the others still count
       }
       for (const e of found) {
-        if (seen.has(e.url) || out.length >= cap || !relevant(q, e)) continue;
+        if (seen.has(e.url) || out.length >= cap || (held[e.source] ?? 0) >= perSource || !relevant(q, e)) continue;
         seen.add(e.url);
+        held[e.source] = (held[e.source] ?? 0) + 1;
         out.push({ ...e, id: `E${startAt + out.length}` });
       }
     }

@@ -14,6 +14,7 @@ import { allowEnvNames } from "../outputRedaction.js";
 import { costOf } from "./budget.js";
 import { judgeBuild } from "./buildJudge.js";
 import { smokeCheck } from "./smoke.js";
+import { runUnitTests } from "./unitTests.js";
 import { ventureLooks } from "./look.js";
 import { buildPrototype, prepareWorkspace, sweepWorkspace } from "./sandbox.js";
 import { findAlternatives, gatherEvidence } from "./evidence.js";
@@ -281,6 +282,7 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
     sweep: sweepWorkspace,
     judge: (idea, dir) => judgeBuild(idea, dir),
     smoke: (dir) => smokeCheck(dir),
+    tests: (dir) => runUnitTests(dir),
     looks: ventureLooks(),
     log: (line) => console.log(line),
   };
