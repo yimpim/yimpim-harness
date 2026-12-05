@@ -224,6 +224,7 @@ export const brief = (i: Idea): string =>
 export const saasBuildRules = (moat: string, tracking = false): string =>
   "THIS IS A SUBSCRIPTION PRODUCT (monetizationModel saas), so it must look and read like a hosted web app, never like a file that works alone. " +
   "Never claim that it runs from a local folder, offline, or with no account or internet, and never write 'open index.html' as how a customer uses it. " +
+  "It charges a recurring hosted subscription, so never write 'no server', 'runs purely locally', 'zero backend', 'serverless' or 'no account' as a claim about the product. Describe the hosted value accurately (a saved workspace and packets, updates, account access); a privacy note may say what is not uploaded, but must not say there is no server. " +
   "Build the front end of the hosted app: a header showing the workspace and the account (a demo account is fine), a history of the work done in the app that the server keeps, and an honest backend API boundary: one api.js, or one clearly marked section, listing the calls the real backend will serve, with no real network calls. " +
   (tracking ? "This product works under rules that change and must be tracked, so it also shows a live rules or schema sync status with a version badge, and its history is an audit log kept by the server. " : "") +
   "Add an 'Interactive Demo Sandbox' toggle, on by default in a local preview, that runs the same screens on in-browser sample data and says plainly that it is a demo and what production adds. " +

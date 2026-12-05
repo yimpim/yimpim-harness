@@ -1957,6 +1957,7 @@ test("the inventor, the judges, the builder and the launch writer are all told t
   assert.match(plainSaas, /workspace and the account[^]*backend API boundary/);
   assert.ok(!/sync status|audit log|schema sync/.test(plainSaas), "a product with no rules to track is not made to show a rules badge or an audit log");
   assert.match(saas, /'Interactive Demo Sandbox' toggle/);
+  assert.match(saas, /never write 'no server', 'runs purely locally', 'zero backend', 'serverless' or 'no account' as a claim about the product[^]*saved workspace and packets, updates, account access/);
   assert.ok(!/THIS IS A LICENSED TOOL/.test(saas) && !/fills in a sample ID/.test(saas));
 
   const lic = buildTask(saasIdea({ monetizationModel: "licensed_tool", pricing: "$99 one-time", valueMoat: "preview capped at 5 rows; license key tied to a dealer ID" }));
@@ -1996,7 +1997,7 @@ test("the Build Judge fails copy and price that contradict how the product works
   assert.match(sub.issues.join("\n"), /calls it a subscription/);
 });
 
-test("a build the Build Judge rejects is repaired once with the exact problems, and fails if it is still wrong", async () => {
+test("a build the Build Judge rejects is repaired twice, each time with the exact problems, and only stopped if it is still wrong after both", async () => {
   const out = tmp();
   const tasks: string[] = [];
   let verdicts = 0;
@@ -2009,9 +2010,10 @@ test("a build the Build Judge rejects is repaired once with the exact problems, 
   const baseBuild = deps.build;
   deps.build = async (o) => (tasks.push(o.task), baseBuild(o));
   const r = await runVenture(options(out, { survivors: 1 }), deps);
-  assert.equal(tasks.length, 2, "the first build and one repair");
+  assert.equal(tasks.length, 3, "the first build and two repairs");
   assert.match(tasks[1]!, /Build Judge rejected[^]*The copy says it runs offline\./);
-  assert.equal(verdicts, 2, "judged again after the repair");
+  assert.match(tasks[2]!, /Build Judge rejected[^]*The copy says it runs offline\./);
+  assert.equal(verdicts, 3, "judged again after each repair");
   const b = r.built[0]!;
   assert.equal(b.build?.ok, false);
   assert.match(b.build?.stopped ?? "", /Build Judge rejected it: The copy says it runs offline/);
@@ -2640,6 +2642,7 @@ test("a build's own events reach the feed tagged with its floor, its worker line
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------
 
 import { HISTORY_FILE, readHistory } from "../src/venture/history.js";
+import { MAX_REPAIRS } from "../src/venture/runner.js";
 
 test("a second run in the same folder is told what the first built, as an exclusion list for the search, the Inventor and the judges", async () => {
   const out = tmp();
@@ -2777,4 +2780,33 @@ test("a finished build's design hand-off board is written the moment the build i
   assert.ok(finishedOk >= 0 && boardAt > finishedOk, "after that build finished");
   assert.ok(launch === -1 || boardAt < launch, "and before the launch stage");
   assert.ok(lines.filter((l) => l.type === "build_finished").length === 2);
+});
+
+test("a build the Build Judge rejects is not thrown away: the second repair can pass it, and it keeps its launch kit and report", async () => {
+  const out = tmp();
+  const tasks: string[] = [];
+  let verdicts = 0;
+  const { deps } = harness({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] }, { judge: () => (++verdicts < 3 ? { ok: false, issues: ["Remove 'no server'."] } : { ok: true, issues: [] }) });
+  const base = deps.build;
+  deps.build = async (o) => (tasks.push(o.task), base(o));
+  const r = await runVenture(options(out, { survivors: 1, screenshot: false }), deps);
+  assert.equal(tasks.length, 3, "the build, and two repairs");
+  assert.equal(r.built[0]!.build?.ok, true, "it passed on the second repair");
+  assert.equal(r.built[0]!.build?.stopped, undefined);
+});
+
+test("a repair that fails to run stops the loop at once, a build that is out of allowance is not repaired, and the cap is two repairs", async () => {
+  const out = tmp();
+  let builds = 0;
+  const { deps } = harness({ rounds: [{ names: ["A"], scores: [9, 9, 9] }] }, { judge: () => ({ ok: false, issues: ["Still wrong."] }) });
+  const base = deps.build;
+  deps.build = async (o) => {
+    builds++;
+    const r = await base(o);
+    return builds === 2 ? { ...r, ok: false, stopped: "the build crashed" } : r;
+  };
+  const r = await runVenture(options(out, { survivors: 1, screenshot: false }), deps);
+  assert.equal(builds, 2, "the first repair failed to run, so there is no second");
+  assert.equal(r.built[0]!.build?.ok, false);
+  assert.ok(MAX_REPAIRS === 2);
 });

@@ -88,6 +88,8 @@ export interface ResearchPlan {
 
 /** The least left of an idea's allowance worth spending on one repair pass. */
 const MIN_REPAIR = 0.25;
+/** How many times a build the Build Judge rejects is repaired, each time with the judge's exact findings, before it is stopped. */
+export const MAX_REPAIRS = 2;
 
 export interface Deps {
   /** Polled between steps and while a build runs: a reason to stop now (a person pressed Stop), or nothing. Whatever is already built stays. */
@@ -996,26 +998,30 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
       feed.emit({ type: "role", role: "builder", state: "end", idea: c.slug });
       live.delete(idea.id);
       let spentHere = built.spent + specPlan.spent;
-      // The Build Judge: copy and price must agree with how the product works. One repair pass with what is left of this idea's allowance.
+      // The Build Judge: copy and price must agree with how the product works. A rejected build is repaired, with the judge's exact findings, up to twice within what is left of this idea's allowance, and only stopped if it still fails.
       if (built.ok && deps.judge) {
         let verdict = deps.judge(idea, dir);
-        if (!verdict.ok) {
-          const left = cap - spentHere;
+        let repairs = 0;
+        while (!verdict.ok && repairs < MAX_REPAIRS) {
+          const left = cap + topUp - spentHere;
           deps.log(`[VENTURE] ${idea.name}: the Build Judge found ${verdict.issues.length} contradiction${verdict.issues.length === 1 ? "" : "s"} between its pricing and how it works.`);
           feed.emit({ type: "build_judged", idea: c.slug, ok: false, issues: verdict.issues.length, found: verdict.issues.slice(0, 6) });
-          if (left >= MIN_REPAIR) {
+          if (left < MIN_REPAIR) break;
+          repairs++;
+          {
             const fixed = await deps.build({ dir, brief: brief(idea), task: fixTask(idea, verdict.issues, true), limitUsd: left, shouldStop: (n) => deps.stopReason?.() ?? (budget.spent + total() + n >= budget.cap - limits.launch ? "the part of the budget set aside for building is used up" : undefined), onLine: (line) => log.push(line) });
             budget.add(fixed.spent, `build:${idea.id}`);
             writeBuildToLedger(ledger, idea.id, fixed);
             spentHere += fixed.spent;
             built.spent = spentHere;
-            verdict = fixed.ok ? deps.judge(idea, dir) : { ok: false, issues: verdict.issues };
+            if (!fixed.ok) break;
+            verdict = deps.judge(idea, dir);
           }
-          if (!verdict.ok) {
+        }
+        if (!verdict.ok) {
             built.ok = false;
             built.stopped = `the Build Judge rejected it: ${verdict.issues[0]}`;
             writeSafe(path.join(dir, "BUILD_JUDGE.md"), judgeReport(verdict.issues));
-          }
         }
         feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length, ...(verdict.ok ? {} : { found: verdict.issues.slice(0, 6) }) });
         feed.emit({ type: "activity", role: "builder", idea: c.slug, text: verdict.ok ? "The Build Judge passed the build." : `The Build Judge found ${verdict.issues.length} problem${verdict.issues.length === 1 ? "" : "s"} to fix.` });

@@ -46,7 +46,7 @@ export function readSite(dir: string): { all: string; page: string; scripts: str
 }
 
 /** A claim that the product works alone, which a subscription product cannot say. */
-const OFFLINE_CLAIM = /(works?|runs?|run|use[ds]?|opens?)[^.<\n]{0,40}(offline|from (a|your|the) (local )?(folder|disk|computer)|without (an? )?(account|internet|sign[- ]?up|login|server|connection))|no (account|sign[- ]?up|login|internet|server)\b|100% (offline|local)|(open|double[- ]click)[^.<\n]{0,20}index\.html/i;
+const OFFLINE_CLAIM = /(works?|runs?|run|use[ds]?|opens?)[^.<\n]{0,40}(offline|from (a|your|the) (local )?(folder|disk|computer)|without (an? )?(account|internet|sign[- ]?up|login|server|connection))|no (account|sign[- ]?up|login|internet|server)(?![-\w]|\s+(uploads?|side|storage|copy|copies|retention|logs?|logging|processing|render|round[- ]?trips?))|100% (offline|local)|(open|double[- ]click)[^.<\n]{0,20}index\.html/i;
 /** A recurring price or the word subscription, which a one-off license cannot carry (unless it is denied). */
 const MONTHLY_CLAIM = /(\/\s*(mo|month)\b|per month|a month|monthly|each month)/i;
 const SUBSCRIPTION_WORD = /(?<!no |not a |not |non-|never a )subscription/i;
@@ -120,7 +120,7 @@ const found = (text: string, re: RegExp): string | null => {
   return null;
 };
 
-const TESTIMONIAL = /(class|id)\s*=\s*["'][^"']*(testimonial|customer-quote|review-card|reviews?\b)[^"']*["']|<h[1-4][^>]*>[^<]*(testimonials?|what (our )?(customers|users|clients) say|customer stories|case stud(y|ies)|loved by|reviews?)\b|[★⭐]{3,}|\b[1-5](\.\d)?\s*(\/|out of)\s*5\s*(stars?|rating)?|\brated\s+[1-5](\.\d)?\b/i;
+const TESTIMONIAL = /(class|id)\s*=\s*["'][^"']*(testimonial|customer-quote|review-card|reviews?-(section|list|carousel|widget|wall|slider)|customer-reviews?|star-rating)[^"']*["']|<h[1-4][^>]*>[^<]*(testimonials?|what (our )?(customers|users|clients) say|customer stories|case stud(y|ies)|loved by|(customer|user|client|verified) reviews?)\b|[★⭐]{3,}|\b[1-5](\.\d)?\s*(\/|out of)\s*5\s*(stars?|rating)?|\brated\s+[1-5](\.\d)?\b/i;
 const COUNTS = /\btrusted by\s+(over\s+|more than\s+)?[\d,]+\+?|\b[\d,]{2,}\+?\s+(happy\s+|active\s+|paying\s+)?(customers|users|teams|companies|businesses|accountants|clinics|shops|firms|subscribers)\b|\bjoin(ed)?\s+(over\s+)?[\d,]{2,}\+?\b|\bused by\s+(over\s+)?[\d,]{2,}\+?/i;
 const SAMPLE_FIRST = /(try|load|use|run|start with|see it with)[^<>\n]{0,30}(sample|example|demo)\b|\b(sample|example|demo) (data|file|document|payroll|invoice|filing|csv|records?)\b/i;
 const STAYS_LOCAL = /(stays?|remains?|never leaves?|processed|runs?|handled|kept)[^<>\n]{0,40}(in your browser|on your device|locally|on this page)|not (uploaded|sent|stored)/i;

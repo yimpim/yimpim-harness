@@ -93,3 +93,23 @@ describe("the page is held to the spec's own list of rules it could not verify",
     assert.deepEqual(specChecks(site("<h1>x</h1><p>Fully compliant.</p>"), ""), []);
   });
 });
+
+describe("what is not a claim that the product works alone, and not made-up proof", () => {
+  test("'no server-render pass', 'no build step' and 'no server upload' describe how it is built or what is not uploaded, so the copy may say them", async () => {
+    const { judgeChecks } = await import("../src/venture/buildJudge.js");
+    const issues = (readme: string) => judgeChecks("saas", site("<h1>x</h1><p>Workspace and account</p>", "", readme)).filter((c) => !c.ok && c.id === "no_offline_claim");
+    assert.equal(issues("No build step, no bundler, no server-render pass.").length, 0);
+    assert.equal(issues("Your file is processed in the browser: no server upload.").length, 0);
+    assert.equal(issues("It has no server-side storage of your files.").length, 0);
+    // but a claim that the product needs no server still fails
+    assert.equal(issues("No server needed, it just works.").length, 1);
+    assert.equal(issues("Runs without a server.").length, 1);
+  });
+
+  test("a data table whose id or class says review is not a customer review, but a testimonial block still is", () => {
+    assert.deepEqual(failed(site(CLEAN + '<table id="labor-review"><tr><td>1.2</td></tr></table><tbody id="labor-review-body"></tbody><h2>Review the packet</h2>', CLEAN_JS)), []);
+    for (const html of ['<section class="testimonials">x</section>', '<div id="customer-reviews">x</div>', '<div class="review-card">x</div>', '<h2>Customer reviews</h2>', '<div class="star-rating">x</div>']) {
+      assert.ok(failed(site(CLEAN + html, CLEAN_JS)).includes("no_fake_proof"), html);
+    }
+  });
+});
