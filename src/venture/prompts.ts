@@ -285,7 +285,8 @@ export const LAYOUT_RULES =
   "(4) Every empty-state or hint inside a list or panel has width: 100%, min-width: 0 and white-space: normal so it spans its box and never wraps one word per line. " +
   "(5) Draw hero previews and product mock-ups as styled HTML and CSS interface cards (a framed card with labelled rows, chips and values), not hand-coded <svg> path blobs; use SVG only for simple icons and real chart lines. " +
   "(6) Badge, standards and figure strips are one grid or flex row with equal columns and align-items:stretch, so every item has the same height and no item sits alone on a row. " +
-  "(7) A section's label, heading and lede always use the same pattern. ";
+  "(7) A section's label, heading and lede always use the same pattern. " +
+  "(8) Nothing may be wider than the window: html and body get overflow-x: clip, and every flex or grid child, including the hero card, gets min-width: 0; max-width: 100%; box-sizing: border-box, so nothing is clipped or scrolls sideways at 390px. ";
 
 export const PAGE_RULES = TEST_RULES + LAYOUT_RULES +
   "If JUDGE_NOTES.md exists in this folder, it lists what the Build Judge found in the work so far: fix every item in your next phase, and do not write it again. " +

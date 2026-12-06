@@ -31,7 +31,16 @@ export interface Issue {
   finding: string;
   /** One concrete CSS or HTML change. */
   fix: string;
+  /** Set on a measured finding that has one known remedy: a model finding about the same thing is dropped in its favour. */
+  kind?: "panes" | "strip" | "scroll";
 }
+
+/** What a model says when it means the same as a measured finding of that kind. */
+const KIND_WORDS: Record<NonNullable<Issue["kind"]>, RegExp> = {
+  panes: /(column|panel|preview|canvas|workspace|sidebar|controls?)[^.]*(tall|height|blank|gap|unequal|uneven|stretch|level)|(tall|height|blank|gap|unequal|uneven)[^.]*(column|panel|preview|canvas|workspace|sidebar)/i,
+  strip: /(strip|standards|badges?|chips?|pills?)[^.]*(row|rows|ragged|uneven|equal|height|wrap|wraps|orphan|alone)/i,
+  scroll: /(wider than|scrolls? sideways|horizontal(ly)? scroll|cut off at the right|overflow)/i,
+};
 
 export interface Shot {
   viewport: Viewport["name"];
@@ -161,7 +170,7 @@ interface Facts {
 /** Issues from what the page reported at one size. */
 export function geometryIssues(vp: Viewport["name"], f: Facts): Issue[] {
   const out: Issue[] = [];
-  if (f.overflow > 1) out.push({ area: "layout", viewport: vp, finding: `The page is ${f.overflow}px wider than the ${vp} window, so it scrolls sideways.`, fix: "Find the element that is wider than the window and let it shrink or wrap (max-width: 100%, min-width: 0, flex-wrap)." });
+  if (f.overflow > 1) out.push({ area: "layout", viewport: vp, finding: `The page is ${f.overflow}px wider than the ${vp} window, so it scrolls sideways.`, fix: "Add overflow-x: clip on html and body, and min-width: 0; max-width: 100%; box-sizing: border-box on the flex and grid children that are too wide (the hero card, the header, the strips) so nothing exceeds the window, and let rows wrap (flex-wrap: wrap).", kind: "scroll" });
   for (const b of f.broken.slice(0, 3)) out.push({ area: "layout", viewport: vp, finding: `The image ${b} did not load.`, fix: "Point it at a file that exists in the folder, or remove it." });
   for (const e of f.empty.slice(0, 3)) out.push({ area: "layout", viewport: vp, finding: `The section ${e} is a tall empty block.`, fix: "Remove it, or put its content in." });
   for (const q of f.squeezed.slice(0, 2)) out.push({ area: "spacing", viewport: vp, finding: `The text "${q}" is squeezed into a column so narrow that it wraps a word or two per line.`, fix: "Let that block span the full width of its container (grid-column: 1 / -1, or width: 100%; white-space: normal), or lay it out in a wider column." });
@@ -176,8 +185,8 @@ export function geometryIssues(vp: Viewport["name"], f: Facts): Issue[] {
   if (f.footer === null) out.push({ area: "layout", viewport: vp, finding: "The page has no <footer>.", fix: "End the page with a <footer> holding the product name, a line of text and real links (contact, source or policy)." });
   else if (f.footer && (f.footer.text < 12 || (f.footer.links === 0 && f.footer.text < 40))) out.push({ area: "redundant", viewport: vp, finding: "The footer is empty or has no visible links or text.", fix: "Put the product name, a short line and real links (contact, source, policy) inside the <footer>, or remove the empty block." });
   if (vp === "phone") for (const c of (f.canvases ?? []).slice(0, 1)) out.push({ area: "spacing", viewport: vp, finding: `The preview canvas ${c.id} is ${c.h}px tall on a phone, a screen of blank grid before the controls.`, fix: "@media (max-width: 767px) { the canvas or preview area gets max-height: 45vh; }" });
-  if (vp === "desktop") for (const p of (f.panes ?? []).slice(0, 1)) out.push({ area: "controls", viewport: vp, finding: `Side by side in ${p.id}, one column is ${p.max}px tall and the other ${p.min}px, leaving a blank gap under the shorter one.`, fix: "Make the controls panel compact so it is about as tall as the preview canvas (smaller gaps, two columns of controls, or the canvas min-height raised), and align both to the top." });
-  for (const u of (f.unequal ?? []).slice(0, 1)) out.push({ area: "grid", viewport: vp, finding: `Items in the strip ${u.id} are different heights (${u.min}px to ${u.max}px).`, fix: "Make the row equal-height: display:grid with equal columns and align-items:stretch, or flex with align-items:stretch." });
+  if (vp === "desktop") for (const p of (f.panes ?? []).slice(0, 1)) out.push({ area: "controls", viewport: vp, finding: `Side by side in ${p.id}, one column is ${p.max}px tall and the other ${p.min}px, leaving a blank gap under the shorter one.`, fix: "Compact the controls panel (using tabs, collapsible groups, or tighter density) so it is about as tall as the preview canvas; do NOT stretch the canvas height to match a tall sidebar.", kind: "panes" });
+  for (const u of (f.unequal ?? []).slice(0, 1)) out.push({ area: "grid", viewport: vp, finding: `Items in the strip ${u.id} are different heights (${u.min}px to ${u.max}px).`, fix: "Make the strip display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 16px, each item an equal-height chip (same padding, border, white-space: nowrap), so no item sits alone or lower than the rest.", kind: "strip" });
   for (const g of f.grids) {
     const [first, ...rest] = g.counts;
     if (first === undefined || rest.length === 0) continue;
@@ -295,6 +304,7 @@ export const visionFixTask = (name: string, issues: readonly Issue[]): string =>
   `A visual check of the rendered "${name}" page (full-page pictures at 1280x800 and 390x844) found these layout problems. Fix exactly these, in this folder, with the smallest CSS and HTML change that does it:\n` +
   issues.map((i, n) => `${n + 1}. [${i.area}, ${i.viewport}] ${i.finding} Fix: ${i.fix}`).join("\n") +
   "\nDo not redesign the page, change its copy, its prices or what it does, or touch anything these items do not name. Keep every unit test passing and keep the page's own hierarchy and the pinned design. " +
+  "Where an item says to compact a panel, do that: never fix a height imbalance by stretching the canvas to match a tall sidebar. " +
   "Check the result at both sizes before you finish. " +
   PAGE_RULES;
 
@@ -348,7 +358,10 @@ export async function visionPolish(dir: string, name: string, deps: VisionDeps):
     const read = parseVision(text);
     const seen = read?.issues ?? [];
     // the model's issues first, then what the measurement found that it did not say
-    return [...seen, ...c.geometry.filter((g) => !seen.some((s) => same(s, g)))].slice(0, 8);
+    // a measured finding with a known remedy wins over the model's wording of the same thing (the model's remedy for a tall sidebar was to stretch the canvas)
+    const decided = c.geometry.filter((g) => g.kind);
+    const kept = seen.filter((m) => !decided.some((g) => KIND_WORDS[g.kind!].test(m.finding)));
+    return [...decided, ...kept, ...c.geometry.filter((g) => !g.kind && !kept.some((s) => same(s, g)))].slice(0, 8);
   };
   const found = await look(first, "vision check of the finished page");
   const before = [...(deps.extra ?? []), ...found.filter((f) => !(deps.extra ?? []).some((e) => same(e, f)))];

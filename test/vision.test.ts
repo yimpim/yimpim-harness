@@ -186,3 +186,26 @@ test("layout lessons: a floating pill nav, an empty footer, a tall phone canvas,
 test("the builder is told the layout lessons, for a build and for every repair", () => {
   for (const w of ["space-between", "footer", "45vh", "white-space: normal", "HTML and CSS interface cards", "equal columns"]) assert.ok(PAGE_RULES.includes(w), w);
 });
+
+test("a measured pane imbalance, strip or sideways scroll wins over the model's wording and carries the firm remedy", async () => {
+  const f = { overflow: 0, broken: [], empty: [], grids: [], squeezed: [] };
+  const panes = geometryIssues("desktop", { ...f, panes: [{ id: ".cr-workspace", min: 636, max: 1682 }] });
+  const strip = geometryIssues("desktop", { ...f, unequal: [{ id: ".cr-proof", min: 30, max: 70 }] });
+  const scroll = geometryIssues("phone", { ...f, overflow: 195 });
+  assert.match(panes[0]!.fix, /do NOT stretch the canvas/);
+  assert.match(strip[0]!.fix, /display: flex; flex-wrap: wrap/);
+  assert.match(strip[0]!.fix, /white-space: nowrap/);
+  assert.match(scroll[0]!.fix, /overflow-x: clip.*min-width: 0; max-width: 100%; box-sizing: border-box/);
+  const { deps, calls } = rig({
+    first: cap([...panes, ...strip]),
+    vision: [answer({ area: "spacing", finding: "Inside .cr-workspace the columns are grossly unequal in height, leaving a blank gap under the shorter column.", fix: "Set .cr-workspace{align-items:stretch} so the preview card stretches." }, { area: "grid", finding: "The standards strip items break onto ragged lines and are not equal-height." }, { area: "hero", finding: "The hero is a blob." })],
+  });
+  const r = await visionPolish(tmp(), "Page", deps);
+  assert.equal(r.before.filter((i) => /preview card stretches/.test(i.fix)).length, 0);
+  assert.equal(r.before.length, 3); // panes + strip (measured) + the hero from the model
+  assert.match(calls.tasks[0]!, /never fix a height imbalance by stretching the canvas/);
+});
+
+test("the builder is told nothing may be wider than the window", () => {
+  assert.ok(PAGE_RULES.includes("overflow-x: clip") && PAGE_RULES.includes("box-sizing: border-box"));
+});
