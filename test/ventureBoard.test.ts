@@ -101,7 +101,8 @@ test("the checklist shows what failed, and is the same set of rules the Build Ju
   assert.equal(checks.filter((c) => !c.ok).length, 4);
   assert.equal(judgeChecks("saas", bad, true).filter((c) => !c.ok).length, 6, "a product with rules to track is also asked for the rules badge and the audit log");
   assert.deepEqual(judgeSite("saas", bad).issues, checks.flatMap((c) => (c.ok ? [] : [c.issue!])));
-  assert.equal(judgeChecks("licensed_tool", bad).length, 6);
+  // a licensed tool is checked for: no monthly price, no paywall of its own, paid feature marked with data-paid, plus the shared page checks
+  assert.equal(judgeChecks("licensed_tool", bad).length, 3);
   assert.deepEqual(judgeChecks("saas", { all: "", page: "", scripts: "", readme: "" }).map((c) => [c.id, c.ok]), [["page", false]]);
 });
 

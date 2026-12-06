@@ -2,6 +2,7 @@
  * `yimpim studio status`: which services are connected, whether the secrets file is closed to everyone but its owner, and whether a key is missing, still a placeholder, or
  * for the wrong mode. It reports names and yes/no only: a value is never printed.
  */
+import { YES_NO_ENTER_NO, parseYesNo } from "../promptStyle.js";
 import { initCommand } from "./init.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -96,7 +97,7 @@ async function confirm(question: string, yes: boolean): Promise<boolean> {
   }
   const rl = (await import("node:readline/promises")).createInterface({ input: process.stdin, output: process.stdout });
   try {
-    return /^y(es)?$/i.test((await rl.question(`${question} [y/N] `)).trim());
+    return parseYesNo(await rl.question(`${question} ${YES_NO_ENTER_NO} `), "no");
   } finally {
     rl.close();
   }
