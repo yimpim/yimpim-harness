@@ -60,8 +60,8 @@ export type Capturer = (dir: string, outDir: string, label: string) => Promise<C
 // ---- the geometry check and the pictures -------------------------------------------------------------------------------------------------------------------------
 
 /** Runs in the page: overflow, broken images, empty sections, and rows of a grid that are uneven. Written without backslashes so it can be carried as plain text. */
-const PAGE_FACTS = `(function () {
-  var out = { overflow: 0, broken: [], empty: [], grids: [], squeezed: [], header: null, footer: null, canvases: [], panes: [], unequal: [], vh: window.innerHeight, vw: document.documentElement.clientWidth };
+export const PAGE_FACTS = `(function () {
+  var out = { overflow: 0, broken: [], empty: [], grids: [], squeezed: [], header: null, footer: null, canvases: [], panes: [], unequal: [], clipped: [], vh: window.innerHeight, vw: document.documentElement.clientWidth };
   var doc = document.documentElement;
   out.overflow = Math.max(0, doc.scrollWidth - doc.clientWidth);
   var imgs = document.querySelectorAll("img");
@@ -105,7 +105,8 @@ const PAGE_FACTS = `(function () {
     }
     var counts = Object.keys(rows).sort(function (a, b) { return Number(a) - Number(b); }).map(function (kk) { return rows[kk]; });
     var gid = el.id ? "#" + el.id : el.className ? "." + String(el.className).split(" ")[0] : el.tagName.toLowerCase();
-    out.grids.push({ id: gid, counts: counts });
+    var tallest = 0; for (var th = 0; th < kids.length; th++) tallest = Math.max(tallest, kids[th].height);
+    out.grids.push({ id: gid, counts: counts, small: tallest < 60 });
     var byRow = {};
     for (var u = 0; u < kids.length; u++) { var rk = String(Math.round(kids[u].top / 6)); (byRow[rk] = byRow[rk] || []).push(kids[u].height); }
     for (var rk2 in byRow) {
@@ -121,15 +122,46 @@ const PAGE_FACTS = `(function () {
     var hr = host.getBoundingClientRect(), nr = nav.getBoundingClientRect();
     var pos = [getComputedStyle(host).position, getComputedStyle(nav).position];
     var items = nav.querySelectorAll("a,button,img,svg");
-    var tops = {}, left = 1e9, right = 0;
+    var left = 1e9, right = 0;
     for (var n = 0; n < items.length; n++) {
       var ir = items[n].getBoundingClientRect();
       if (ir.width < 2) continue;
-      tops[Math.round(ir.top / 10)] = 1;
       left = Math.min(left, ir.left);
       right = Math.max(right, ir.right);
     }
-    out.header = { width: Math.round(Math.max(hr.width, nr.width)), top: Math.round(Math.min(hr.top, nr.top)), floating: pos.indexOf("fixed") >= 0 || pos.indexOf("absolute") >= 0, rows: Object.keys(tops).length, span: right > left ? Math.round(right - left) : 0 };
+    // rows: only the plain links (not the brand, a logo or a button), by the vertical centre of each, so a taller brand or a call to action never counts as another row
+    var navLinks = nav.querySelectorAll("a"), centres = {};
+    for (var nl = 0; nl < navLinks.length; nl++) {
+      var lk = navLinks[nl];
+      if (lk.querySelector("img,svg") || /brand|logo|btn|button|cta/i.test(String(lk.className))) continue;
+      var lr = lk.getBoundingClientRect();
+      if (lr.width < 2 || lr.height < 2) continue;
+      centres[Math.round((lr.top + lr.height / 2) / 14)] = 1;
+    }
+    // collisions: any two links or buttons in the header whose boxes overlap (neither inside the other)
+    var boxes = host.querySelectorAll("a,button"), overlaps = 0;
+    for (var b1 = 0; b1 < boxes.length; b1++) for (var b2 = b1 + 1; b2 < boxes.length; b2++) {
+      if (boxes[b1].contains(boxes[b2]) || boxes[b2].contains(boxes[b1])) continue;
+      var r1 = boxes[b1].getBoundingClientRect(), r2 = boxes[b2].getBoundingClientRect();
+      if (r1.width < 2 || r2.width < 2) continue;
+      if (Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left) > 2 && Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top) > 2) overlaps++;
+    }
+    for (var b3 = 0; b3 < boxes.length; b3++) if (boxes[b3].clientWidth > 1 && boxes[b3].scrollWidth > boxes[b3].clientWidth + 2 && getComputedStyle(boxes[b3]).overflow === "visible") overlaps++;
+    out.header = { width: Math.round(Math.max(hr.width, nr.width)), top: Math.round(Math.min(hr.top, nr.top)), floating: pos.indexOf("fixed") >= 0 || pos.indexOf("absolute") >= 0, rows: Object.keys(centres).length, span: right > left ? Math.round(right - left) : 0, overlaps: overlaps };
+  }
+  // items of a row that sit outside the window or outside the box that holds them: an offset or clipped strip
+  for (var sc = 0; sc < all.length && out.clipped.length < 2; sc++) {
+    var se = all[sc], scs = getComputedStyle(se);
+    if (scs.display !== "flex" && scs.display !== "grid" && scs.display !== "inline-flex") continue;
+    var ser = se.getBoundingClientRect(), outside = 0, small = 0, total = 0;
+    for (var sk = 0; sk < se.children.length; sk++) {
+      var ck = se.children[sk].getBoundingClientRect();
+      if (ck.width < 8 || ck.height < 8) continue;
+      total++;
+      if (ck.height < 160) small++;
+      if (ck.left < -1 || ck.right > out.vw + 1 || ck.left < ser.left - 2 || ck.right > ser.right + 2) outside++;
+    }
+    if (total >= 3 && small === total && outside > 0) out.clipped.push({ id: se.id ? "#" + se.id : se.className ? "." + String(se.className).split(" ")[0] : se.tagName.toLowerCase(), count: outside });
   }
   var ft = document.querySelector("footer");
   if (ft) out.footer = { text: (ft.innerText || "").trim().length, links: ft.querySelectorAll("a[href]").length };
@@ -155,16 +187,17 @@ interface Facts {
   overflow: number;
   broken: string[];
   empty: string[];
-  grids: { id: string; counts: number[] }[];
+  grids: { id: string; counts: number[]; small?: boolean }[];
   squeezed: string[];
   // measured since the layout lessons: all optional, so a measurement without them still reads
   vh?: number;
   vw?: number;
-  header?: { width: number; top: number; floating: boolean; rows: number; span: number } | null;
+  header?: { width: number; top: number; floating: boolean; rows: number; span: number; overlaps?: number } | null;
   footer?: { text: number; links: number } | null;
   canvases?: { id: string; h: number }[];
   panes?: { id: string; min: number; max: number }[];
   unequal?: { id: string; min: number; max: number }[];
+  clipped?: { id: string; count: number }[];
 }
 
 /** Issues from what the page reported at one size. */
@@ -180,19 +213,22 @@ export function geometryIssues(vp: Viewport["name"], f: Facts): Issue[] {
     if (h.width < vw * 0.9 || h.floating && h.width < vw * 0.95) out.push({ area: "layout", viewport: vp, finding: `The top navigation is a floating or narrow pill (${h.width}px of ${vw}px), not a full-width header.`, fix: "Make it a full-width header bar at the top (display:flex; justify-content:space-between; align-items:center; width:100%) with the brand on the left and the links or call to action on the right." });
     else if (h.top > 24) out.push({ area: "layout", viewport: vp, finding: `The top navigation starts ${h.top}px down the page instead of at the very top.`, fix: "Put the header first in the page, at the top, as a sticky full-width bar (position: sticky; top: 0)." });
     else if (vp === "desktop" && h.span < vw * 0.7) out.push({ area: "layout", viewport: vp, finding: "The header's content is bunched together, not spread brand-left, links-right.", fix: "display:flex; justify-content:space-between on the header bar, brand first, links and call to action last." });
-    if (vp === "desktop" && h.rows > 1) out.push({ area: "controls", viewport: vp, finding: "The header's links break onto a second row.", fix: "Keep the header on one line (flex-wrap: nowrap; white-space: nowrap) and trim the gaps." });
+    if (h.overlaps) out.push({ area: "controls", viewport: vp, finding: `The header's brand and links overlap each other (${h.overlaps} collision${h.overlaps === 1 ? "" : "s"}).`, fix: "Let the header wrap (flex-wrap: wrap; row-gap: .5rem) and on a phone put the links on their own row under the brand or behind a menu button, with white-space: nowrap on each link." });
+  if (vp === "desktop" && h.rows > 1) out.push({ area: "controls", viewport: vp, finding: "The header's links break onto a second row.", fix: "Keep the header on one line (flex-wrap: nowrap; white-space: nowrap) and trim the gaps." });
   }
   if (f.footer === null) out.push({ area: "layout", viewport: vp, finding: "The page has no <footer>.", fix: "End the page with a <footer> holding the product name, a line of text and real links (contact, source or policy)." });
   else if (f.footer && (f.footer.text < 12 || (f.footer.links === 0 && f.footer.text < 40))) out.push({ area: "redundant", viewport: vp, finding: "The footer is empty or has no visible links or text.", fix: "Put the product name, a short line and real links (contact, source, policy) inside the <footer>, or remove the empty block." });
   if (vp === "phone") for (const c of (f.canvases ?? []).slice(0, 1)) out.push({ area: "spacing", viewport: vp, finding: `The preview canvas ${c.id} is ${c.h}px tall on a phone, a screen of blank grid before the controls.`, fix: "@media (max-width: 767px) { the canvas or preview area gets max-height: 45vh; }" });
   if (vp === "desktop") for (const p of (f.panes ?? []).slice(0, 1)) out.push({ area: "controls", viewport: vp, finding: `Side by side in ${p.id}, one column is ${p.max}px tall and the other ${p.min}px, leaving a blank gap under the shorter one.`, fix: "Compact the controls panel (using tabs, collapsible groups, or tighter density) so it is about as tall as the preview canvas; do NOT stretch the canvas height to match a tall sidebar.", kind: "panes" });
+  for (const c of (f.clipped ?? []).slice(0, 1)) out.push({ area: "grid", viewport: vp, finding: `Items in the strip ${c.id} sit outside the window or outside the box that holds them (${c.count} item${c.count === 1 ? "" : "s"} clipped or offset).`, fix: "Make the strip display: flex; flex-wrap: wrap; max-width: 100%; box-sizing: border-box with no negative margins or fixed widths, so every item sits inside the page and its own box.", kind: "strip" });
   for (const u of (f.unequal ?? []).slice(0, 1)) out.push({ area: "grid", viewport: vp, finding: `Items in the strip ${u.id} are different heights (${u.min}px to ${u.max}px).`, fix: "Make the strip display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 16px, each item an equal-height chip (same padding, border, white-space: nowrap), so no item sits alone or lower than the rest.", kind: "strip" });
   for (const g of f.grids) {
     const [first, ...rest] = g.counts;
     if (first === undefined || rest.length === 0) continue;
     const last = g.counts[g.counts.length - 1]!;
     const maxRow = Math.max(...g.counts);
-    if (maxRow >= 3 && last === 1 && g.counts.length >= 2) out.push({ area: "layout", viewport: vp, finding: `The grid ${g.id} ends with one card on its own row (rows of ${g.counts.join(", ")}).`, fix: "Use a column count that divides the cards evenly (for six cards: 3 by 2, or 2 by 3, or 1 column on a phone)." });
+    if (g.small && g.counts.length >= 3 && last === 1 && maxRow >= 2) out.push({ area: "grid", viewport: vp, finding: `The strip ${g.id} wraps onto ${g.counts.length} lines (${g.counts.join(", ")} items) and ends with one item alone.`, fix: "Make the strip display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 16px, each item an equal-height chip (same padding, border, white-space: nowrap), or a grid of 2 equal columns on a phone, so no item sits alone on the last line.", kind: "strip" });
+    else if (maxRow >= 3 && last === 1 && g.counts.length >= 2) out.push({ area: "layout", viewport: vp, finding: `The grid ${g.id} ends with one card on its own row (rows of ${g.counts.join(", ")}).`, fix: "Use a column count that divides the cards evenly (for six cards: 3 by 2, or 2 by 3, or 1 column on a phone)." });
     else if (vp === "desktop" && g.counts.length >= 2 && (g.counts.slice(0, -1).some((c) => c !== first) || maxRow - last >= 2)) out.push({ area: "layout", viewport: vp, finding: `The grid ${g.id} has uneven rows (${g.counts.join(", ")}).`, fix: "Give the grid a fixed number of equal columns so every row holds the same number of cards." });
   }
   return out;

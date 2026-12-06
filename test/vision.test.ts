@@ -213,3 +213,28 @@ test("the builder is told nothing may be wider than the window", () => {
 test("the builder is told to not repeat the same helper microcopy verbatim in one section", () => {
   assert.ok(PAGE_RULES.includes("Intentional brand tagline callbacks"));
 });
+
+test("header: a call to action or a tall brand is not a second row, colliding links are, and a clipped strip is caught at either size", () => {
+  const f = { overflow: 0, broken: [], empty: [], grids: [], squeezed: [] };
+  const hdr = (o: object) => ({ ...f, vw: 1280, vh: 800, footer: { text: 100, links: 2 }, header: { width: 1280, top: 0, floating: false, rows: 1, span: 1100, overlaps: 0, ...o } });
+  assert.deepEqual(geometryIssues("desktop", hdr({})), []);
+  const wrapped = geometryIssues("desktop", hdr({ rows: 2 })).map((i) => i.finding).join();
+  assert.match(wrapped, /second row/);
+  const hit = geometryIssues("phone", { ...hdr({ overlaps: 3 }), vw: 390, vh: 844 });
+  assert.match(hit.map((i) => i.finding).join(), /overlap each other \(3 collisions\)/);
+  assert.match(hit[0]!.fix, /flex-wrap: wrap/);
+  assert.equal(geometryIssues("phone", { ...hdr({ rows: 3 }), vw: 390 }).some((i) => /second row/.test(i.finding)), false);
+  for (const vp of ["desktop", "phone"] as const) {
+    const c = geometryIssues(vp, { ...f, vw: vp === "desktop" ? 1280 : 390, clipped: [{ id: ".cr-proof", count: 2 }] });
+    assert.match(c[0]!.finding, /outside the window or outside the box.*2 items/);
+    assert.equal(c[0]!.kind, "strip");
+  }
+});
+
+test("a small wrapping strip that ends with one item alone is a strip finding; a card grid is not", () => {
+  const f = { overflow: 0, broken: [], empty: [], squeezed: [] };
+  const strip = geometryIssues("phone", { ...f, grids: [{ id: ".cr-proof", counts: [2, 1, 1, 1], small: true }] });
+  assert.equal(strip[0]!.kind, "strip");
+  assert.match(strip[0]!.finding, /ends with one item alone/);
+  assert.equal(geometryIssues("phone", { ...f, grids: [{ id: ".cards", counts: [2, 2, 1], small: false }] }).some((i) => i.kind === "strip"), false);
+});
