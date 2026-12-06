@@ -179,3 +179,28 @@ test("a secrets file written by hand in the plain per-service shape is read, clo
   assert.throws(() => store.set("resend", "api_key", "re_" + "z".repeat(20)), /not valid JSON/);
   assert.equal(fs.readFileSync(file, "utf8"), "{ not json");
 });
+
+test("studio status reports what is connected, placeholders, a non-sandbox payment key and an open file, and never prints a value", async () => {
+  const { studioStatus } = await import("../src/studio/status.js");
+  const home = tmp();
+  const store = new SecretStore(secretsPath(home));
+  const cf = "cfsecret_" + "q".repeat(20);
+  store.set("cloudflare", "account_id", "acc123456789");
+  store.set("cloudflare", "api_token", cf);
+  store.set("paddle", "environment", "sandbox");
+  store.set("paddle", "api_key", "pdl_sdbx_apikey_" + "k".repeat(20));
+  store.set("paddle", "client_token", "test_" + "c".repeat(20));
+  store.set("paddle", "webhook_secret", "");
+  store.set("resend", "api_key", "re_...");
+  const r = studioStatus(store);
+  const text = r.lines.map((l) => `${l.level} ${l.text}`).join("\n");
+  assert.match(text, /ok cloudflare: connected/);
+  assert.match(text, /ok paddle: connected .*empty for now: webhook_secret/);
+  assert.match(text, /ok paddle: sandbox only/);
+  assert.match(text, /fail resend: missing or still a placeholder: api_key/);
+  assert.match(text, /fail neon: not connected/);
+  assert.equal(r.ok, false);
+  for (const v of [...store.values(), cf]) assert.ok(!text.includes(v), "no value is printed");
+  store.set("paddle", "api_key", "pdl_live_apikey_" + "k".repeat(20));
+  assert.match(studioStatus(store).lines.map((l) => l.text).join("\n"), /must be the sandbox/);
+});

@@ -4329,6 +4329,11 @@ async function main(): Promise<void> {
     process.exitCode = await ventureCommand(process.argv.slice(3));
     return;
   }
+  if (process.argv[2] === "studio") {
+    const { studioCommand } = await import("./studio/status.js");
+    process.exitCode = studioCommand(process.argv.slice(3));
+    return;
+  }
   const args = parseArgs(process.argv.slice(2));
 
   // Must happen before any output: this rebinds console.* to stderr so stdout
