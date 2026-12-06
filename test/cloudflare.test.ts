@@ -31,7 +31,7 @@ function pretend(routes: Record<string, unknown | { status: number; errors: { co
     const key = `${init?.method ?? "GET"} ${p.split("?")[0]}`;
     seen.push({ method: init?.method ?? "GET", path: p, auth: init?.headers?.authorization, body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined, ...(init?.body instanceof FormData ? { form: init.body } : {}) });
     const r = routes[key];
-    if (r && typeof r === "object" && "errors" in r) return { status: (r as { status: number }).status, json: async () => ({ success: false, errors: (r as { errors: unknown }).errors }) };
+    if (r && typeof r === "object" && "errors" in r) return { status: (r as unknown as { status: number }).status, json: async () => ({ success: false, errors: (r as { errors: unknown }).errors }) };
     if (!(key in routes)) return { status: 404, json: async () => ({ success: false, errors: [{ code: 7003, message: "No route" }] }) };
     return { status: 200, json: async () => ({ success: true, result: r }) };
   };

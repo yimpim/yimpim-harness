@@ -7,7 +7,7 @@
  * direct upload (the upload protocol hashes every file; wrangler is the supported way to do it).
  */
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -126,7 +126,14 @@ export function cloudflareProvider(o: CloudflareOptions = {}): Provider {
       const name = slug(a.name, "name");
       const script = str(a.script, "script");
       const meta: Record<string, unknown> = { main_module: "worker.js", compatibility_date: compat, keep_bindings: ["secret_text", "secret_key"] };
-      if (a.d1 !== undefined) meta.bindings = [{ type: "d1", name: "DB", id: str(a.d1, "d1") }];
+      const bindings: Record<string, unknown>[] = [];
+      if (a.d1 !== undefined) bindings.push({ type: "d1", name: "DB", id: str(a.d1, "d1") });
+      // plain settings the code reads from env (not secrets): names in capitals, text values
+      for (const [k, v] of Object.entries((a.vars as Record<string, unknown> | undefined) ?? {})) {
+        if (!/^[A-Z][A-Z0-9_]*$/.test(k) || typeof v !== "string") throw new Error(`The setting ${k} must have a CAPITAL_NAME and a text value.`);
+        bindings.push({ type: "plain_text", name: k, text: v });
+      }
+      if (bindings.length) meta.bindings = bindings;
       const form = new FormData();
       form.append("metadata", new Blob([JSON.stringify(meta)], { type: "application/json" }), "metadata.json");
       form.append("worker.js", new Blob([script], { type: "application/javascript+module" }), "worker.js");
@@ -157,6 +164,28 @@ export function cloudflareProvider(o: CloudflareOptions = {}): Provider {
       return { result: { key, kept: false, bits: 256 } };
     }),
 
+    /**
+     * Makes an Ed25519 signing key pair in memory. The private half goes straight into the Worker as a secret (PKCS8, base64) and is never returned, stored or logged;
+     * the public half, which is meant to be in the page, is returned and kept in the store as public:<worker>.<key> so a retry can give it again. A private key that
+     * already exists is never replaced (what it signed would stop verifying), and if its public half was not kept it cannot be found again, so that is an error.
+     */
+    "worker.generateKeypair": op(true, async (a, { cred }) => {
+      const c = client(cred);
+      const name = slug(a.name, "name");
+      const key = str(a.key, "key");
+      const pubName = `public:${name}.${key}`;
+      const have = ((await c.call("GET", `/accounts/${c.account}/workers/scripts/${name}/secrets`)).result as { name: string }[] | undefined) ?? [];
+      if (have.some((s) => s.name === key)) {
+        if (!cred[pubName]) throw new Error(`${key} already exists on ${name} and its public key was not kept; delete that secret in the dashboard to make a new pair (every key signed with the old one stops verifying).`);
+        return { result: { key, kept: true, publicKey: cred[pubName] } };
+      }
+      const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+      const pkcs8 = privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
+      const publicRaw = String(publicKey.export({ format: "jwk" }).x);
+      await c.call("PUT", `/accounts/${c.account}/workers/scripts/${name}/secrets`, { name: key, text: pkcs8, type: "secret_text" });
+      return { result: { key, kept: false, publicKey: publicRaw }, store: { [pubName]: publicRaw } };
+    }),
+
     "d1.create": op(true, async (a, { cred }) => {
       const c = client(cred);
       const r = (await c.call("POST", `/accounts/${c.account}/d1/database`, { name: slug(a.name, "name") })).result as { uuid: string; name: string };
@@ -181,7 +210,7 @@ export function cloudflareProvider(o: CloudflareOptions = {}): Provider {
     "dns.add": op(true, async (a, { cred }) => {
       const c = client(cred);
       const id = await zoneId(c, str(a.zone, "zone"));
-      const r = (await c.call("POST", `/zones/${id}/dns_records`, { type: str(a.type, "type"), name: str(a.name, "name"), content: str(a.content, "content"), ttl: 1 })).result as { id: string };
+      const r = (await c.call("POST", `/zones/${id}/dns_records`, { type: str(a.type, "type"), name: str(a.name, "name"), content: str(a.content, "content"), ttl: 1, ...(a.priority !== undefined ? { priority: Number(a.priority) } : {}) })).result as { id: string };
       return { result: { added: r.id } };
     }),
 

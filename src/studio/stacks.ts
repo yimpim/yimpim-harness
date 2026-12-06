@@ -39,9 +39,9 @@ export const STACKS: Record<StackId, StackProfile> = {
   "static-licensed": {
     id: "static-licensed",
     label: "Static page with licence keys",
-    summary: "A page and a small licence service on Cloudflare; Paddle takes payment and the licence key is emailed. No customer data is kept beyond licences.",
+    summary: "A page and a small licence service on Cloudflare; Paddle takes payment and a signed licence key is emailed. The only thing stored is which payment notices were already handled.",
     isolation: "Nothing to isolate: no one's data is stored.",
-    ops: BASE,
+    ops: [...BASE, "cloudflare.d1.create", "cloudflare.d1.migrate", "cloudflare.worker.generateKeypair"],
     qa: ["headers", "webhook-spoof"],
   },
   "cf-saas-lite": {
@@ -49,7 +49,7 @@ export const STACKS: Record<StackId, StackProfile> = {
     label: "Hosted app on Cloudflare",
     summary: "Accounts and simple per-customer data in Cloudflare D1, behind a Worker; Paddle for payment.",
     isolation: "Kept in the app: every query goes through one tenant wrapper and is tested for leaks, because D1 has no row-level security.",
-    ops: [...BASE, "cloudflare.d1.create", "cloudflare.d1.migrate", "cloudflare.worker.generateSecret"],
+    ops: [...BASE, "cloudflare.d1.create", "cloudflare.d1.migrate", "cloudflare.worker.generateSecret", "cloudflare.worker.generateKeypair"],
     qa: ["headers", "webhook-spoof", "tenant-leak"],
   },
   "pg-saas-full": {

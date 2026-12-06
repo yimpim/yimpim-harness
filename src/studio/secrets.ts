@@ -50,6 +50,9 @@ export function isLocked(file: string): boolean {
   return (fs.statSync(file).mode & 0o077) === 0;
 }
 
+/** Names of values that are public by design: "public:..." and Paddle's client token. */
+const PUBLIC_KEY_NAME = /^(public[:._-]|client_token$)/;
+
 export class SecretStore {
   constructor(readonly file: string = secretsPath()) {
     const inside = insideProject(file);
@@ -122,9 +125,12 @@ export class SecretStore {
     this.write(data);
   }
 
-  /** Every stored value long enough to be a secret, so logs and scans can look for them. */
+  /**
+   * Every stored value long enough to be a secret, so logs and scans can look for them. A value that is public by design (a public key the studio made, Paddle's client
+   * token that the page loads) is left out: it is meant to be in the page, and flagging it there would hide the real findings.
+   */
   values(): string[] {
-    return Object.values(this.read()).flatMap((p) => Object.values(p)).filter((v) => typeof v === "string" && v.length >= 8);
+    return Object.values(this.read()).flatMap((p) => Object.entries(p).filter(([k]) => !PUBLIC_KEY_NAME.test(k)).map(([, v]) => v)).filter((v) => typeof v === "string" && v.length >= 8);
   }
 }
 

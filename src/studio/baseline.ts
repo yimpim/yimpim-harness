@@ -19,7 +19,7 @@ export function baselineRules(id: StackId): string[] {
     "Every page and Worker response carries Strict-Transport-Security (a year, subdomains, preload), a Content-Security-Policy (scripts from itself and cdn.paddle.com only, checkout frames and calls to Paddle's sandbox and live hosts only, no framing, no plug-ins), nosniff, a strict-origin-when-cross-origin referrer policy and a Permissions-Policy that turns off camera, microphone and location.",
     "Paddle notices are checked against the raw body with a constant-time HMAC-SHA256, refused when older than 5 minutes, and a repeated delivery changes nothing.",
   ];
-  if (id === "static-licensed") return [...all, "Nothing about a customer is stored: a licence is derived from the transaction, so a repeated notice gives the same result."];
+  if (id === "static-licensed") return [...all, "The licence service keeps only the ids of payment notices it has handled (processed_webhooks, UNIQUE), so a repeated delivery sends no second email; nothing about a customer is stored."];
   const hosted = [
     "Sessions live in HttpOnly, Secure, SameSite=Lax cookies and never in localStorage; a new session id on every sign-in; Origin checked on every state-changing route; rate limits on /auth and /webhooks.",
     "Session tokens and API keys are stored only as SHA-256 hashes; any third-party token is encrypted at rest with AES-GCM using a Worker secret; raw emails and IP addresses are never logged.",
@@ -225,11 +225,11 @@ export async function checkRolePosture(probe: LiveProbe): Promise<QaCheck> {
 }
 
 /** Runs every check the profile requires against the deployed address. */
-export async function runQaGate(plan: Plan, url: string, probe: LiveProbe): Promise<QaReport> {
+export async function runQaGate(plan: Plan, url: string, probe: LiveProbe, webhookBase: string = url): Promise<QaReport> {
   const checks: QaCheck[] = [];
   for (const id of STACKS[plan.stackId].qa) {
     try {
-      checks.push(id === "headers" ? await checkHeaders(url, probe) : id === "webhook-spoof" ? await checkWebhookSpoof(url, probe) : id === "tenant-leak" ? await checkTenantLeak(probe) : await checkRolePosture(probe));
+      checks.push(id === "headers" ? await checkHeaders(url, probe) : id === "webhook-spoof" ? await checkWebhookSpoof(webhookBase, probe) : id === "tenant-leak" ? await checkTenantLeak(probe) : await checkRolePosture(probe));
     } catch (err) {
       checks.push({ id, pass: false, detail: `The check could not run: ${(err as Error).message}` });
     }

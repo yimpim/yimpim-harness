@@ -211,7 +211,8 @@ import { buildProblems, liveBlocker, runQaGate, schemaProblems, type LiveProbe }
 import { chooseStack, requiredStack, STACKS } from "../src/studio/stacks.js";
 
 const needs = (o: Partial<{ sells: boolean; accounts: boolean; keepsUserData: boolean; heavyData: boolean }> = {}) => ({ sells: true, accounts: false, keepsUserData: false, heavyData: false, ...o });
-const stat = { files: goodFiles(), workerScript: staticWorker };
+const licence = { productId: "cutready-svg", keyPrefix: "CRSV1", mailFrom: "CutReady SVG <licence@mail.cutready.example>", productName: "CutReady SVG" };
+const stat = { files: goodFiles(), workerScript: staticWorker, licence };
 const liteApp = { files: goodFiles(), workerScript: hostedWorker, sql: liteSql };
 const pgApp = { files: goodFiles(), workerScript: hostedWorker, sql: pgSql() };
 
@@ -231,7 +232,7 @@ test("a plan is described first (nothing is made), then promoted only with the e
   const { gw, state, store } = studio();
   const plan = buildPlan({ name: "cutready", needs: needs(), ...stat, productName: "CutReady SVG licence", priceUsd: 79, emailDomain: "cutready.example", secrets: store.values() });
   assert.equal(plan.stackId, "static-licensed");
-  assert.deepEqual(plan.steps.map((s) => s.id), ["site", "license", "product", "price", "hook", "hooksecret", "mail", "maildns"]);
+  assert.deepEqual(plan.steps.map((s) => s.id), ["db", "schema", "license", "licensekey", "paddlekey", "resendkey", "product", "price", "hook", "hooksecret", "site", "mail", "maildns"]);
   const d = await describePlan(plan, gw);
   assert.equal(d.ok, true, JSON.stringify(d));
   assert.equal(Object.keys(state.pages).length + state.paddle.products.length + state.dns.length, 0, "a description makes nothing");
@@ -245,9 +246,12 @@ test("a plan is described first (nothing is made), then promoted only with the e
   const done = await promotePlan(plan, plan.hash, gw);
   assert.equal(done.ok, true, JSON.stringify(done));
   assert.deepEqual(Object.keys(state.pages), ["cutready"]);
-  assert.deepEqual(state.workers["cutready-license"]!.secrets, ["PADDLE_WEBHOOK_SECRET"]);
+  assert.deepEqual(state.workers["cutready-license"]!.secrets, ["LICENSE_SIGNING_KEY", "PADDLE_API_KEY", "RESEND_API_KEY", "PADDLE_WEBHOOK_SECRET"]);
+  assert.equal(state.workers["cutready-license"]!.vars!.PADDLE_ENV, "sandbox");
+  assert.equal(state.workers["cutready-license"]!.d1, state.d1[0]!.id, "the licence service is bound to its database");
+  assert.equal(state.d1[0]!.migrations.length, 1, "the table that remembers handled notices is made");
   assert.equal(state.paddle.prices[0]!.product, state.paddle.products[0]!.id, "the price used the product's id from the earlier step");
-  assert.equal(state.paddle.hooks[0]!.url, "https://cutready-license.workers.dev/paddle");
+  assert.equal(state.paddle.hooks[0]!.url, "https://cutready-license.workers.dev/webhooks/paddle");
   assert.equal(state.dns.length, 2, "one record added for each the email service asked for");
   assert.ok(!JSON.stringify(done).includes(store.get("paddle", "webhook_secret")!), "no secret in the result");
 });
@@ -285,7 +289,7 @@ test("a plan is refused when a file holds a secret, a name is not valid, a servi
   assert.equal(d.ok, false);
   assert.match(d.steps.find((s) => s.outcome === "refused")!.reason!, /paddle is not connected/);
   const p = await promotePlan(plan, plan.hash, noPaddle.gw);
-  assert.deepEqual(p.ok === false && { at: p.failedAt, done: p.done }, { at: "product", done: ["site", "license"] });
+  assert.deepEqual(p.ok === false && { at: p.failedAt, done: p.done }, { at: "paddlekey", done: ["db", "schema", "license", "licensekey"] });
   // a plan that uses an operation its stack does not list is refused before anything runs
   const sneaky = { ...plan, steps: [...plan.steps, { id: "x", provider: "neon", op: "project.create", args: { name: "x" }, why: "" }] };
   const fresh = studio();

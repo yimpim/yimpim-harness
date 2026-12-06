@@ -46,7 +46,9 @@ export interface GatewayOptions {
   dryRun?: boolean;
 }
 
-const isPointer = (v: unknown): v is { $vault: string } => typeof v === "object" && v !== null && typeof (v as { $vault?: unknown }).$vault === "string" && Object.keys(v).length === 1;
+/** { $vault: "service.key" }, optionally with text to put before and after the value (a line of a config file that holds a public value). */
+const isPointer = (v: unknown): v is { $vault: string; prefix?: string; suffix?: string } =>
+  typeof v === "object" && v !== null && typeof (v as { $vault?: unknown }).$vault === "string" && Object.keys(v).every((k) => k === "$vault" || k === "prefix" || k === "suffix");
 
 export class Gateway {
   private spent = 0;
@@ -65,7 +67,7 @@ export class Gateway {
         const [p, ...rest] = v.$vault.split(".");
         const value = p && rest.length ? this.o.store.get(p, rest.join(".")) : undefined;
         if (value === undefined) throw new Error(`The secret ${v.$vault} is not stored.`);
-        return value;
+        return `${v.prefix ?? ""}${value}${v.suffix ?? ""}`;
       }
       if (typeof v === "string") {
         if (secrets.some((s) => v.includes(s))) throw new Error("An argument contains a stored secret written out. Use a { $vault } pointer instead.");

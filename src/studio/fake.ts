@@ -3,13 +3,15 @@
  * with no account and no money. Each one behaves like the real thing in the ways that matter here: it needs a token, it gives back secrets it generates, and it only knows
  * the operations on the list. Nothing here makes a network call.
  */
+import { generateKeyPairSync } from "node:crypto";
 import type { OpSpec, Provider } from "./gateway.js";
 
 export interface FakeState {
   pages: Record<string, Record<string, string>>;
-  workers: Record<string, { script: string; secrets: string[] }>;
+  workers: Record<string, { script: string; secrets: string[]; d1?: string; vars?: Record<string, string> }>;
   d1: { id: string; name: string; migrations: string[] }[];
   zones: Record<string, Record<string, string>>;
+  publicKeys: Record<string, string>;
   dns: { zone: string; type: string; name: string; content: string }[];
   paddle: { products: { id: string; name: string }[]; prices: { id: string; product: string; amountUsd: number }[]; hooks: { id: string; url: string }[] };
   resend: { domains: string[]; sent: { to: string; subject: string; text: string }[] };
@@ -18,7 +20,7 @@ export interface FakeState {
   handed: { service: string; key: string }[];
 }
 
-export const emptyFakeState = (): FakeState => ({ pages: {}, workers: {}, d1: [], zones: {}, dns: [], paddle: { products: [], prices: [], hooks: [] }, resend: { domains: [], sent: [] }, neon: { roles: [], projects: [], migrations: [] }, handed: [] });
+export const emptyFakeState = (): FakeState => ({ pages: {}, workers: {}, d1: [], zones: {}, publicKeys: {}, dns: [], paddle: { products: [], prices: [], hooks: [] }, resend: { domains: [], sent: [] }, neon: { roles: [], projects: [], migrations: [] }, handed: [] });
 
 const str = (v: unknown, name: string): string => {
   if (typeof v !== "string" || v.trim() === "") throw new Error(`${name} is required.`);
@@ -40,7 +42,7 @@ export function fakeProviders(state: FakeState = emptyFakeState()): { providers:
       }),
       "worker.deploy": op(true, (a) => {
         const name = str(a.name, "name");
-        state.workers[name] = { script: str(a.script, "script"), secrets: state.workers[name]?.secrets ?? [] };
+        state.workers[name] = { script: str(a.script, "script"), secrets: state.workers[name]?.secrets ?? [], ...(a.d1 ? { d1: String(a.d1) } : {}), ...(a.vars ? { vars: a.vars as Record<string, string> } : {}) };
         return { result: { url: `https://${name}.workers.dev` } };
       }),
       "worker.setSecret": op(true, (a) => {
@@ -50,6 +52,18 @@ export function fakeProviders(state: FakeState = emptyFakeState()): { providers:
         w.secrets.push(str(a.key, "key"));
         void str(a.value, "value");
         return { result: { set: a.key } };
+      }),
+      "worker.generateKeypair": op(true, (a) => {
+        const w = state.workers[str(a.name, "name")];
+        if (!w) throw new Error("That worker is not deployed.");
+        const key = str(a.key, "key");
+        const pubName = `public:${a.name}.${key}`;
+        if (w.secrets.includes(key)) return { result: { key, kept: true, publicKey: state.publicKeys[pubName] } };
+        const { publicKey } = generateKeyPairSync("ed25519");
+        const raw = String(publicKey.export({ format: "jwk" }).x);
+        w.secrets.push(key);
+        state.publicKeys[pubName] = raw;
+        return { result: { key, kept: false, publicKey: raw }, store: { [pubName]: raw } };
       }),
       "worker.generateSecret": op(true, (a) => {
         const w = state.workers[str(a.name, "name")];

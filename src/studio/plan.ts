@@ -6,19 +6,27 @@
 import { createHash } from "node:crypto";
 import type { Gateway } from "./gateway.js";
 import { buildProblems, schemaProblems } from "./baseline.js";
+import { PROCESSED_WEBHOOKS_SQL } from "./templates/licenceWorker.js";
 import { scanText } from "./scan.js";
 import { chooseStack, IdeaNeeds, StackChoice, StackId, STACKS } from "./stacks.js";
 
 /** The value an earlier step returned (a path like "license.url"), optionally with text added after it. */
 export interface Ref {
   $ref: string;
+  /** Text put before and after the value: how a small public file (a line of config) is made from it. */
+  prefix?: string;
   suffix?: string;
 }
 /** A stored secret by pointer; with $ref, the pointer is the name plus the earlier step's value (neon.dbUrl: + the project id). */
 export interface VaultRef {
   $vault: string;
   $ref?: string;
+  prefix?: string;
+  suffix?: string;
 }
+
+/** A file whose text is made at promotion time from a value an earlier step returned, or from a stored value that is public by design. */
+export type GeneratedFile = Ref | VaultRef;
 
 export interface Step {
   id: string;
@@ -49,8 +57,18 @@ export interface PlanInput {
   needs: IdeaNeeds;
   /** A stack a model or person suggested; the rule may overrule a smaller one. */
   suggested?: string;
-  files: Record<string, string>;
+  /** The page's files. Each is its text, or a GeneratedFile made at promotion time (a public key, a price id, the checkout client token). */
+  files: Record<string, string | GeneratedFile>;
   workerScript: string;
+  /** For a product bought once and unlocked with a signed key: the licence service is set up with these. Needed on the static profile. */
+  licence?: {
+    productId: string;
+    /** The key's first part, e.g. "CRSV1". */
+    keyPrefix: string;
+    /** The From address on the licence email; its domain is emailDomain. */
+    mailFrom: string;
+    productName: string;
+  };
   /** The database schema, for the two hosted profiles. */
   sql?: string;
   productName?: string;
@@ -59,6 +77,8 @@ export interface PlanInput {
   zone?: string;
   /** A domain to send email from; without one no email domain is set up. */
   emailDomain?: string;
+  /** The zone on the person's Cloudflare account that emailDomain's records are added to (e.g. the parent domain of mail.example.com). */
+  emailZone?: string;
   /** Stored secrets, so a file that holds one is refused. */
   secrets?: readonly string[];
 }
@@ -77,41 +97,61 @@ export function buildPlan(i: PlanInput): Plan & { choice: StackChoice } {
   if (!NAME.test(i.name)) throw new Error("A product name is lowercase letters, digits and dashes, 3 to 40 characters.");
   const choice = chooseStack(i.needs, i.suggested);
   const stackId = choice.id;
+  if (stackId === "static-licensed" && !i.licence) throw new Error("A product on the static profile is bought once and unlocked with a key: it needs the licence settings.");
   if (stackId !== "static-licensed" && !i.sql) throw new Error(`${STACKS[stackId].label} needs a database schema (sql).`);
-  const texts = { ...i.files, "worker.js": i.workerScript, ...(i.sql ? { "schema.sql": i.sql } : {}) };
+  // the static profile keeps one thing: which payment notices were already handled
+  const sql = i.sql ?? (stackId === "static-licensed" ? PROCESSED_WEBHOOKS_SQL : undefined);
+  const generated = Object.entries(i.files).filter(([, v]) => typeof v !== "string");
+  const plain = Object.fromEntries(Object.entries(i.files).filter(([, v]) => typeof v === "string")) as Record<string, string>;
+  const texts: Record<string, string> = { ...plain, "worker.js": i.workerScript, ...(sql ? { "schema.sql": sql } : {}) };
   for (const [file, text] of Object.entries(texts)) {
     const found = scanText(text, i.secrets ?? []);
     if (found.length) throw new Error(`${file} holds ${found.join(", ")}; take it out before this is planned.`);
   }
-  const problems = [...buildProblems(stackId, i.files, i.workerScript), ...(i.sql ? schemaProblems(stackId, i.sql) : stackId === "static-licensed" ? [] : ["schema: none given."])];
+  for (const [file, v] of generated) {
+    const g = v as GeneratedFile;
+    for (const part of [g.prefix, g.suffix]) if (part && scanText(part, i.secrets ?? []).length) throw new Error(`${file} holds a secret in its text; take it out before this is planned.`);
+  }
+  const problems = [...buildProblems(stackId, plain, i.workerScript), ...(sql ? schemaProblems(stackId, sql) : ["schema: none given."])];
   if (problems.length) throw new Error(`This does not meet the security baseline:\n- ${problems.join("\n- ")}`);
   const license = `${i.name}-license`;
   const steps: Step[] = [];
   const add = (s: Step): void => void steps.push(s);
-  if (stackId === "cf-saas-lite") {
-    add({ id: "db", provider: "cloudflare", op: "d1.create", args: { name: i.name }, why: "A D1 database for the app's data" });
-    add({ id: "schema", provider: "cloudflare", op: "d1.migrate", args: { database: { $ref: "db.id" } as Ref, sql: i.sql }, why: "Create its tables" });
-  }
-  if (stackId === "pg-saas-full") {
+  if (stackId !== "pg-saas-full") {
+    add({ id: "db", provider: "cloudflare", op: "d1.create", args: { name: i.name }, why: stackId === "static-licensed" ? "A D1 database that holds only the ids of payment notices already handled" : "A D1 database for the app's data" });
+    add({ id: "schema", provider: "cloudflare", op: "d1.migrate", args: { database: { $ref: "db.id" } as Ref, sql }, why: "Create its tables" });
+  } else {
     add({ id: "db", provider: "neon", op: "project.create", args: { name: i.name }, why: "A Postgres database for the app's data" });
-    add({ id: "schema", provider: "neon", op: "migration.run", args: { project: { $ref: "db.id" } as Ref, sql: i.sql }, why: "Create its tables" });
+    add({ id: "schema", provider: "neon", op: "migration.run", args: { project: { $ref: "db.id" } as Ref, sql }, why: "Create its tables" });
+    add({ id: "approle", provider: "neon", op: "role.create", args: { project: { $ref: "db.id" } as Ref, name: "app_user" }, why: "A least-privilege role for the service (cannot bypass row-level security, owns nothing); the migration ran as the owner" });
   }
-  if (stackId === "pg-saas-full") add({ id: "approle", provider: "neon", op: "role.create", args: { project: { $ref: "db.id" } as Ref, name: "app_user" }, why: "A least-privilege role for the service (cannot bypass row-level security, owns nothing); the migration ran as the owner" });
-  add({ id: "site", provider: "cloudflare", op: "pages.deploy", args: { project: i.name, files: i.files }, why: `The page, at https://${i.name}.pages.dev` });
-  add({ id: "license", provider: "cloudflare", op: "worker.deploy", args: { name: license, script: i.workerScript, ...(stackId === "cf-saas-lite" ? { d1: { $ref: "db.id" } as Ref } : {}) }, why: `The service behind the page, at https://${license}.workers.dev` });
+  const vars = i.licence ? { PRODUCT_ID: i.licence.productId, KEY_PREFIX: i.licence.keyPrefix, PADDLE_ENV: "sandbox", MAIL_FROM: i.licence.mailFrom, PRODUCT_NAME: i.licence.productName } : undefined;
+  add({
+    id: "license",
+    provider: "cloudflare",
+    op: "worker.deploy",
+    args: { name: license, script: i.workerScript, ...(stackId !== "pg-saas-full" ? { d1: { $ref: "db.id" } as Ref } : {}), ...(vars ? { vars } : {}) },
+    why: `The service behind the page, at https://${license}.<your workers.dev address>`,
+  });
+  if (i.licence) {
+    add({ id: "licensekey", provider: "cloudflare", op: "worker.generateKeypair", args: { name: license, key: "LICENSE_SIGNING_KEY" }, why: "An Ed25519 signing key made in memory: the private half goes only into the Worker as a secret, the public half goes into the page so it can check keys offline" });
+    add({ id: "paddlekey", provider: "cloudflare", op: "worker.setSecret", args: { name: license, key: "PADDLE_API_KEY", value: { $vault: "paddle.api_key" } as VaultRef }, why: "Lets the service look up who paid (by pointer; the sandbox key)" });
+    add({ id: "resendkey", provider: "cloudflare", op: "worker.setSecret", args: { name: license, key: "RESEND_API_KEY", value: { $vault: "resend.api_key" } as VaultRef }, why: "Lets the service send the licence email (by pointer)" });
+  }
   if (stackId !== "static-licensed") add({ id: "enckey", provider: "cloudflare", op: "worker.generateSecret", args: { name: license, key: "APP_ENCRYPTION_KEY" }, why: "A random 256-bit key for encrypting third-party tokens at rest, made in memory and kept only as the Worker's secret (never stored or shown)" });
   if (stackId === "pg-saas-full") add({ id: "dburl", provider: "cloudflare", op: "worker.setSecret", args: { name: license, key: "DATABASE_URL", value: { $vault: "neon.appDbUrl:", $ref: "db.id" } as VaultRef }, why: "Give the service the app_user database address (never the owner's), by pointer" });
   add({ id: "product", provider: "paddle", op: "product.create", args: { name: i.productName ?? i.name }, why: "The product to sell, in Paddle's sandbox" });
   if (i.priceUsd !== undefined) add({ id: "price", provider: "paddle", op: "price.create", args: { product: { $ref: "product.id" } as Ref, amountUsd: i.priceUsd }, why: `Its price, $${i.priceUsd}` });
-  add({ id: "hook", provider: "paddle", op: "webhook.create", args: { url: { $ref: "license.url", suffix: "/paddle" } as Ref }, why: "Tell the service when a payment is made; Paddle's signing secret is kept in the store" });
+  add({ id: "hook", provider: "paddle", op: "webhook.create", args: { url: { $ref: "license.url", suffix: "/webhooks/paddle" } as Ref }, why: "Tell the service when a payment is made; Paddle's signing secret is kept in the store" });
   add({ id: "hooksecret", provider: "cloudflare", op: "worker.setSecret", args: { name: license, key: "PADDLE_WEBHOOK_SECRET", value: { $vault: "paddle.webhook_secret" } as VaultRef }, why: "Give the service the signing secret, by pointer, to check payments are real" });
+  add({ id: "site", provider: "cloudflare", op: "pages.deploy", args: { project: i.name, files: i.files }, why: `The page, at https://${i.name}.pages.dev (its checkout and licence files are made from the steps above)` });
   if (i.zone) {
     add({ id: "tls", provider: "cloudflare", op: "zone.setting", args: { zone: i.zone, setting: "ssl", value: "strict" }, why: `${i.zone}: Full (Strict) TLS` });
     add({ id: "https", provider: "cloudflare", op: "zone.setting", args: { zone: i.zone, setting: "always_use_https", value: "on" }, why: `${i.zone}: Always Use HTTPS` });
   }
   if (i.emailDomain) {
-    add({ id: "mail", provider: "resend", op: "domain.verify", args: { domain: i.emailDomain }, why: `Send licence emails from ${i.emailDomain}` });
-    add({ id: "maildns", provider: "cloudflare", op: "dns.add", args: { zone: i.emailDomain }, each: "mail.records", why: "Add the records that prove the email domain" });
+    add({ id: "mail", provider: "resend", op: "domain.verify", args: { domain: i.emailDomain }, why: `Send licence emails from ${i.emailDomain} (it stays pending until its DNS records are visible)` });
+    add({ id: "maildns", provider: "cloudflare", op: "dns.add", args: { zone: i.emailZone ?? i.emailDomain }, each: "mail.records", why: "Add the records that prove the email domain" });
   }
   const body = { version: 1 as const, name: i.name, stackId, target: "staging" as const, reason: choice.reason, steps };
   return { ...body, hash: planHash(body), choice };
@@ -126,7 +166,7 @@ function fill(v: unknown, done: Record<string, unknown>, dry: boolean): unknown 
     if (typeof o.$ref === "string" && !("$vault" in o)) {
       const got = dry ? `<${o.$ref}>` : pathGet(done, o.$ref);
       if (got === undefined) throw new Error(`${o.$ref} was not returned by an earlier step.`);
-      return `${String(got)}${typeof o.suffix === "string" ? o.suffix : ""}`;
+      return `${typeof o.prefix === "string" ? o.prefix : ""}${String(got)}${typeof o.suffix === "string" ? o.suffix : ""}`;
     }
     if (typeof o.$vault === "string") {
       let key = o.$vault;
@@ -135,7 +175,7 @@ function fill(v: unknown, done: Record<string, unknown>, dry: boolean): unknown 
         if (got === undefined) throw new Error(`${o.$ref} was not returned by an earlier step.`);
         key += String(got);
       }
-      return dry ? `[secret ${key}]` : { $vault: key };
+      return dry ? `${typeof o.prefix === "string" ? o.prefix : ""}[secret ${key}]${typeof o.suffix === "string" ? o.suffix : ""}` : { $vault: key, ...(typeof o.prefix === "string" ? { prefix: o.prefix } : {}), ...(typeof o.suffix === "string" ? { suffix: o.suffix } : {}) };
     }
     return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, fill(x, done, dry)]));
   }
