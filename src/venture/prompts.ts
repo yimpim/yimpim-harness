@@ -242,16 +242,15 @@ export const saasBuildRules = (moat: string, tracking = false): string =>
   "The README says this is the front end of a hosted app and how to preview the demo sandbox. The server-side value to show is: " + moat + " ";
 
 /**
- * What a licensed tool must be built as. A free page anyone can copy contradicts a license price, so the build contains the commercial
- * protection itself: a capped preview, a key bound to a company or dealer ID, and a sample key so an evaluator can see it unlock.
+ * What a licensed tool's proof of concept is: the working core utility, open. It is not a mock of its own paywall. Payment, the licence key and the pricing section are added
+ * later, only to a build that passed review, by the studio's packager, which binds them to whatever the build marked with data-paid. So a proof of concept spends nothing on
+ * licensing screens and can be judged on the tool itself.
  */
-export const licensedBuildRules = (pricing: string, moat: string): string =>
-  "THIS IS A LICENSED TOOL (monetizationModel licensed_tool), sold as a one-time or yearly license, never as a monthly subscription: do not write 'per month', 'monthly', 'subscription' or cloud pricing anywhere. " +
-  "A page anyone can copy for free contradicts a license price, so build the commercial protection and demonstrate it: " +
-  "a free preview mode that works on at most 5 rows (say the cap on the page) and blocks the full batch export; " +
-  "a License Key Unlock Gate with fields for a Company or Dealer ID and a license key, and a deterministic offline verifier, a function named verifyLicense that checks the key against the ID (a documented checksum), that unlocks the full batch export only when the key matches the ID; " +
-  "a 'Try Sample License Key' button that fills in a sample ID and a valid key so an evaluator can see the unlock; and a visible locked or unlocked state. " +
-  "The landing page prices the license as " + pricing + " and says what the key unlocks. The anti-sharing design is: " + moat + " ";
+export const licensedBuildRules = (_pricing: string, moat: string): string =>
+  "THIS IS A TOOL THAT WILL BE SOLD LATER AS A ONE-TIME OR YEARLY LICENSE (monetizationModel licensed_tool), but this build is the OPEN PROOF OF CONCEPT: build the whole working core utility so that a person can use all of it and judge it. " +
+  "Do NOT build any paywall of your own: no pricing section or price anywhere on the page, no buy or checkout button, no licence, unlock, activation or sign-in form, no Company or Dealer ID field, no sample key, no capped or watermarked free preview, and no code that checks a key. Payment and licensing are added later by another step. " +
+  "Instead, mark the one or two controls that would be the paid feature (for example the full or batch export, or the premium action) with the attribute data-paid=\"<short-name>\" on the element itself, and say in the README, in one line, which feature that is and why it is worth paying for. " +
+  "Never write 'per month', 'monthly' or 'subscription' anywhere. The reason a person would pay for it later is: " + moat + " ";
 
 /** The Build Judge's hard rule: copy and price must agree with how the product works. Given to the builder, and checked again on the finished build. */
 /**
@@ -261,7 +260,7 @@ export const licensedBuildRules = (pricing: string, moat: string): string =>
 export const buildJudgeRubric = (tracking = false): string =>
   "Build Judge rule, a hard failure on every build: the pricing and the landing copy must not contradict the technical architecture. " +
   "Fail a saas build that says or shows that it runs offline, from a local folder, or with no account or internet, or that lacks the hosted-app parts (a workspace and account header, " + (tracking ? "a rules or schema sync badge with a version, an audit log, " : "") + "a backend API boundary, an Interactive Demo Sandbox toggle). " +
-  "Fail a licensed-tool build that is priced or described as a monthly subscription, or that lacks the license gate (a capped free preview, a Company or Dealer ID with a license key checked by verifyLicense, a Try Sample License Key button, and a full export that stays blocked until the key unlocks it).";
+  "Fail a licensed-tool build that is priced or described as a monthly subscription, that builds its own paywall (a price or pricing section, a buy button, a licence or unlock form, a Company or Dealer ID, a sample key, a capped or watermarked preview, a function that checks a key), or that does not mark its paid feature with a data-paid attribute.";
 export const BUILD_JUDGE_RUBRIC = buildJudgeRubric(false);
 
 const modelRules = (i: Idea): string => (i.monetizationModel === "saas" ? saasBuildRules(i.valueMoat, needsRuleTracking(i)) : licensedBuildRules(i.pricing, i.valueMoat));

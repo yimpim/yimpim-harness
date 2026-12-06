@@ -4,8 +4,8 @@ The studio takes a proof-of-concept that passed review and puts it on real servi
 
 ## The two stages
 
-1. **Stage 1, the proof of concept.** A venture build stays light: no payments, no licence code. The only extra rule the builder follows is *page hygiene* (see below), so a winner never needs refactoring.
-2. **Stage 2, monetize winners only.** `yimpim studio plan <product-dir>` packages a clean proof of concept: it reads the folder's `studio.json`, wires in the standard licence layer, checks the result against the security baseline, describes every step as a dry run, and prints a **plan hash**. Nothing outward happens until the person approves that exact hash.
+1. **Stage 1, the proof of concept.** The working core utility, built openly so it can be judged on its merits. A proof of concept never carries its own paywall: no pricing section, buy button, licence or unlock form, sample key, capped or watermarked preview, or key-checking code (the Build Judge fails a licensed-tool build that has any). Instead the builder marks the control that would be the paid feature (the full export, the premium action) with `data-paid="<name>"` and says which in the README. It also follows *page hygiene* (below), so a winner never needs refactoring.
+2. **Stage 2, monetize winners only.** `yimpim studio plan <product-dir>` is the sole owner of the pricing section, the Paddle checkout button and the `CRSV1` unlock form. It packages a clean proof of concept: it reads the folder's `studio.json`, wires in the standard licence layer, checks the result against the security baseline, describes every step as a dry run, and prints a **plan hash**. Nothing outward happens until the person approves that exact hash.
 
 ```
 yimpim studio status                      accounts connected, secrets file private, sandbox only
@@ -43,11 +43,13 @@ The secrets file is `{ "<service>": { "<key>": "<value>" } }`, kept in the home 
   "licence": { "keyPrefix": "MYPR1", "mailFromName": "My Product", "mailFromLocal": "licence" },
   "brand": { "accent": "#0a7d5a" },
   "triggers": ["#my-own-buy-button"],
-  "lock": [{ "selector": "#export-all", "mode": "disable" }]
+  "lock": [{ "selector": "[data-paid]", "mode": "disable" }]
 }
 ```
 
-Required: `name`, `productName`, `priceUsd`, `email.domain`. Email colours come from `brand`, else from the product's `design-system/tokens.css` (`--color-accent`, `--color-background`, ...), else a neutral look. `lock` hides or dims parts of the page until licensed. The layer sets `data-licensed="true"|"false"` on `<html>`, fires a `yimpim:licence` event and offers `window.YimpimMonetize.isLicensed()`, so the product's own code can gate features too.
+Required: `name`, `productName`, `priceUsd`, `email.domain`. Email colours come from `brand`, else from the product's `design-system/tokens.css` (`--color-accent`, `--color-background`, ...), else a neutral look. `lock` hides or dims parts of the page until licensed; point it at the proof of concept's `data-paid` controls (for example `[data-paid]`).
+
+**An older proof of concept with its own gate** (built before the rule above) is refused, with the elements it found listed, so two unlock forms never sit side by side. Nothing is guessed: name what to take out in `studio.json` with `"replace_gate": { "remove": ["#license-gate", "#pricing"] }` (element ids; the element and everything inside it is removed from the packaged page, never from the product folder). A leftover pricing or checkout section only warns, and so does a script that still refers to a removed id. The layer sets `data-licensed="true"|"false"` on `<html>`, fires a `yimpim:licence` event and offers `window.YimpimMonetize.isLicensed()`, so the product's own code can gate features too.
 
 ## What the packager does
 

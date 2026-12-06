@@ -264,3 +264,54 @@ test("two ventures cannot take the same name: the first folder keeps it and anot
   assert.equal(r.claim("other-name", b), undefined);
   assert.equal(r.owner("plot-tidy")!.dir, path.resolve(a));
 });
+
+const GATE_HTML = '<!doctype html><html><head><meta charset="utf-8"><title>Old</title><link rel="stylesheet" href="css/style.css"></head><body><main><button id="export-all">Export all</button>' +
+  '<section id="pricing"><h2>Pricing</h2><div class="card"><p>$79 one-time</p><button id="checkout-trigger">Get the licence</button></div></section>' +
+  '<section id="license-gate"><form id="license-form"><div class="field"><label>Company ID</label><input id="company-id" name="company-id"></div><div class="field"><label>Key</label><input id="license-key" name="license-key"></div><button>Unlock</button></form></section>' +
+  '</main><script src="js/app.js"></script></body></html>';
+
+test("a proof of concept that has its own licence form is refused, with what was found listed, until studio.json names what to take out; nothing is guessed", () => {
+  const dir = poc({ html: GATE_HTML });
+  assert.throws(() => packageProduct(dir), (e: Error) => /the page has its own licence form \(<form id="license-form">\)/.test(e.message) && /\("replace_gate"|"replace_gate": \{ "remove": \["#license-form"\] \}/.test(e.message) && /Nothing is removed unless you list it/.test(e.message));
+  // naming only the form is not enough: the container it sits in is still a licence gate, and is named in the next refusal
+  const partial = poc({ html: GATE_HTML, manifest: { ...MANIFEST, replace_gate: { remove: ["#license-form"] } } });
+  assert.throws(() => packageProduct(partial), /the page has its own licence form \(<section id=\"license-gate\">\)/);
+  const whole = poc({ html: GATE_HTML, manifest: { ...MANIFEST, replace_gate: { remove: ["#license-gate"] } } });
+  const warned = packageProduct(whole).warnings.join("\n");
+  assert.match(warned, /pricing or checkout section of its own/, "a leftover pricing section is a warning, not a guess");
+  assert.equal(fs.readFileSync(path.join(whole, "index.html"), "utf8"), GATE_HTML, "the product's own page is still not edited");
+});
+
+test("replace_gate removes exactly the elements named, with their contents and nesting, and leaves the studio's section as the only licence form", () => {
+  const dir = poc({ html: GATE_HTML, manifest: { ...MANIFEST, replace_gate: { remove: ["#license-gate", "#pricing"] } } });
+  put(dir, "js/app.js", 'var gate = document.getElementById("license-gate"); if (gate) { gate.hidden = false; }\nfetch("data/items.json");');
+  const p = packageProduct(dir);
+  const html = p.files["index.html"] as string;
+  assert.ok(!/license-form|company-id|license-key|id="pricing"|\$79 one-time|checkout-trigger/.test(html), "gate and pricing are gone");
+  assert.ok(html.includes('id="export-all"'), "the product's own control stays");
+  assert.equal(html.split('id="yp-unlock-form"').length - 1, 1, "one licence form, the studio's");
+  assert.match(p.warnings.join("\n"), /js\/app\.js still refers to #license-gate, which was removed/);
+  // what was named but is not there, and a bad selector, are refused
+  assert.throws(() => packageProduct(poc({ html: GATE_HTML, manifest: { ...MANIFEST, replace_gate: { remove: ["#license-gate", "#pricing", "#nope"] } } })), /replace_gate: #nope is not in index\.html/);
+  assert.throws(() => readManifest(poc({ manifest: { ...MANIFEST, replace_gate: { remove: [".gate", "license-gate"] } } })), /replace_gate\.remove entries are element ids/);
+  // a clean page has nothing to detect and needs no replace_gate
+  assert.doesNotThrow(() => packageProduct(poc()));
+});
+
+test("the gate detector and the element remover on their own: key inputs, gate containers, pricing sections; void tags, nesting and same-name siblings", async () => {
+  const { detectOwnGate, removeById } = await import("../src/studio/package.js");
+  const found = detectOwnGate(GATE_HTML);
+  assert.deepEqual(found.map((g) => `${g.kind}: ${g.where}`).sort(), ['licence form: <div id="license-gate">'.replace("div", "section"), 'licence form: <form id="license-form">', 'licence form: <input id="company-id">', 'licence form: <input id="license-key">', 'pricing section: <section id="pricing">'].sort());
+  assert.deepEqual(detectOwnGate('<main><input id="q" placeholder="Search"><section id="plates"></section></main>'), []);
+  assert.equal(removeById('<p>a</p><input id="x" type="text"><p>b</p>', "x"), "<p>a</p><p>b</p>");
+  assert.equal(removeById('<div id="a"><div><div>in</div></div></div><div id="b">keep</div>', "a"), '<div id="b">keep</div>');
+  assert.equal(removeById('<div id="b">keep</div>', "a"), null);
+  assert.equal(removeById('<div id="a"><div>unclosed', "a"), null, "an element that does not close is not guessed at");
+});
+
+test("with no lock list, the controls the proof of concept marked data-paid are locked until licensed", () => {
+  const marked = poc({ html: '<!doctype html><html><head></head><body><button id="export" data-paid="full-export">Export all</button></body></html>', manifest: { name: "plot-tidy", productName: "Plot Tidy", priceUsd: 49, email: { domain: "mail.example.test" } } });
+  assert.match(packageProduct(marked).files["yimpim-monetize.css"] as string, /html:not\(\[data-licensed="true"\]\) \[data-paid\] \{ opacity: 0\.5; pointer-events: none; \}/);
+  const unmarked = poc({ manifest: { name: "plot-tidy", productName: "Plot Tidy", priceUsd: 49, email: { domain: "mail.example.test" } } });
+  assert.ok(!/\[data-paid\]/.test(packageProduct(unmarked).files["yimpim-monetize.css"] as string));
+});

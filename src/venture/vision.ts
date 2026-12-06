@@ -238,6 +238,8 @@ export interface VisionDeps {
   vision(o: { system: string; user: string; images: string[]; reason: string }): Promise<string>;
   /** The one targeted fix pass: run the builder with this task. */
   fix(o: { task: string }): Promise<{ ok: boolean; spent: number }>;
+  /** Things a person already knows are wrong: they go into the one fix pass together with what is found. */
+  extra?: Issue[];
   /** Whether there is money for the fix. */
   canAfford?(): boolean;
   log(line: string): void;
@@ -279,7 +281,8 @@ export async function visionPolish(dir: string, name: string, deps: VisionDeps):
     // the model's issues first, then what the measurement found that it did not say
     return [...seen, ...c.geometry.filter((g) => !seen.some((s) => same(s, g)))].slice(0, 8);
   };
-  const before = await look(first, "vision check of the finished page");
+  const found = await look(first, "vision check of the finished page");
+  const before = [...(deps.extra ?? []), ...found.filter((f) => !(deps.extra ?? []).some((e) => same(e, f)))];
   const shots = { before: first.shots.map((s) => s.file), after: [] as string[] };
   if (before.length === 0) {
     deps.log(`[VENTURE] ${name}: the vision check found nothing to fix.`);

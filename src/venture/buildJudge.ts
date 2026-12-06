@@ -55,6 +55,25 @@ const SUBSCRIPTION_WORD = /(?<!no |not a |not |non-|never a )subscription/i;
 
 const has = (text: string, re: RegExp): boolean => re.test(text);
 
+/** What a proof of concept must not carry: a price or pricing section, a buy button, a licence or unlock form, a sample key, a capped or watermarked preview. */
+const OWN_PAYWALL = new RegExp(
+  [
+    "(licen[sc]e|activation)[ _-]?key",
+    "company or dealer id",
+    "try sample licen[sc]e",
+    "unlock (the |your )?(gate|full|export|tool|licen[sc]e)",
+    "(get|buy|purchase|buy now|buy the)[^<>]{0,16}licen[sc]e",
+    "one-time[^<>]{0,16}licen[sc]e",
+    "licen[sc]e[^<>]{0,24}(one-time|per seat|per workstation)",
+    "(free )?preview mode",
+    "free preview[^<>]{0,40}(capped|limited|first|only|up to)",
+    "(capped|limited) (at|to)[^<>]{0,12}\\d+[^<>]{0,24}(preview|free)",
+    "(id|class)\\s*=\\s*[\"'][^\"']*(pricing|paywall|licen[sc]e-gate|unlock-gate|checkout)[^\"']*[\"']",
+    "\\bper seat\\b",
+  ].join("|"),
+  "i",
+);
+
 /** A free preview with a number on what it handles, in whatever the product works on ("3 paths", "5 pages", "10 files"): a count of anything but time, money or a size. */
 const COUNTED = String.raw`(?<![$\d.,])\b\d+\s*(?!(?:days?|weeks?|months?|years?|hours?|hrs?|minutes?|mins?|seconds?|secs?|px|pt|mm|cm|kb|mb|gb|usd|eur|percent|x)\b)[a-z]{3,}`;
 const CAPPED_PREVIEW = new RegExp("(preview|trial|free)[^<]{0,80}" + COUNTED + "|" + COUNTED + "[^<]{0,80}(preview|trial|free)", "i");
@@ -102,11 +121,8 @@ export function judgeChecks(model: Idea["monetizationModel"], site: Site, tracki
   const subscription = !monthly && SUBSCRIPTION_WORD.test(copy);
   return [
     check("no_monthly", "No monthly pricing", !monthly && !subscription, monthly ? "The copy prices or describes a monthly charge, but a licensed tool is sold as a one-time or yearly license. Remove the monthly wording." : "The copy calls it a subscription, but a licensed tool is sold as a license. Say license."),
-    check("verify_license", "License verifier", has(site.scripts + site.page, /verifyLicense/), "Add a deterministic offline verifier named verifyLicense that checks the license key against the Company or Dealer ID."),
-    check("dealer_id", "Company / Dealer ID", has(site.page, /(company|dealer|organi[sz]ation)[^<]{0,20}id/i), "Add a Company or Dealer ID field that the license key is tied to."),
-    check("sample_key", "Sample key button", has(site.page, /try sample licen[sc]e key/i), "Add a 'Try Sample License Key' button that fills in a sample ID and a valid key."),
-    check("capped_preview", "Capped free preview", has(site.page, CAPPED_PREVIEW), "Add a free preview mode capped at a small number of items (rows, paths, files, pages, whatever the product works on) and say the cap on the page."),
-    check("export_gated", "Export gated by key", has(site.all, /export/i) && has(site.scripts, /(licen[sc]e|unlocked|isUnlocked|verified)/i), "Keep the full batch export blocked until a valid license key unlocks it."),
+    check("no_own_paywall", "No paywall of its own", !OWN_PAYWALL.test(site.page) && !/verifyLicense|isUnlocked|licen[sc]e[_-]?key/i.test(site.scripts), "This is the open proof of concept: remove its own paywall (the price or pricing section, the buy button, the licence or unlock form, the Company or Dealer ID, the sample key, the capped or watermarked preview, and any code that checks a key). Payment and licensing are added later by another step."),
+    check("paid_marked", "Paid feature marked", has(site.page + site.scripts, /data-paid\s*=/i), "Mark the control that would be the paid feature (the full export, the premium action) with a data-paid=\"<short-name>\" attribute on the element, so a later step can gate it without editing the page."),
   ];
 }
 

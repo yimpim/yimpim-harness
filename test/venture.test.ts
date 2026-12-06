@@ -1880,9 +1880,10 @@ import { BUILD_JUDGE_RUBRIC, buildJudgeRubric, buildTask, fixTask, GENERATE_SYST
 
 const SAAS_PAGE = `<header>Workspace: Acme Dealers · Account: demo@acme</header><span>Rules v2026.12 · synced</span>
 <label><input type="checkbox" checked> Interactive Demo Sandbox</label><section id="audit">Audit log kept by the server</section><script src="api.js"></script>`;
-const LICENSED_PAGE = `<h1>Batch Tool</h1><p>License $99 one-time. Free preview: first 5 rows only.</p><label>Dealer ID <input></label><label>License key <input></label>
+const LICENSED_PAGE = `<h1>Batch Tool</h1><button id="export" data-paid="full-export">Export all rows</button>`;
+const PAYWALLED_PAGE = `<h1>Batch Tool</h1><p>License $99 one-time. Free preview: first 5 rows only.</p><label>Dealer ID <input></label><label>License key <input></label>
 <button>Try Sample License Key</button><button id="export">Export all rows</button>`;
-const LICENSED_JS = `function verifyLicense(dealerId, key) { return checksum(dealerId) === key; } let unlocked = false; function exportAll() { if (!unlocked) return; }`;
+const PAYWALLED_JS = `function verifyLicense(dealerId, key) { return checksum(dealerId) === key; } let unlocked = false; function exportAll() { if (!unlocked) return; }`;
 const site = (page: string, scripts = "", readme = "") => ({ all: page + scripts + readme, page, scripts, readme });
 const saasIdea = (over: Partial<Idea> = {}): Idea => ({ ...idea("Filer"), monetizationModel: "saas", valueMoat: "live schema updates and filing through the regulator's API", pricing: "$29/month", ...over });
 
@@ -1961,10 +1962,10 @@ test("the inventor, the judges, the builder and the launch writer are all told t
   assert.ok(!/THIS IS A LICENSED TOOL/.test(saas) && !/fills in a sample ID/.test(saas));
 
   const lic = buildTask(saasIdea({ monetizationModel: "licensed_tool", pricing: "$99 one-time", valueMoat: "preview capped at 5 rows; license key tied to a dealer ID" }));
-  assert.match(lic, /never as a monthly subscription/);
-  assert.match(lic, /free preview mode that works on at most 5 rows/);
-  assert.match(lic, /Company or Dealer ID[^]*verifyLicense[^]*'Try Sample License Key' button/);
-  assert.match(lic, /prices the license as \$99 one-time/);
+  assert.match(lic, /OPEN PROOF OF CONCEPT/);
+  assert.match(lic, /Do NOT build any paywall of your own[^]*no pricing section[^]*no licence, unlock, activation or sign-in form[^]*no sample key/);
+  assert.match(lic, /data-paid=/);
+  assert.doesNotMatch(lic, /Try Sample License Key|prices the license/);
   assert.ok(saas.includes(buildJudgeRubric(true)), "the builder is told the rule it will be judged by");
   assert.ok(lic.includes(BUILD_JUDGE_RUBRIC) && plainSaas.includes(BUILD_JUDGE_RUBRIC), "and, with no rules to track, the plain rule");
   assert.ok(!/audit log/.test(BUILD_JUDGE_RUBRIC));
@@ -1986,14 +1987,17 @@ test("the Build Judge fails copy and price that contradict how the product works
   for (const part of [/version badge/, /audit log/]) assert.match(tracked, part);
   assert.equal(judgeSite("saas", site("", "")).ok, false, "no page at all fails");
   // licensed tool
-  assert.equal(judgeSite("licensed_tool", site(LICENSED_PAGE, LICENSED_JS, "A one-time license; no subscription.")).ok, true);
-  const free = judgeSite("licensed_tool", site("<h1>Batch Tool</h1><p>$99 one-time</p><button>Export</button>", "function run(){}"));
+  assert.equal(judgeSite("licensed_tool", site(LICENSED_PAGE, "function run(){}", "An open tool; the full export is the paid feature.")).ok, true);
+  const free = judgeSite("licensed_tool", site("<h1>Batch Tool</h1><button>Export</button>", "function run(){}"));
   assert.equal(free.ok, false);
-  for (const part of [/verifyLicense/, /Company or Dealer ID/, /Try Sample License Key/, /preview mode capped/, /export blocked/]) assert.match(free.issues.join("\n"), part);
-  const monthly = judgeSite("licensed_tool", site(LICENSED_PAGE + "<p>Only $19/month per seat</p>", LICENSED_JS));
+  assert.match(free.issues.join("\n"), /data-paid/);
+  const walled = judgeSite("licensed_tool", site(PAYWALLED_PAGE, PAYWALLED_JS));
+  assert.equal(walled.ok, false);
+  assert.match(walled.issues.join("\n"), /remove its own paywall/);
+  const monthly = judgeSite("licensed_tool", site(LICENSED_PAGE + "<p>Only $19/month per seat</p>", "function run(){}"));
   assert.equal(monthly.ok, false);
   assert.match(monthly.issues.join("\n"), /monthly charge[^]*one-time or yearly/);
-  const sub = judgeSite("licensed_tool", site(LICENSED_PAGE + "<p>Your subscription unlocks it</p>", LICENSED_JS));
+  const sub = judgeSite("licensed_tool", site(LICENSED_PAGE + "<p>Your subscription unlocks it</p>", "function run(){}"));
   assert.match(sub.issues.join("\n"), /calls it a subscription/);
 });
 

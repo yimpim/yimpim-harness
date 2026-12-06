@@ -30,6 +30,11 @@ export interface Manifest {
   triggers?: string[];
   /** Parts of the page to hide or dim until licensed. */
   lock?: { selector: string; mode?: "hide" | "disable" }[];
+  /**
+   * For an older proof of concept that built its own licence gate or pricing section: the elements to take out, by id ("#license-gate"), so the studio's one licence section is the
+   * only one. The packager never guesses what to delete: without this, a page that has a licence form is refused and the elements it found are listed.
+   */
+  replace_gate?: { remove: string[] };
 }
 
 const NAME = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
@@ -61,6 +66,7 @@ export function readManifest(dir: string): Manifest {
   if (m.licence?.mailFromLocal !== undefined && !/^[a-z0-9._-]{1,40}$/i.test(m.licence.mailFromLocal)) bad.push("licence.mailFromLocal must be the part before the @ (letters, digits, . _ -)");
   if (m.licence?.mailFromName !== undefined && !/^[^<>"\r\n]{1,60}$/.test(m.licence.mailFromName)) bad.push("licence.mailFromName must be plain text without < > or quotes");
   for (const s of [...(m.triggers ?? []), ...(m.lock ?? []).map((l) => l.selector)]) if (typeof s !== "string" || !validSelector(s)) bad.push(`"${String(s)}" is not a plain CSS selector`);
+  for (const r of m.replace_gate?.remove ?? []) if (typeof r !== "string" || !/^#[A-Za-z][A-Za-z0-9_-]{0,60}$/.test(r)) bad.push(`replace_gate.remove entries are element ids like "#license-gate" (got "${String(r)}")`);
   for (const l of m.lock ?? []) if (l.mode !== undefined && l.mode !== "hide" && l.mode !== "disable") bad.push(`lock mode must be "hide" or "disable" (got "${String(l.mode)}")`);
   try {
     checkBrand(m.brand);
@@ -153,6 +159,63 @@ export function collectBundle(dir: string, entry: string): { files: Record<strin
   return { files, problems };
 }
 
+// ---- a proof of concept's own paywall ---------------------------------------------------------------------------------------------------------------------------
+
+export interface OwnGate {
+  kind: "licence form" | "pricing section";
+  /** What was found, for the person: the tag and its id or class. */
+  where: string;
+  /** Its id, when it has one (so replace_gate can name it). */
+  id?: string;
+}
+
+const attr = (tag: string, name: string): string => new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, "i").exec(tag)?.[1] ?? "";
+const GATE_WORDS = /licen[sc]e|unlock|activation|serial[ -_]?(number|key)|dealer|company-?id/i;
+const PRICING_WORDS = /pricing|paywall|checkout|buy-?now/i;
+
+/** The licence forms, key inputs and pricing sections a page already has. Read from the markup only. */
+export function detectOwnGate(html: string): OwnGate[] {
+  const out: OwnGate[] = [];
+  const seen = new Set<string>();
+  const add = (g: OwnGate): void => {
+    const k = `${g.kind}:${g.where}`;
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push(g);
+    }
+  };
+  for (const m of html.matchAll(/<(input|textarea|form|section|div|aside|dialog)\b[^>]*>/gi)) {
+    const tag = m[0];
+    const name = m[1]!.toLowerCase();
+    const id = attr(tag, "id");
+    const label = `${id} ${attr(tag, "class")} ${attr(tag, "name")} ${attr(tag, "placeholder")} ${attr(tag, "aria-label")} ${attr(tag, "data-pattern")}`;
+    const where = `<${name}${id ? ` id="${id}"` : attr(tag, "class") ? ` class="${attr(tag, "class").split(/\s+/)[0]}"` : ""}>`;
+    if (/^(input|textarea|form)$/.test(name) && GATE_WORDS.test(label)) add({ kind: "licence form", where, ...(id ? { id } : {}) });
+    else if (/^(section|div|aside|dialog)$/.test(name) && /licen[sc]e-?(gate|form|card)|unlock-?gate|paywall/i.test(label)) add({ kind: "licence form", where, ...(id ? { id } : {}) });
+    else if (/^(section|div|aside|dialog)$/.test(name) && PRICING_WORDS.test(`${id} ${attr(tag, "class")}`)) add({ kind: "pricing section", where, ...(id ? { id } : {}) });
+  }
+  return out;
+}
+
+const VOID = new Set(["input", "br", "img", "hr", "meta", "link"]);
+
+/** Takes the element with this id out of the page, with everything inside it. Returns null when there is no such element. */
+export function removeById(html: string, id: string): string | null {
+  const start = new RegExp(`<([a-z][a-z0-9]*)\\b[^>]*\\sid\\s*=\\s*["']${id.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")}["'][^>]*>`, "i").exec(html);
+  if (!start) return null;
+  const tag = start[1]!.toLowerCase();
+  const from = start.index;
+  if (VOID.has(tag) || start[0].endsWith("/>")) return html.slice(0, from) + html.slice(from + start[0].length);
+  const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi");
+  re.lastIndex = from + start[0].length;
+  let depth = 1;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    depth += m[1] ? -1 : m[0].endsWith("/>") ? 0 : 1;
+    if (depth === 0) return html.slice(0, from) + html.slice(m.index + m[0].length);
+  }
+  return null;
+}
+
 /** Puts the licence section and its scripts into a page. A page that already has them is left as it is. */
 export function injectMonetization(html: string, o: MonetizeOptions): string {
   if (html.includes(MONETIZE_MARKER)) return html;
@@ -193,6 +256,27 @@ export function packageProduct(dir: string): Packaged {
   const { files: found, problems } = collectBundle(dir, entry);
   const h = hygiene(found);
   const all = [...problems, ...h.errors];
+  // A page that already carries its own licence form or pricing: the studio's section is the only one, and what to remove is named by the person, never guessed.
+  const gateWarnings: string[] = [];
+  if (found[entry] !== undefined && !found[entry]!.includes(MONETIZE_MARKER)) {
+    let page = found[entry]!;
+    const removes = manifest.replace_gate?.remove ?? [];
+    for (const r of removes) {
+      const next = removeById(page, r.slice(1));
+      if (next === null) all.push(`replace_gate: ${r} is not in ${entry}.`);
+      else page = next;
+    }
+    found[entry] = page;
+    for (const g of detectOwnGate(page)) {
+      if (g.kind === "licence form") all.push(`${entry}: the page has its own licence form (${g.where}). The studio adds the only one, so two would sit side by side. Name what to take out in studio.json: "replace_gate": { "remove": [${g.id ? `"#${g.id}"` : '"#<the id of its container>"'}] }. Nothing is removed unless you list it.`);
+      else gateWarnings.push(`${entry}: the page has a pricing or checkout section of its own (${g.where}). It will sit beside the studio's licence section; list it in replace_gate.remove to take it out.`);
+    }
+    for (const r of removes) {
+      const id = r.slice(1);
+      const users = Object.entries(found).filter(([f, t]) => /[.]m?js$/i.test(f) && new RegExp(`["'#]${id.replace(/[-]/g, "[-]")}["']?`).test(t)).map(([f]) => f);
+      if (users.length) gateWarnings.push(`${users.join(", ")} still refers to ${r}, which was removed: check that it copes with the element being missing.`);
+    }
+  }
   if (all.length) throw new Error(`${dir} is not ready to package:\n- ${all.join("\n- ")}`);
   const keyPrefix = manifest.licence?.keyPrefix ?? `${manifest.name.replace(/[^a-z0-9]/g, "").slice(0, 4).toUpperCase().padEnd(2, "X")}1`;
   const fromName = manifest.licence?.mailFromName ?? manifest.productName.replace(/[<>"\r\n]/g, "");
@@ -203,9 +287,10 @@ export function packageProduct(dir: string): Packaged {
     productName: manifest.productName,
     price,
     triggers: manifest.triggers ?? [],
-    lock: (manifest.lock ?? []).map((l) => ({ selector: l.selector, mode: l.mode ?? "disable" })),
+    // no lock list: the proof of concept's own data-paid marks (the controls its builder said would be the paid feature) are locked until licensed
+    lock: (manifest.lock ?? (Object.values(found).some((t) => /data-paid\s*=/.test(t)) ? [{ selector: "[data-paid]", mode: "disable" as const }] : [])).map((l) => ({ selector: l.selector, mode: l.mode ?? "disable" })),
   };
-  const warnings = [...h.warnings];
+  const warnings = [...h.warnings, ...gateWarnings];
   const left: string[] = [];
   const files: Record<string, string | GeneratedFile> = { ...found };
   files[entry] = injectMonetization(found[entry]!, options);

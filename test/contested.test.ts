@@ -8,11 +8,11 @@ import { judgeChecks, readSite } from "../src/venture/buildJudge.js";
 import { contestedFindings, removeNotes, resolvedClaim } from "../src/venture/contested.js";
 
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), "contested-"));
-const capped = (page: string): boolean => judgeChecks("licensed_tool", { all: page, page, scripts: "", readme: "" }).find((c) => c.id === "capped_preview")!.ok;
+const paywalled = (page: string): boolean => !judgeChecks("licensed_tool", { all: page, page, scripts: "", readme: "" }).find((c) => c.id === "no_own_paywall")!.ok;
 
-test("a capped preview is any count of anything the product works on, but not a trial length, a price or a size", () => {
-  for (const ok of ["Free preview: first 3 paths", "Free export is limited to 5 pages", "Try it free with up to 10 files", "3 items per job in the free trial", "Preview mode: 20 rows", "Free preview capped at 3 low-res path elements"]) assert.equal(capped(ok), true, ok);
-  for (const no of ["Free 14-day trial", "Free preview, then $79 one-time", "Free for 30 days", "Free preview of 2 MB files", "Free trial, 100% of features", "Free preview of the cleaner"]) assert.equal(capped(no), false, no);
+test("a proof of concept with a paywall of its own is caught, and an open tool that merely uses the words is not", () => {
+  for (const yes of ["Free preview: first 3 paths", "Preview mode: 20 rows", "<h2>Unlock the gate</h2>", "<label>License Key <input></label>", "Company or Dealer ID", "Try Sample License Key", "<button>Get the licence · $79</button>", "A one-time perpetual licence", "<section id=\"pricing\">x</section>", "<div class=\"paywall\">", "Free preview capped at 5 rows"]) assert.equal(paywalled(yes), true, yes);
+  for (const no of ["<h1>Batch Tool</h1><button data-paid=\"full-export\">Export all</button>", "Free for everyone while we test it", "Your key results are shown below", "Press the unlock button on the safe to open it in the game", "Load a sample job", "Free 14-day trial of nothing", "Export every plate"]) assert.equal(paywalled(no), false, no);
 });
 
 test("the judge reads the product, not what is written about it afterwards", () => {
