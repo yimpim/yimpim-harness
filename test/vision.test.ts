@@ -164,3 +164,25 @@ test("in a real browser: a page with a grid that ends on one card, a text squeez
   assert.match(text, /phone: The page is \d+px wider than the phone window/);
   assert.doesNotMatch(text, /desktop: The page is .* wider/, "the wide block fits a 1280 window");
 });
+
+const clean = { overflow: 0, broken: [], empty: [], grids: [], squeezed: [] };
+
+test("layout lessons: a floating pill nav, an empty footer, a tall phone canvas, unbalanced panes and uneven strips are all measured", () => {
+  const bad = { ...clean, vw: 1280, vh: 800, header: { width: 640, top: 16, floating: true, rows: 2, span: 600 }, footer: { text: 0, links: 0 }, panes: [{ id: ".bench", min: 400, max: 1100 }], unequal: [{ id: ".proof", min: 40, max: 80 }] };
+  const d = geometryIssues("desktop", bad).map((i) => i.finding).join(" | ");
+  assert.match(d, /floating or narrow pill/);
+  assert.match(d, /second row/);
+  assert.match(d, /footer is empty/);
+  assert.match(d, /1100px tall/);
+  assert.match(d, /different heights/);
+  const p = geometryIssues("phone", { ...clean, vw: 390, vh: 844, canvases: [{ id: ".plot", h: 700 }] });
+  assert.match(p[0]!.fix, /max-height: 45vh/);
+  assert.equal(geometryIssues("phone", { ...clean, vw: 390, vh: 844, panes: [{ id: ".b", min: 1, max: 999 }] }).length, 0);
+  assert.match(geometryIssues("desktop", { ...clean, footer: null }).map((i) => i.finding).join(), /no <footer>/);
+  const ok = { ...clean, vw: 1280, vh: 800, header: { width: 1280, top: 0, floating: false, rows: 1, span: 1100 }, footer: { text: 120, links: 3 } };
+  assert.deepEqual(geometryIssues("desktop", ok), []);
+});
+
+test("the builder is told the layout lessons, for a build and for every repair", () => {
+  for (const w of ["space-between", "footer", "45vh", "white-space: normal", "HTML and CSS interface cards", "equal columns"]) assert.ok(PAGE_RULES.includes(w), w);
+});

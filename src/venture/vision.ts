@@ -52,7 +52,7 @@ export type Capturer = (dir: string, outDir: string, label: string) => Promise<C
 
 /** Runs in the page: overflow, broken images, empty sections, and rows of a grid that are uneven. Written without backslashes so it can be carried as plain text. */
 const PAGE_FACTS = `(function () {
-  var out = { overflow: 0, broken: [], empty: [], grids: [], squeezed: [] };
+  var out = { overflow: 0, broken: [], empty: [], grids: [], squeezed: [], header: null, footer: null, canvases: [], panes: [], unequal: [], vh: window.innerHeight, vw: document.documentElement.clientWidth };
   var doc = document.documentElement;
   out.overflow = Math.max(0, doc.scrollWidth - doc.clientWidth);
   var imgs = document.querySelectorAll("img");
@@ -74,7 +74,8 @@ const PAGE_FACTS = `(function () {
     if (own.length < 12) continue;
     var tr = te.getBoundingClientRect();
     var lh = parseFloat(getComputedStyle(te).lineHeight) || 18;
-    if (tr.width > 0 && tr.width < 120 && tr.height / lh >= 5) out.squeezed.push(own.slice(0, 40));
+    var words = own.split(/ +/).length;
+    if (tr.width > 0 && ((tr.width < 120 && tr.height / lh >= 5) || (words >= 4 && tr.height / lh >= words * 0.7))) out.squeezed.push(own.slice(0, 40));
   }
   var all = document.querySelectorAll("body *");
   for (var g = 0; g < all.length && out.grids.length < 12; g++) {
@@ -94,7 +95,49 @@ const PAGE_FACTS = `(function () {
       rows[key] = (rows[key] || 0) + 1;
     }
     var counts = Object.keys(rows).sort(function (a, b) { return Number(a) - Number(b); }).map(function (kk) { return rows[kk]; });
-    out.grids.push({ id: el.id ? "#" + el.id : el.className ? "." + String(el.className).split(" ")[0] : el.tagName.toLowerCase(), counts: counts });
+    var gid = el.id ? "#" + el.id : el.className ? "." + String(el.className).split(" ")[0] : el.tagName.toLowerCase();
+    out.grids.push({ id: gid, counts: counts });
+    var byRow = {};
+    for (var u = 0; u < kids.length; u++) { var rk = String(Math.round(kids[u].top / 6)); (byRow[rk] = byRow[rk] || []).push(kids[u].height); }
+    for (var rk2 in byRow) {
+      var hs = byRow[rk2];
+      if (hs.length < 2) continue;
+      var lo = Math.min.apply(null, hs), hi = Math.max.apply(null, hs);
+      if (hi < 140 && hi - lo > 10 && hi / lo > 1.3 && out.unequal.length < 3) { out.unequal.push({ id: gid, min: Math.round(lo), max: Math.round(hi) }); break; }
+    }
+  }
+  var nav = document.querySelector("header nav, nav, header");
+  if (nav) {
+    var host = nav.closest("header") || nav;
+    var hr = host.getBoundingClientRect(), nr = nav.getBoundingClientRect();
+    var pos = [getComputedStyle(host).position, getComputedStyle(nav).position];
+    var items = nav.querySelectorAll("a,button,img,svg");
+    var tops = {}, left = 1e9, right = 0;
+    for (var n = 0; n < items.length; n++) {
+      var ir = items[n].getBoundingClientRect();
+      if (ir.width < 2) continue;
+      tops[Math.round(ir.top / 10)] = 1;
+      left = Math.min(left, ir.left);
+      right = Math.max(right, ir.right);
+    }
+    out.header = { width: Math.round(Math.max(hr.width, nr.width)), top: Math.round(Math.min(hr.top, nr.top)), floating: pos.indexOf("fixed") >= 0 || pos.indexOf("absolute") >= 0, rows: Object.keys(tops).length, span: right > left ? Math.round(right - left) : 0 };
+  }
+  var ft = document.querySelector("footer");
+  if (ft) out.footer = { text: (ft.innerText || "").trim().length, links: ft.querySelectorAll("a[href]").length };
+  var cv = document.querySelectorAll("canvas,[class*=canvas],[class*=plot],[class*=preview],[class*=stage]");
+  for (var c2 = 0; c2 < cv.length && out.canvases.length < 2; c2++) {
+    var cr = cv[c2].getBoundingClientRect();
+    if (cr.height > out.vh * 0.45 + 2 && cr.width > 100 && (cv[c2].textContent || "").trim().length < 160) out.canvases.push({ id: cv[c2].id ? "#" + cv[c2].id : cv[c2].className ? "." + String(cv[c2].className).split(" ")[0] : cv[c2].tagName.toLowerCase(), h: Math.round(cr.height) });
+  }
+  for (var a = 0; a < all.length && out.panes.length < 2; a++) {
+    var pe = all[a], pcs = getComputedStyle(pe);
+    if (pcs.display !== "grid" && pcs.display !== "flex") continue;
+    var side = [];
+    for (var pk = 0; pk < pe.children.length; pk++) { var pr = pe.children[pk].getBoundingClientRect(); if (pr.width > 180 && pr.height > 150) side.push(pr); }
+    if (side.length < 2 || side.length > 3 || Math.abs(side[0].top - side[side.length - 1].top) > 8) continue;
+    var hh = side.map(function (x) { return x.height; });
+    var mn = Math.min.apply(null, hh), mx = Math.max.apply(null, hh);
+    if (mx > mn * 1.4 && mx - mn > 300) out.panes.push({ id: pe.id ? "#" + pe.id : pe.className ? "." + String(pe.className).split(" ")[0] : pe.tagName.toLowerCase(), min: Math.round(mn), max: Math.round(mx) });
   }
   return JSON.stringify(out);
 })()`;
@@ -105,6 +148,14 @@ interface Facts {
   empty: string[];
   grids: { id: string; counts: number[] }[];
   squeezed: string[];
+  // measured since the layout lessons: all optional, so a measurement without them still reads
+  vh?: number;
+  vw?: number;
+  header?: { width: number; top: number; floating: boolean; rows: number; span: number } | null;
+  footer?: { text: number; links: number } | null;
+  canvases?: { id: string; h: number }[];
+  panes?: { id: string; min: number; max: number }[];
+  unequal?: { id: string; min: number; max: number }[];
 }
 
 /** Issues from what the page reported at one size. */
@@ -113,7 +164,20 @@ export function geometryIssues(vp: Viewport["name"], f: Facts): Issue[] {
   if (f.overflow > 1) out.push({ area: "layout", viewport: vp, finding: `The page is ${f.overflow}px wider than the ${vp} window, so it scrolls sideways.`, fix: "Find the element that is wider than the window and let it shrink or wrap (max-width: 100%, min-width: 0, flex-wrap)." });
   for (const b of f.broken.slice(0, 3)) out.push({ area: "layout", viewport: vp, finding: `The image ${b} did not load.`, fix: "Point it at a file that exists in the folder, or remove it." });
   for (const e of f.empty.slice(0, 3)) out.push({ area: "layout", viewport: vp, finding: `The section ${e} is a tall empty block.`, fix: "Remove it, or put its content in." });
-  for (const q of f.squeezed.slice(0, 2)) out.push({ area: "spacing", viewport: vp, finding: `The text "${q}" is squeezed into a column so narrow that it wraps a word or two per line.`, fix: "Let that block span the full width of its container (grid-column: 1 / -1, or width: 100%), or lay it out in a wider column." });
+  for (const q of f.squeezed.slice(0, 2)) out.push({ area: "spacing", viewport: vp, finding: `The text "${q}" is squeezed into a column so narrow that it wraps a word or two per line.`, fix: "Let that block span the full width of its container (grid-column: 1 / -1, or width: 100%; white-space: normal), or lay it out in a wider column." });
+  const vw = f.vw ?? (vp === "desktop" ? 1280 : 390);
+  const h = f.header;
+  if (h) {
+    if (h.width < vw * 0.9 || h.floating && h.width < vw * 0.95) out.push({ area: "layout", viewport: vp, finding: `The top navigation is a floating or narrow pill (${h.width}px of ${vw}px), not a full-width header.`, fix: "Make it a full-width header bar at the top (display:flex; justify-content:space-between; align-items:center; width:100%) with the brand on the left and the links or call to action on the right." });
+    else if (h.top > 24) out.push({ area: "layout", viewport: vp, finding: `The top navigation starts ${h.top}px down the page instead of at the very top.`, fix: "Put the header first in the page, at the top, as a sticky full-width bar (position: sticky; top: 0)." });
+    else if (vp === "desktop" && h.span < vw * 0.7) out.push({ area: "layout", viewport: vp, finding: "The header's content is bunched together, not spread brand-left, links-right.", fix: "display:flex; justify-content:space-between on the header bar, brand first, links and call to action last." });
+    if (vp === "desktop" && h.rows > 1) out.push({ area: "controls", viewport: vp, finding: "The header's links break onto a second row.", fix: "Keep the header on one line (flex-wrap: nowrap; white-space: nowrap) and trim the gaps." });
+  }
+  if (f.footer === null) out.push({ area: "layout", viewport: vp, finding: "The page has no <footer>.", fix: "End the page with a <footer> holding the product name, a line of text and real links (contact, source or policy)." });
+  else if (f.footer && (f.footer.text < 12 || (f.footer.links === 0 && f.footer.text < 40))) out.push({ area: "redundant", viewport: vp, finding: "The footer is empty or has no visible links or text.", fix: "Put the product name, a short line and real links (contact, source, policy) inside the <footer>, or remove the empty block." });
+  if (vp === "phone") for (const c of (f.canvases ?? []).slice(0, 1)) out.push({ area: "spacing", viewport: vp, finding: `The preview canvas ${c.id} is ${c.h}px tall on a phone, a screen of blank grid before the controls.`, fix: "@media (max-width: 767px) { the canvas or preview area gets max-height: 45vh; }" });
+  if (vp === "desktop") for (const p of (f.panes ?? []).slice(0, 1)) out.push({ area: "controls", viewport: vp, finding: `Side by side in ${p.id}, one column is ${p.max}px tall and the other ${p.min}px, leaving a blank gap under the shorter one.`, fix: "Make the controls panel compact so it is about as tall as the preview canvas (smaller gaps, two columns of controls, or the canvas min-height raised), and align both to the top." });
+  for (const u of (f.unequal ?? []).slice(0, 1)) out.push({ area: "grid", viewport: vp, finding: `Items in the strip ${u.id} are different heights (${u.min}px to ${u.max}px).`, fix: "Make the row equal-height: display:grid with equal columns and align-items:stretch, or flex with align-items:stretch." });
   for (const g of f.grids) {
     const [first, ...rest] = g.counts;
     if (first === undefined || rest.length === 0) continue;
@@ -135,7 +199,7 @@ export const captureWithPlaywright: Capturer = async (dir, outDir, label) => {
   }
   let browser: any;
   try {
-    browser = await pw.chromium.launch({ timeout: 20000 });
+    browser = await pw.chromium.launch({ timeout: 20000, args: ["--disable-dev-shm-usage", "--disable-gpu", "--disable-extensions", "--mute-audio"] });
   } catch (err) {
     return { skipped: "the headless browser could not start: " + String((err as Error).message ?? err).split("\n")[0]!.slice(0, 100) };
   }
@@ -144,19 +208,21 @@ export const captureWithPlaywright: Capturer = async (dir, outDir, label) => {
     const index = path.resolve(dir, "index.html");
     const shots: Shot[] = [];
     const geometry: Issue[] = [];
+    // one context and one page for both sizes: the window is resized and the page reloaded, not a second browser context started
+    const ctx = await browser.newContext({ viewport: { width: VIEWPORTS[0]!.width, height: VIEWPORTS[0]!.height }, acceptDownloads: false, serviceWorkers: "block" });
+    // the page is a folder: only its own files load (a stray remote link must not make the picture depend on the network)
+    await ctx.route("**/*", (r: any) => (/^(file:|data:|about:|blob:)/i.test(r.request().url()) ? r.continue() : r.abort()));
+    const page = await ctx.newPage();
     for (const vp of VIEWPORTS) {
-      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, acceptDownloads: false, serviceWorkers: "block" });
-      // the page is a folder: only its own files load (a stray remote link must not make the picture depend on the network)
-      await ctx.route("**/*", (r: any) => (/^(file:|data:|about:|blob:)/i.test(r.request().url()) ? r.continue() : r.abort()));
-      const page = await ctx.newPage();
+      await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto("file:///" + index.replace(/\\/g, "/").replace(/^\//, ""), { timeout: 20000, waitUntil: "load" });
       await page.waitForTimeout(600);
       const file = path.join(outDir, `${label}-${vp.name}.png`);
       const png: Buffer = await page.screenshot({ fullPage: true, path: file, type: "png" });
       shots.push({ viewport: vp.name, file, data: `data:image/png;base64,${png.toString("base64")}` });
       geometry.push(...geometryIssues(vp.name, JSON.parse(await page.evaluate(PAGE_FACTS)) as Facts));
-      await ctx.close();
     }
+    await ctx.close();
     return { shots, geometry };
   } catch (err) {
     return { skipped: "the page could not be captured: " + String((err as Error).message ?? err).split("\n")[0]!.slice(0, 140) };
@@ -175,6 +241,8 @@ export const VISION_SYSTEM =
   "controls (are controls that belong together placed together, side by side where the layout means them to be, close to what they act on, with the main action easy to find?); " +
   "redundant (anything left over or doubled: a second input that does the same job, a duplicate button, an empty block, placeholder or debug text, a menu that repeats another); " +
   "spacing (a steady rhythm: similar gaps between sections, the same kind of hero or intro item taking the same number of rows wherever it appears, no content squeezed into a column so narrow that its words wrap one or two per line, nothing floating over other content, such as a bar sitting on top of the footer). " +
+  "Expect a full-width header bar (brand left, links right) at the top, a footer with real text and links, a controls panel about as tall as the preview beside it on desktop, a preview that does not fill a phone screen, " +
+  "an empty-state message that spans its box, hero previews drawn as styled interface cards (HTML and CSS) and not as hand-drawn path blobs, and badge or standards strips of equal-height items. " +
   "Say nothing about wording, colour taste, fonts or anything else, and report only what you can actually see. " +
   'Reply with JSON only: {"verdict":"pass"|"fix","issues":[{"area":"hero"|"grid"|"controls"|"redundant"|"spacing","viewport":"desktop"|"phone"|"both","finding":"what is wrong, in one sentence","fix":"one concrete CSS or HTML change that fixes it"}]}. ' +
   "At most 6 issues, most important first. If nothing is wrong, verdict is pass and issues is empty.";
@@ -276,6 +344,7 @@ export async function visionPolish(dir: string, name: string, deps: VisionDeps):
     } catch (err) {
       deps.log(`[VENTURE] ${name}: the vision check could not run (${String((err as Error).message ?? err).slice(0, 100)}).`);
     }
+    for (const s of c.shots) s.data = ""; // the pictures are on disk; do not keep them in memory through the fix pass
     const read = parseVision(text);
     const seen = read?.issues ?? [];
     // the model's issues first, then what the measurement found that it did not say

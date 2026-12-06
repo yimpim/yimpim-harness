@@ -276,7 +276,18 @@ export const TEST_RULES =
   "(attach it to window in the browser and set module.exports when module exists). Write 3 to 6 focused unit tests of that logic in __tests__/ with Node's built-in runner (node:test and node:assert; install nothing, add no test framework). " +
   "Before the last phase signs off, run node --test and make it pass; the passing count is recorded in QA_REVIEW.md and the run summary, and a build with no tests, or failing ones, is sent back. ";
 
-export const PAGE_RULES = TEST_RULES +
+/** The layout lessons from the first CutReady page, so a page is built right and the vision pass has less to fix. */
+export const LAYOUT_RULES =
+  "LAYOUT, checked in a real browser at 1280x800 and 390x844: " +
+  "(1) The top of the page is a full-width <header> bar, display:flex with justify-content:space-between, the brand on the left and the links or one call to action on the right, on one line, sticky at the top; never a floating pill, never a nav parked at the bottom or over other content. " +
+  "(2) End with a <footer> that has the product name, a line of text and real links; never an empty footer. " +
+  "(3) In a workspace, the controls panel beside the preview is compact: about as tall as the preview canvas (group controls, small gaps, two columns inside the panel if needed); the preview canvas gets a sensible min-height on desktop and, below 768px, max-height: 45vh so a phone never shows a screen of blank canvas before the controls. " +
+  "(4) Every empty-state or hint inside a list or panel has width: 100%, min-width: 0 and white-space: normal so it spans its box and never wraps one word per line. " +
+  "(5) Draw hero previews and product mock-ups as styled HTML and CSS interface cards (a framed card with labelled rows, chips and values), not hand-coded <svg> path blobs; use SVG only for simple icons and real chart lines. " +
+  "(6) Badge, standards and figure strips are one grid or flex row with equal columns and align-items:stretch, so every item has the same height and no item sits alone on a row. " +
+  "(7) A section's label, heading and lede always use the same pattern. ";
+
+export const PAGE_RULES = TEST_RULES + LAYOUT_RULES +
   "If JUDGE_NOTES.md exists in this folder, it lists what the Build Judge found in the work so far: fix every item in your next phase, and do not write it again. " +
   "Every <form> on the page has a JavaScript submit handler that calls e.preventDefault() and is connected to real behaviour (a live calculation, a preview that updates, localStorage state or a download): no dead-end forms. " +
   "If the design system pins a heading font, use it through the pinned CSS variables in design-system/tokens.css with a good system font after it as the fallback; do not fetch fonts, scripts or styles from other sites (no web-font link, no CDN). " +
