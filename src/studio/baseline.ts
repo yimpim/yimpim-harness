@@ -9,6 +9,8 @@ import { QaId, STACKS, StackId } from "./stacks.js";
 
 export const TENANT_TABLES = ["users", "workspaces", "subscriptions", "audit_logs"];
 const PADDLE_SCRIPT_HOSTS = ["https://cdn.paddle.com"];
+/** Paddle.js adds its overlay stylesheet from cdn.paddle.com, or from sandbox-cdn.paddle.com when it is in sandbox mode; without it the overlay is not placed over the page. */
+const PADDLE_STYLE_HOSTS = ["https://cdn.paddle.com", "https://sandbox-cdn.paddle.com"];
 /** Paddle's checkout overlay is a frame and calls its API: the sandbox and the live hosts are both allowed, or the browser blocks it. */
 const PADDLE_CHECKOUT_HOSTS = ["https://buy.paddle.com", "https://sandbox-buy.paddle.com", "https://api.paddle.com", "https://sandbox-api.paddle.com"];
 
@@ -74,10 +76,11 @@ function headerProblems(text: string, where: string): string[] {
   ];
   for (const [what, re] of need) if (!has(text, re)) out.push(`${where}: missing ${what}.`);
   const style = directive(text, "style-src");
-  if (!style) out.push(`${where}: the Content-Security-Policy has no style-src, so the stylesheet Paddle.js adds from cdn.paddle.com would be blocked.`);
+  if (!style) out.push(`${where}: the Content-Security-Policy has no style-src, so the stylesheet Paddle.js adds from cdn.paddle.com or sandbox-cdn.paddle.com would be blocked.`);
   else {
-    if (!style.includes("https://cdn.paddle.com")) out.push(`${where}: style-src must allow https://cdn.paddle.com.`);
-    const wide = style.filter((t) => t !== "'self'" && !PADDLE_SCRIPT_HOSTS.includes(t));
+    const missingStyle = PADDLE_STYLE_HOSTS.filter((h) => !style.includes(h));
+    if (missingStyle.length) out.push(`${where}: style-src must allow ${missingStyle.join(", ")}.`);
+    const wide = style.filter((t) => t !== "'self'" && !PADDLE_STYLE_HOSTS.includes(t));
     if (wide.length) out.push(`${where}: style-src allows more than itself and Paddle (${wide.join(" ")}).`);
   }
   const src = scriptSrc(text);
@@ -190,7 +193,7 @@ export async function checkHeaders(url: string, probe: LiveProbe): Promise<QaChe
     const src = scriptSrc(csp);
     if (!src || src.some((t) => !["'self'", ...PADDLE_SCRIPT_HOSTS].includes(t))) bad.push("CSP script-src (itself and Paddle only)");
     const style = directive(csp, "style-src");
-    if (!style || !style.includes("https://cdn.paddle.com") || style.some((t) => t !== "'self'" && !PADDLE_SCRIPT_HOSTS.includes(t))) bad.push("CSP style-src (itself and cdn.paddle.com only)");
+    if (!style || PADDLE_STYLE_HOSTS.some((h) => !style.includes(h)) || style.some((t) => t !== "'self'" && !PADDLE_STYLE_HOSTS.includes(t))) bad.push("CSP style-src (itself and Paddle's cdn hosts only)");
     bad.push(...checkoutDirectiveProblems((n) => directive(csp, n), "CSP").map((p) => p.replace(/^CSP: /, "").replace(/\.$/, "")));
   }
   if ((h["x-content-type-options"] ?? "").toLowerCase() !== "nosniff") bad.push("nosniff");
