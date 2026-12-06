@@ -172,7 +172,7 @@ test("a page goes up through wrangler with the token in its environment only, fr
 });
 
 test("the checkout directives: a policy without Paddle's frame and API hosts, or with a wider one, is not accepted, and the live check looks for them too", async () => {
-  const cspWith = (extra: string): Record<string, string> => ({ ...HEADERS, "Content-Security-Policy": `default-src 'self'; script-src 'self' https://cdn.paddle.com; ${extra} frame-ancestors 'none'; object-src 'none'` });
+  const cspWith = (extra: string): Record<string, string> => ({ ...HEADERS, "Content-Security-Policy": `default-src 'self'; script-src 'self' https://cdn.paddle.com; style-src 'self' https://cdn.paddle.com; ${extra} frame-ancestors 'none'; object-src 'none'` });
   const all = "https://buy.paddle.com https://sandbox-buy.paddle.com https://api.paddle.com https://sandbox-api.paddle.com";
   const problems = (h: Record<string, string>) => buildProblems("static-licensed", goodFiles(h), staticWorker).join("\n");
   assert.equal(problems(HEADERS), "");
@@ -180,9 +180,13 @@ test("the checkout directives: a policy without Paddle's frame and API hosts, or
   assert.match(problems(cspWith(`frame-src 'self' ${all}; connect-src 'self' https://api.paddle.com;`)), /_headers: connect-src must allow https:\/\/buy\.paddle\.com, https:\/\/sandbox-buy\.paddle\.com, https:\/\/sandbox-api\.paddle\.com/);
   assert.match(problems(cspWith(`frame-src 'self' ${all} *; connect-src 'self' ${all};`)), /frame-src allows more than itself and Paddle \(\*\)/);
   assert.match(problems(cspWith(`frame-src 'self' ${all}; connect-src 'self' ${all} https://evil.example;`)), /connect-src allows more than itself and Paddle \(https:\/\/evil\.example\)/);
+  assert.match(problems({ ...HEADERS, "Content-Security-Policy": HEADERS["Content-Security-Policy"].replace(" style-src 'self' https://cdn.paddle.com;", "") }), /has no style-src/);
+  assert.match(problems({ ...HEADERS, "Content-Security-Policy": HEADERS["Content-Security-Policy"].replace("style-src 'self' https://cdn.paddle.com", "style-src 'self'") }), /style-src must allow https:\/\/cdn\.paddle\.com/);
+  assert.match(problems({ ...HEADERS, "Content-Security-Policy": HEADERS["Content-Security-Policy"].replace("style-src 'self' https://cdn.paddle.com", "style-src 'self' 'unsafe-inline' https://cdn.paddle.com") }), /style-src allows more than itself and Paddle \('unsafe-inline'\)/);
   const live = (csp: string) => checkHeaders("https://shop.pages.dev", { get: async () => ({ status: 200, headers: Object.fromEntries(Object.entries({ ...HEADERS, "Content-Security-Policy": csp }).map(([k, v]) => [k.toLowerCase(), v])) }) } as never);
   assert.equal((await live(HEADERS["Content-Security-Policy"])).pass, true);
   assert.match((await live("script-src 'self' https://cdn.paddle.com; frame-ancestors 'none'; object-src 'none'")).detail, /Content-Security-Policy has no frame-src/);
+  assert.match((await live(HEADERS["Content-Security-Policy"].replace("style-src 'self' https://cdn.paddle.com", "style-src 'self'"))).detail, /CSP style-src/);
 });
 
 test("an account that has not made its workers.dev address yet is a warning with the one thing to do, not a missing permission", async () => {

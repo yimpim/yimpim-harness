@@ -73,6 +73,13 @@ function headerProblems(text: string, where: string): string[] {
     ["Permissions-Policy turning off camera, microphone and geolocation", /Permissions-Policy[\s\S]{0,12}camera=\(\)[\s\S]{0,6}microphone=\(\)[\s\S]{0,6}geolocation=\(\)/i],
   ];
   for (const [what, re] of need) if (!has(text, re)) out.push(`${where}: missing ${what}.`);
+  const style = directive(text, "style-src");
+  if (!style) out.push(`${where}: the Content-Security-Policy has no style-src, so the stylesheet Paddle.js adds from cdn.paddle.com would be blocked.`);
+  else {
+    if (!style.includes("https://cdn.paddle.com")) out.push(`${where}: style-src must allow https://cdn.paddle.com.`);
+    const wide = style.filter((t) => t !== "'self'" && !PADDLE_SCRIPT_HOSTS.includes(t));
+    if (wide.length) out.push(`${where}: style-src allows more than itself and Paddle (${wide.join(" ")}).`);
+  }
   const src = scriptSrc(text);
   if (!src) out.push(`${where}: the Content-Security-Policy has no script-src.`);
   else {
@@ -182,6 +189,8 @@ export async function checkHeaders(url: string, probe: LiveProbe): Promise<QaChe
     if (!/object-src\s+'none'/.test(csp)) bad.push("CSP object-src 'none'");
     const src = scriptSrc(csp);
     if (!src || src.some((t) => !["'self'", ...PADDLE_SCRIPT_HOSTS].includes(t))) bad.push("CSP script-src (itself and Paddle only)");
+    const style = directive(csp, "style-src");
+    if (!style || !style.includes("https://cdn.paddle.com") || style.some((t) => t !== "'self'" && !PADDLE_SCRIPT_HOSTS.includes(t))) bad.push("CSP style-src (itself and cdn.paddle.com only)");
     bad.push(...checkoutDirectiveProblems((n) => directive(csp, n), "CSP").map((p) => p.replace(/^CSP: /, "").replace(/\.$/, "")));
   }
   if ((h["x-content-type-options"] ?? "").toLowerCase() !== "nosniff") bad.push("nosniff");
