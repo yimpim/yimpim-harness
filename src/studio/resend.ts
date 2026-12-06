@@ -28,7 +28,9 @@ interface ResendDomain {
 export function resendProvider(o: { fetch?: Fetch } = {}): Provider {
   const doFetch: Fetch = o.fetch ?? ((url, init) => fetch(url, init as RequestInit) as unknown as ReturnType<Fetch>);
   const call = async (cred: Record<string, string>, method: string, p: string, body?: unknown, extra: Record<string, string> = {}): Promise<{ status: number; body: Record<string, unknown> }> => {
-    const r = await doFetch(`${API}${p}`, { method, headers: { authorization: `Bearer ${str(cred.api_key, "api_key")}`, "content-type": "application/json", ...extra }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    // Setting up a domain needs a full-access key (admin_key); the sending key (api_key) is the narrower one the licence service is given, and is used for mail.
+    const key = p.startsWith("/domains") ? cred.admin_key || cred.api_key : cred.api_key;
+    const r = await doFetch(`${API}${p}`, { method, headers: { authorization: `Bearer ${str(key, p.startsWith("/domains") ? "admin_key" : "api_key")}`, "content-type": "application/json", ...extra }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     let b: Record<string, unknown> = {};
     try {
       b = (await r.json()) as Record<string, unknown>;

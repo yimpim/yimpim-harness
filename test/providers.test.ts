@@ -168,3 +168,17 @@ test("a licence product's plan makes its page files from the steps before them, 
   assert.deepEqual(state.workers["cutready-svg-license"]!.vars, { PRODUCT_ID: "cutready-svg", KEY_PREFIX: "CRSV1", PADDLE_ENV: "sandbox", MAIL_FROM: "CutReady SVG <licence@mail.example.test>", PRODUCT_NAME: "CutReady SVG" });
   assert.throws(() => buildPlan({ name: "cutready-svg", needs: { sells: true, accounts: false, keepsUserData: false, heavyData: false }, files: goodFiles(), workerScript: staticWorker }), /needs the licence settings/);
 });
+
+test("Resend: setting up a domain uses the full-access admin_key when there is one, and sending mail uses the narrower api_key", async () => {
+  const auth: string[] = [];
+  const f: Fetch = async (url, init) => {
+    auth.push(`${init?.method} ${url.replace("https://api.resend.com", "")} ${init?.headers?.authorization}`);
+    const body = url.endsWith("/domains") ? { id: "dom_1", records: [] } : { id: "x" };
+    return { status: 200, json: async () => body };
+  };
+  const { gw } = rig([resendProvider({ fetch: f })], { resend: { api_key: "re_send_" + "s".repeat(20), admin_key: "re_admin_" + "a".repeat(20) } });
+  await gw.call("resend", "domain.verify", { domain: "mail.example.test" });
+  await gw.call("resend", "email.send", { from: "a@mail.example.test", to: "b@example.test", subject: "s", text: "t" });
+  assert.ok(auth[0]!.includes("re_admin_") && auth[1]!.includes("re_admin_"), "domain set-up uses the admin key");
+  assert.ok(auth[2]!.includes("re_send_") && !auth[2]!.includes("re_admin_"), "mail uses the sending key");
+});
