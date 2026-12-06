@@ -8,10 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export interface SecretsFile {
-  version: 1;
-  providers: Record<string, Record<string, string>>;
-}
+/** The file is one object: each service holds named values, e.g. { "cloudflare": { "account_id": "...", "api_token": "..." } }. */
+export type SecretsFile = Record<string, Record<string, string>>;
 
 /** Where the secrets live: ~/.yimpim/secrets.json (YIMPIM_HOME replaces the home folder, for tests). */
 export function secretsPath(home: string = process.env.YIMPIM_HOME || os.homedir()): string {
@@ -56,16 +54,29 @@ export class SecretStore {
   constructor(readonly file: string = secretsPath()) {
     const inside = insideProject(file);
     if (inside) throw new Error(`The secrets file may not be inside a project (${inside}). Keep it in your home folder.`);
+    // a file made by hand has the permissions of wherever it came from: close it to everyone but its owner
+    if (fs.existsSync(file) && !isLocked(file)) lockdown(file);
   }
 
+  /** The file as it is; no file is an empty one, and a file that is not the expected shape is an error, never silently replaced. */
   private read(): SecretsFile {
+    let text: string;
     try {
-      const parsed = JSON.parse(fs.readFileSync(this.file, "utf8")) as SecretsFile;
-      if (parsed && parsed.version === 1 && parsed.providers && typeof parsed.providers === "object") return parsed;
+      text = fs.readFileSync(this.file, "utf8");
     } catch {
-      // no file yet, or one that is not ours
+      return {};
     }
-    return { version: 1, providers: {} };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text.replace(/^﻿/, ""));
+    } catch {
+      throw new Error(`${this.file} is not valid JSON. Fix it by hand or remove it; it was not changed.`);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`${this.file} must be an object of services.`);
+    for (const [name, v] of Object.entries(parsed)) {
+      if (!v || typeof v !== "object" || Array.isArray(v) || Object.values(v).some((x) => typeof x !== "string")) throw new Error(`${this.file}: "${name}" must be an object of text values.`);
+    }
+    return parsed as SecretsFile;
   }
 
   private write(data: SecretsFile): void {
@@ -85,35 +96,35 @@ export class SecretStore {
   set(provider: string, key: string, value: string): void {
     if (!/^[a-z][a-z0-9_-]*$/i.test(provider) || !/^[A-Za-z0-9_.:-]+$/.test(key)) throw new Error("A provider and key name use letters, digits and - _ . : only.");
     const data = this.read();
-    data.providers[provider] = { ...(data.providers[provider] ?? {}), [key]: value };
+    data[provider] = { ...(data[provider] ?? {}), [key]: value };
     this.write(data);
   }
 
   get(provider: string, key: string): string | undefined {
-    return this.read().providers[provider]?.[key];
+    return this.read()[provider]?.[key];
   }
 
   /** Every value held for a service, for the one call that needs them. */
   credentials(provider: string): Record<string, string> {
-    return { ...(this.read().providers[provider] ?? {}) };
+    return { ...(this.read()[provider] ?? {}) };
   }
 
   /** Which services are connected: names only. */
   connected(): string[] {
-    return Object.entries(this.read().providers).filter(([, v]) => Object.keys(v).length > 0).map(([k]) => k).sort();
+    return Object.entries(this.read()).filter(([, v]) => Object.keys(v).length > 0).map(([k]) => k).sort();
   }
 
   /** Removes everything held for a service (or all of them): the access is gone from this computer; the token should also be revoked at the provider. */
   revoke(provider?: string): void {
     const data = this.read();
-    if (provider) delete data.providers[provider];
-    else data.providers = {};
+    if (provider) delete data[provider];
+    else for (const k of Object.keys(data)) delete data[k];
     this.write(data);
   }
 
   /** Every stored value long enough to be a secret, so logs and scans can look for them. */
   values(): string[] {
-    return Object.values(this.read().providers).flatMap((p) => Object.values(p)).filter((v) => typeof v === "string" && v.length >= 8);
+    return Object.values(this.read()).flatMap((p) => Object.values(p)).filter((v) => typeof v === "string" && v.length >= 8);
   }
 }
 

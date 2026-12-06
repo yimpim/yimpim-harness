@@ -163,3 +163,19 @@ test("a pretend CutReady launch end to end: the page and its license service go 
   for (const v of store.values()) assert.ok(!log.includes(v), "no stored value appears in the audit log");
   assert.ok(audit.entries().length === 12 && audit.entries().every((e) => e.outcome === "ok"));
 });
+
+test("a secrets file written by hand in the plain per-service shape is read, closed to other users, and a broken one is never overwritten", () => {
+  const home = tmp();
+  const file = secretsPath(home);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ cloudflare: { account_id: "acc123456789", api_token: "cf_" + "x".repeat(30) }, paddle: { environment: "sandbox", api_key: "pdl_sdbx_apikey_" + "y".repeat(20), webhook_secret: "" } }, null, 2));
+  const store = new SecretStore(file);
+  assert.equal(store.isPrivate(), true);
+  assert.deepEqual(store.connected(), ["cloudflare", "paddle"]);
+  assert.equal(store.get("paddle", "environment"), "sandbox");
+  store.set("neon", "database_url", "postgresql://u:pw123456@host/db");
+  assert.equal(store.get("cloudflare", "account_id"), "acc123456789", "what was there is kept");
+  fs.writeFileSync(file, "{ not json");
+  assert.throws(() => store.set("resend", "api_key", "re_" + "z".repeat(20)), /not valid JSON/);
+  assert.equal(fs.readFileSync(file, "utf8"), "{ not json");
+});
