@@ -216,13 +216,22 @@ export async function describePlan(plan: Plan, gw: Gateway): Promise<Described> 
 export type Promoted = { ok: true; results: Record<string, unknown> } | { ok: false; reason: string; failedAt?: string; done: string[] };
 
 /** Carries the plan out, only if the person approved this exact plan. Stops at the first step that fails and says what was already done. */
-export async function promotePlan(plan: Plan, approvedHash: string, gw: Gateway): Promise<Promoted> {
+export async function promotePlan(plan: Plan, approvedHash: string, gw: Gateway, opts: { known?: Record<string, unknown> } = {}): Promise<Promoted> {
   if (approvedHash !== plan.hash) return { ok: false, reason: "The approval is for a different plan.", done: [] };
   const bad = checkPlan(plan);
   if (bad) return { ok: false, reason: bad, done: [] };
   const results: Record<string, unknown> = {};
   const done: string[] = [];
+  // Resuming: steps already done on an earlier run are not run again; their results (as they were) stand in for them. The plan and its hash are unchanged.
+  const known = opts.known ?? {};
+  const unknown = Object.keys(known).filter((k) => !plan.steps.some((s) => s.id === k));
+  if (unknown.length) return { ok: false, reason: `${unknown.join(", ")} ${unknown.length === 1 ? "is" : "are"} not a step of this plan.`, done };
   for (const s of plan.steps) {
+    if (s.id in known) {
+      results[s.id] = known[s.id];
+      done.push(s.id);
+      continue;
+    }
     let calls: Record<string, unknown>[];
     try {
       if (s.each) {

@@ -186,10 +186,29 @@ export function cloudflareProvider(o: CloudflareOptions = {}): Provider {
       return { result: { key, kept: false, publicKey: publicRaw }, store: { [pubName]: publicRaw } };
     }),
 
+    /** Registers the account's workers.dev subdomain, once. It is public and hard to change, so only on the person's say-so; it does nothing if one is already set. */
+    "account.subdomain": op(true, async (a, { cred }) => {
+      const c = client(cred);
+      const name = slug(a.name, "name");
+      try {
+        const have = ((await c.call("GET", `/accounts/${c.account}/workers/subdomain`)).result as { subdomain?: string } | undefined)?.subdomain;
+        if (have) return { result: { subdomain: have, kept: true } };
+      } catch {
+        // not set yet: the lookup says so with an error
+      }
+      const r = (await c.call("PUT", `/accounts/${c.account}/workers/subdomain`, { subdomain: name })).result as { subdomain?: string } | undefined;
+      return { result: { subdomain: r?.subdomain ?? name, kept: false } };
+    }),
+
+    /** Makes a D1 database, or finds the one with that name already on the account, so a promotion that is run again does not fail or make a second one. */
     "d1.create": op(true, async (a, { cred }) => {
       const c = client(cred);
-      const r = (await c.call("POST", `/accounts/${c.account}/d1/database`, { name: slug(a.name, "name") })).result as { uuid: string; name: string };
-      return { result: { id: r.uuid, name: r.name } };
+      const name = slug(a.name, "name");
+      const list = ((await c.call("GET", `/accounts/${c.account}/d1/database?name=${encodeURIComponent(name)}`)).result as { uuid: string; name: string }[] | undefined) ?? [];
+      const same = list.find((d) => d.name === name);
+      if (same) return { result: { id: same.uuid, name: same.name, reused: true } };
+      const r = (await c.call("POST", `/accounts/${c.account}/d1/database`, { name })).result as { uuid: string; name: string };
+      return { result: { id: r.uuid, name: r.name, reused: false } };
     }),
 
     "d1.migrate": op(true, async (a, { cred }) => {

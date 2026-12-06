@@ -205,3 +205,24 @@ test("an account that has not made its workers.dev address yet is a warning with
   assert.deepEqual([w.ok, w.warn], [true, true]);
   assert.match(w.detail, /open Workers & Pages once/);
 });
+
+test("the workers.dev subdomain is registered once on the person's say-so and never changed, and a D1 database that already exists is reused by name", async () => {
+  const put = setup({
+    [`GET ${A}/workers/subdomain`]: { status: 404, errors: [{ code: 10007, message: "You do not have a workers.dev subdomain." }] },
+    [`PUT ${A}/workers/subdomain`]: { subdomain: "shopname" },
+  });
+  const r = await put.gw.call("cloudflare", "account.subdomain", { name: "shopname" });
+  assert.deepEqual(r.ok && r.result, { subdomain: "shopname", kept: false });
+  assert.deepEqual(put.net.seen.find((s) => s.method === "PUT")!.body, { subdomain: "shopname" });
+  const set = setup({ [`GET ${A}/workers/subdomain`]: { subdomain: "already" } });
+  assert.deepEqual((await set.gw.call("cloudflare", "account.subdomain", { name: "other" })).ok && true, true);
+  assert.ok(set.net.seen.every((s) => s.method === "GET"), "an existing subdomain is left alone");
+  assert.equal(((await set.gw.call("cloudflare", "account.subdomain", { name: "Bad Name" })) as { reason: string }).reason.includes("lowercase"), true);
+
+  const found = setup({ [`GET ${A}/d1/database`]: [{ uuid: "db-1", name: "shop" }, { uuid: "db-2", name: "shop-other" }] });
+  const reused = await found.gw.call("cloudflare", "d1.create", { name: "shop" });
+  assert.deepEqual(reused.ok && reused.result, { id: "db-1", name: "shop", reused: true });
+  assert.ok(found.net.seen.every((s) => s.method === "GET"), "nothing was created");
+  const fresh = setup({ [`GET ${A}/d1/database`]: [], [`POST ${A}/d1/database`]: { uuid: "db-9", name: "shop" } });
+  assert.deepEqual((await fresh.gw.call("cloudflare", "d1.create", { name: "shop" })).ok && true, true);
+});

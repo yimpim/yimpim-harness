@@ -370,3 +370,22 @@ test("a zone given to the plan is put on Full (Strict) TLS with Always Use HTTPS
   assert.equal((await promotePlan(plan, plan.hash, gw)).ok, true);
   assert.deepEqual(state.zones["cutready.example"], { ssl: "strict", always_use_https: "on" });
 });
+
+test("a promotion can resume: steps already done are not run again, their earlier results stand in, and what comes after uses them", async () => {
+  const a = studio();
+  const plan = buildPlan({ name: "cutready", needs: needs(), ...stat, priceUsd: 79 });
+  // an earlier run made the database and stopped
+  const db = await a.gw.call("cloudflare", "d1.create", { name: "cutready" });
+  assert.deepEqual(db.ok && (db.result as { reused: boolean }).reused, false);
+  const again = await a.gw.call("cloudflare", "d1.create", { name: "cutready" });
+  assert.deepEqual(again.ok && (again.result as { reused: boolean }).reused, true, "the same name finds the same database");
+  assert.equal(a.state.d1.length, 1);
+  const id = (db as { result: { id: string } }).result.id;
+  const run = await promotePlan(plan, plan.hash, a.gw, { known: { db: { id }, schema: { applied: true } } });
+  assert.equal(run.ok, true, JSON.stringify(run));
+  assert.equal(a.state.d1.length, 1, "no second database");
+  assert.equal(a.state.d1[0]!.migrations.length, 0, "the schema step was not run again");
+  assert.equal(a.state.workers["cutready-license"]!.d1, id, "the service is bound to the database that was already there");
+  assert.deepEqual(await promotePlan(plan, plan.hash, a.gw, { known: { nope: 1 } }), { ok: false, reason: "nope is not a step of this plan.", done: [] });
+  assert.match((await promotePlan(plan, "other", a.gw, { known: { db: { id } } }) as { reason: string }).reason, /different plan/);
+});

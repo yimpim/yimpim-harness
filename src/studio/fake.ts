@@ -74,9 +74,11 @@ export function fakeProviders(state: FakeState = emptyFakeState()): { providers:
         return { result: { key, kept: false, bits: 256 } };
       }),
       "d1.create": op(true, (a) => {
+        const same = state.d1.find((x) => x.name === a.name);
+        if (same) return { result: { id: same.id, name: same.name, reused: true } };
         const d = { id: `d1_${rand(8)}`, name: str(a.name, "name"), migrations: [] as string[] };
         state.d1.push(d);
-        return { result: { id: d.id, name: d.name } };
+        return { result: { id: d.id, name: d.name, reused: false } };
       }),
       "d1.migrate": op(true, (a) => {
         const d = state.d1.find((x) => x.id === a.database);
