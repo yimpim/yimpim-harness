@@ -138,6 +138,7 @@ test("zone settings and DNS go to the zone found by name, only the two settings 
     "GET /zones": [{ id: "zone1", name: "shop.example" }],
     "PATCH /zones/zone1/settings/ssl": {},
     "PATCH /zones/zone1/settings/always_use_https": {},
+    "GET /zones/zone1/dns_records": [],
     "POST /zones/zone1/dns_records": { id: "rec1" },
   });
   assert.equal((await gw.call("cloudflare", "zone.setting", { zone: "shop.example", setting: "ssl", value: "strict" })).ok, true);
@@ -147,7 +148,7 @@ test("zone settings and DNS go to the zone found by name, only the two settings 
   assert.equal((await gw.call("cloudflare", "dns.add", { zone: "shop.example", type: "TXT", name: "x.shop.example", content: "v=spf1" })).ok, true);
   const none = setup({ "GET /zones": [] });
   assert.match(((await none.gw.call("cloudflare", "dns.add", { zone: "elsewhere.example", type: "TXT", name: "x", content: "y" })) as { reason: string }).reason, /not on this account/);
-  const denied = setup({ "GET /zones": [{ id: "z", name: "a" }], "POST /zones/z/dns_records": { status: 403, errors: [{ code: 10000, message: "Authentication error" }] } });
+  const denied = setup({ "GET /zones": [{ id: "z", name: "a" }], "GET /zones/z/dns_records": [], "POST /zones/z/dns_records": { status: 403, errors: [{ code: 10000, message: "Authentication error" }] } });
   const r = await denied.gw.call("cloudflare", "dns.add", { zone: "a", type: "TXT", name: "n", content: "c" });
   assert.match((r as { reason: string }).reason, /failed \(403\): 10000 Authentication error/);
   assert.ok(!JSON.stringify(r).includes(TOKEN));
@@ -225,4 +226,30 @@ test("the workers.dev subdomain is registered once on the person's say-so and ne
   assert.ok(found.net.seen.every((s) => s.method === "GET"), "nothing was created");
   const fresh = setup({ [`GET ${A}/d1/database`]: [], [`POST ${A}/d1/database`]: { uuid: "db-9", name: "shop" } });
   assert.deepEqual((await fresh.gw.call("cloudflare", "d1.create", { name: "shop" })).ok && true, true);
+});
+
+test("d1.query reads: one SELECT passes, anything that could change data is refused before any call", async () => {
+  const { gw, net } = setup({ [`POST ${A}/d1/database/db-1/query`]: [{ results: [{ n: 0 }] }] });
+  const ok = await gw.call("cloudflare", "d1.query", { database: "db-1", sql: "select count(*) as n from processed_webhooks" });
+  assert.deepEqual(ok.ok && ok.result, [{ n: 0 }]);
+  for (const sql of ["delete from processed_webhooks", "select 1; drop table processed_webhooks", "  insert into t values (1)", "pragma writable_schema=1"]) {
+    assert.match(((await gw.call("cloudflare", "d1.query", { database: "db-1", sql })) as { reason: string }).reason, /Only a single SELECT/, sql);
+  }
+  assert.equal(net.seen.length, 1, "only the SELECT went out");
+});
+
+test("a DNS record that is already there, with or without quotes round its text, is kept and not added again; a different value is added", async () => {
+  const { gw, net } = setup({
+    "GET /zones": [{ id: "z1", name: "shop.example" }],
+    "GET /zones/z1/dns_records": [{ id: "r-old", type: "TXT", content: '"p=MIGfABC"' }, { id: "r-cname", type: "CNAME", content: "send.forge.rmta.net" }],
+    "POST /zones/z1/dns_records": { id: "r-new" },
+  });
+  const same = await gw.call("cloudflare", "dns.add", { zone: "shop.example", type: "TXT", name: "resend._domainkey.mail", content: "p=MIGfABC" });
+  assert.deepEqual(same.ok && same.result, { added: "r-old", reused: true });
+  const cname = await gw.call("cloudflare", "dns.add", { zone: "shop.example", type: "CNAME", name: "send.mail", content: "send.forge.rmta.net" });
+  assert.deepEqual(cname.ok && cname.result, { added: "r-cname", reused: true });
+  assert.ok(net.seen.every((s) => s.method === "GET"), "nothing was added");
+  assert.match(net.seen[1]!.path, /name=resend\._domainkey\.mail\.shop\.example|name=resend._domainkey.mail.shop.example/);
+  const other = await gw.call("cloudflare", "dns.add", { zone: "shop.example", type: "TXT", name: "x.mail", content: "different" });
+  assert.deepEqual(other.ok && other.result, { added: "r-new" });
 });

@@ -217,6 +217,15 @@ export function cloudflareProvider(o: CloudflareOptions = {}): Provider {
       return { result: { applied: true } };
     }),
 
+    /** A read of a D1 database: only a single SELECT is accepted, so the live checks can count rows and nothing can be changed through it. */
+    "d1.query": op(false, async (a, { cred }) => {
+      const c = client(cred);
+      const sql = str(a.sql, "sql").trim();
+      if (!/^select\s/i.test(sql) || sql.replace(/;\s*$/, "").includes(";")) throw new Error("Only a single SELECT is allowed here.");
+      const r = (await c.call("POST", `/accounts/${c.account}/d1/database/${str(a.database, "database")}/query`, { sql })).result as { results?: unknown[] }[] | undefined;
+      return { result: r?.[0]?.results ?? [] };
+    }),
+
     "zone.setting": op(true, async (a, { cred }) => {
       const c = client(cred);
       const id = await zoneId(c, str(a.zone, "zone"));
@@ -229,6 +238,13 @@ export function cloudflareProvider(o: CloudflareOptions = {}): Provider {
     "dns.add": op(true, async (a, { cred }) => {
       const c = client(cred);
       const id = await zoneId(c, str(a.zone, "zone"));
+      // a record that is already there (same type, name and value, with or without quotes round a text value) is kept, so running the step again changes nothing
+      const type = str(a.type, "type");
+      const full = (n: string): string => (n.endsWith(`.${a.zone}`) || n === a.zone ? n : `${n}.${a.zone}`).toLowerCase();
+      const plain = (v: string): string => v.trim().replace(/^"|"$/g, "");
+      const here = ((await c.call("GET", `/zones/${id}/dns_records?name=${encodeURIComponent(full(str(a.name, "name")))}&per_page=100`)).result as { id: string; type: string; content: string }[] | undefined) ?? [];
+      const same = here.find((x) => x.type === type && plain(x.content) === plain(str(a.content, "content")));
+      if (same) return { result: { added: same.id, reused: true } };
       const r = (await c.call("POST", `/zones/${id}/dns_records`, { type: str(a.type, "type"), name: str(a.name, "name"), content: str(a.content, "content"), ttl: 1, ...(a.priority !== undefined ? { priority: Number(a.priority) } : {}) })).result as { id: string };
       return { result: { added: r.id } };
     }),
