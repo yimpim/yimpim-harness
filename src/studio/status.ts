@@ -2,6 +2,7 @@
  * `yimpim studio status`: which services are connected, whether the secrets file is closed to everyone but its owner, and whether a key is missing, still a placeholder, or
  * for the wrong mode. It reports names and yes/no only: a value is never printed.
  */
+import { initCommand } from "./init.js";
 import fs from "node:fs";
 import path from "node:path";
 import { AuditLog } from "./audit.js";
@@ -270,11 +271,13 @@ async function qa(store: SecretStore, args: string[]): Promise<number> {
 
 export async function studioCommand(args: string[]): Promise<number> {
   const sub = args[0] ?? "status";
-  const usage = "Usage: yimpim studio status | plan <product-dir> | verify cloudflare [--subdomain <name>] | verify resend | promote <plan.json> --approve <hash> | qa <plan.json> --page <url> [--service <url>]";
-  if (!["status", "verify", "promote", "qa", "plan"].includes(sub) || (sub === "verify" && !["cloudflare", "resend"].includes(args[1] ?? ""))) {
+  const usage = "Usage: yimpim studio status | init <folder> | plan <product-dir> | verify cloudflare [--subdomain <name>] | verify resend | promote <plan.json> --approve <hash> | qa <plan.json> --page <url> [--service <url>]";
+  if (!["status", "verify", "promote", "qa", "plan", "init"].includes(sub) || (sub === "verify" && !["cloudflare", "resend"].includes(args[1] ?? ""))) {
     console.error(usage);
     return 2;
   }
+  // init reads a folder and needs no accounts or secrets
+  if (sub === "init") return initCommand(args.slice(1));
   let store: SecretStore;
   try {
     store = new SecretStore();
