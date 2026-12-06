@@ -3,7 +3,7 @@ import { TENANT_TABLES } from "../src/studio/baseline.js";
 
 export const HEADERS = {
   "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
-  "Content-Security-Policy": "default-src 'self'; script-src 'self' https://cdn.paddle.com; frame-ancestors 'none'; object-src 'none'",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self' https://cdn.paddle.com; frame-src 'self' https://buy.paddle.com https://sandbox-buy.paddle.com https://api.paddle.com https://sandbox-api.paddle.com; connect-src 'self' https://buy.paddle.com https://sandbox-buy.paddle.com https://api.paddle.com https://sandbox-api.paddle.com; frame-ancestors 'none'; object-src 'none'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
@@ -26,6 +26,7 @@ export const staticWorker = `${headersCode()}\n${paddleCode}\nexport default { f
 
 export const hostedWorker = `${staticWorker}
 const cookie = "sid=" + token + "; HttpOnly; Secure; SameSite=Lax; Path=/";
+const encKey = env.APP_ENCRYPTION_KEY;
 const okOrigin = request.headers.get("origin") === env.APP_ORIGIN;
 const limited = rateLimit(request, "/auth");
 const hash = await crypto.subtle.digest("SHA-256", bytes);

@@ -51,6 +51,14 @@ export function fakeProviders(state: FakeState = emptyFakeState()): { providers:
         void str(a.value, "value");
         return { result: { set: a.key } };
       }),
+      "worker.generateSecret": op(true, (a) => {
+        const w = state.workers[str(a.name, "name")];
+        if (!w) throw new Error("That worker is not deployed.");
+        const key = str(a.key, "key");
+        if (w.secrets.includes(key)) return { result: { key, kept: true } };
+        w.secrets.push(key);
+        return { result: { key, kept: false, bits: 256 } };
+      }),
       "d1.create": op(true, (a) => {
         const d = { id: `d1_${rand(8)}`, name: str(a.name, "name"), migrations: [] as string[] };
         state.d1.push(d);

@@ -3,6 +3,10 @@
  * for the wrong mode. It reports names and yes/no only: a value is never printed.
  */
 import fs from "node:fs";
+import path from "node:path";
+import { AuditLog } from "./audit.js";
+import { cloudflareProvider } from "./cloudflare.js";
+import { Gateway } from "./gateway.js";
 import { KillSwitch } from "./killSwitch.js";
 import { insideProject, isLocked, SecretStore } from "./secrets.js";
 
@@ -63,10 +67,26 @@ export function studioStatus(store: SecretStore, kill?: KillSwitch): { lines: St
   return { lines, ok: lines.every((l) => l.level !== "fail") };
 }
 
-export function studioCommand(args: string[]): number {
+/** `yimpim studio verify cloudflare`: asks Cloudflare, through the gateway (so it is logged), whether the token is good and what it can reach. Reads only. */
+async function verifyCloudflare(store: SecretStore): Promise<number> {
+  const home = path.dirname(store.file);
+  const gw = new Gateway({ providers: [cloudflareProvider()], store, audit: new AuditLog(path.join(home, "audit.log"), () => store.values()), kill: new KillSwitch(path.join(home, "KILL")) });
+  const r = await gw.call("cloudflare", "account.verify");
+  if (!r.ok) {
+    console.log(`[FAIL] ${r.reason}`);
+    return 1;
+  }
+  const out = r.result as { tokenStatus: string; checkedAs: string; ok: boolean; access: { what: string; ok: boolean; detail: string; warn?: boolean }[] };
+  console.log(`[${out.tokenStatus === "active" ? "ok" : "FAIL"}]   token: ${out.tokenStatus} (checked as ${out.checkedAs} token)`);
+  for (const a of out.access) console.log(`[${a.warn ? "warn" : a.ok ? "ok" : "FAIL"}]${a.warn ? " " : "  "} ${a.what}: ${a.detail}`);
+  console.log(out.ok ? "\nCloudflare is ready." : "\nNot ready: fix the lines marked FAIL (the token is missing that permission).");
+  return out.ok ? 0 : 1;
+}
+
+export async function studioCommand(args: string[]): Promise<number> {
   const sub = args[0] ?? "status";
-  if (sub !== "status") {
-    console.error("Usage: yimpim studio status");
+  if (sub !== "status" && !(sub === "verify" && args[1] === "cloudflare")) {
+    console.error("Usage: yimpim studio status | yimpim studio verify cloudflare");
     return 2;
   }
   let store: SecretStore;
@@ -76,6 +96,7 @@ export function studioCommand(args: string[]): number {
     console.error((err as Error).message);
     return 1;
   }
+  if (sub === "verify") return verifyCloudflare(store);
   const { lines, ok } = studioStatus(store, new KillSwitch(store.file.replace(/secrets\.json$/, "KILL")));
   const mark = { ok: "[ok]  ", warn: "[warn]", fail: "[FAIL]" };
   for (const l of lines) console.log(`${mark[l.level]} ${l.text}`);

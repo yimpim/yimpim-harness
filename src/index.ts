@@ -4331,7 +4331,7 @@ async function main(): Promise<void> {
   }
   if (process.argv[2] === "studio") {
     const { studioCommand } = await import("./studio/status.js");
-    process.exitCode = studioCommand(process.argv.slice(3));
+    process.exitCode = await studioCommand(process.argv.slice(3));
     return;
   }
   const args = parseArgs(process.argv.slice(2));

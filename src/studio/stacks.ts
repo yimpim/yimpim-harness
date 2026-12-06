@@ -26,6 +26,8 @@ const BASE = [
   "cloudflare.worker.setSecret",
   "cloudflare.dns.add",
   "cloudflare.zone.setting",
+  "cloudflare.account.verify",
+  "cloudflare.dns.list",
   "paddle.product.create",
   "paddle.price.create",
   "paddle.webhook.create",
@@ -47,7 +49,7 @@ export const STACKS: Record<StackId, StackProfile> = {
     label: "Hosted app on Cloudflare",
     summary: "Accounts and simple per-customer data in Cloudflare D1, behind a Worker; Paddle for payment.",
     isolation: "Kept in the app: every query goes through one tenant wrapper and is tested for leaks, because D1 has no row-level security.",
-    ops: [...BASE, "cloudflare.d1.create", "cloudflare.d1.migrate"],
+    ops: [...BASE, "cloudflare.d1.create", "cloudflare.d1.migrate", "cloudflare.worker.generateSecret"],
     qa: ["headers", "webhook-spoof", "tenant-leak"],
   },
   "pg-saas-full": {
@@ -55,7 +57,7 @@ export const STACKS: Record<StackId, StackProfile> = {
     label: "Hosted app on Postgres",
     summary: "A Postgres database on Neon for relational or sensitive data, behind a Worker; Paddle for payment.",
     isolation: "Enforced by the database: row-level security per tenant, plus the same leak tests.",
-    ops: [...BASE, "neon.project.create", "neon.migration.run", "neon.role.create"],
+    ops: [...BASE, "neon.project.create", "neon.migration.run", "neon.role.create", "cloudflare.worker.generateSecret"],
     qa: ["headers", "webhook-spoof", "tenant-leak", "role-posture"],
   },
 };

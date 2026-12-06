@@ -8,13 +8,15 @@ import type { Plan } from "./plan.js";
 import { QaId, STACKS, StackId } from "./stacks.js";
 
 export const TENANT_TABLES = ["users", "workspaces", "subscriptions", "audit_logs"];
-const PADDLE_SCRIPT_HOSTS = ["https://cdn.paddle.com", "https://*.paddle.com"];
+const PADDLE_SCRIPT_HOSTS = ["https://cdn.paddle.com"];
+/** Paddle's checkout overlay is a frame and calls its API: the sandbox and the live hosts are both allowed, or the browser blocks it. */
+const PADDLE_CHECKOUT_HOSTS = ["https://buy.paddle.com", "https://sandbox-buy.paddle.com", "https://api.paddle.com", "https://sandbox-api.paddle.com"];
 
 /** The rules in plain words, per profile, for the plan a person reads. */
 export function baselineRules(id: StackId): string[] {
   const all = [
     "HTTPS only: Full (Strict) TLS and Always Use HTTPS on a custom domain.",
-    "Every page and Worker response carries Strict-Transport-Security (a year, subdomains, preload), a Content-Security-Policy (scripts from itself and Paddle only, no framing, no plug-ins), nosniff, a strict-origin-when-cross-origin referrer policy and a Permissions-Policy that turns off camera, microphone and location.",
+    "Every page and Worker response carries Strict-Transport-Security (a year, subdomains, preload), a Content-Security-Policy (scripts from itself and cdn.paddle.com only, checkout frames and calls to Paddle's sandbox and live hosts only, no framing, no plug-ins), nosniff, a strict-origin-when-cross-origin referrer policy and a Permissions-Policy that turns off camera, microphone and location.",
     "Paddle notices are checked against the raw body with a constant-time HMAC-SHA256, refused when older than 5 minutes, and a repeated delivery changes nothing.",
   ];
   if (id === "static-licensed") return [...all, "Nothing about a customer is stored: a licence is derived from the transaction, so a repeated notice gives the same result."];
@@ -35,9 +37,27 @@ export function baselineRules(id: StackId): string[] {
 const has = (text: string, re: RegExp | string): boolean => (typeof re === "string" ? text.includes(re) : re.test(text));
 
 /** The tokens a script-src directive allows, in whatever text holds the policy. */
-function scriptSrc(text: string): string[] | undefined {
-  const m = /script-src\s+([^;"'`\n]*(?:'[^']*'[^;"'`\n]*)*)/i.exec(text);
+function directive(text: string, name: string): string[] | undefined {
+  const m = new RegExp(`${name}\\s+([^;"'\`\\n]*(?:'[^']*'[^;"'\`\\n]*)*)`, "i").exec(text);
   return m ? m[1]!.trim().split(/\s+/).filter(Boolean) : undefined;
+}
+const scriptSrc = (text: string): string[] | undefined => directive(text, "script-src");
+
+/** What is wrong with the checkout directives: each must exist, name every Paddle checkout host, and allow nothing wider than itself and those. */
+function checkoutDirectiveProblems(get: (name: string) => string[] | undefined, where: string): string[] {
+  const out: string[] = [];
+  for (const name of ["frame-src", "connect-src"]) {
+    const tokens = get(name);
+    if (!tokens) {
+      out.push(`${where}: the Content-Security-Policy has no ${name}, so Paddle's checkout would be blocked.`);
+      continue;
+    }
+    const missing = PADDLE_CHECKOUT_HOSTS.filter((h) => !tokens.includes(h));
+    if (missing.length) out.push(`${where}: ${name} must allow ${missing.join(", ")}.`);
+    const wide = tokens.filter((t) => t !== "'self'" && !PADDLE_CHECKOUT_HOSTS.includes(t));
+    if (wide.length) out.push(`${where}: ${name} allows more than itself and Paddle (${wide.join(" ")}).`);
+  }
+  return out;
 }
 
 /** What is wrong with a headers text (a Worker's code or a Pages _headers file), or nothing. */
@@ -59,6 +79,7 @@ function headerProblems(text: string, where: string): string[] {
     const bad = src.filter((t) => !["'self'", ...PADDLE_SCRIPT_HOSTS].includes(t));
     if (bad.length) out.push(`${where}: script-src allows more than itself and Paddle (${bad.join(" ")}).`);
   }
+  out.push(...checkoutDirectiveProblems((n) => directive(text, n), where));
   return out;
 }
 
@@ -110,7 +131,7 @@ export function buildProblems(id: StackId, files: Record<string, string>, worker
   if (id !== "static-licensed") {
     const everything = Object.entries(files).filter(([f]) => /\.(js|mjs|html?|ts)$/i.test(f)).map(([, t]) => t).concat(workerScript).join("\n");
     if (/\b(localStorage|sessionStorage)\b/.test(everything)) out.push("session: localStorage or sessionStorage is used; sessions belong in HttpOnly cookies.");
-    for (const [what, re] of [["HttpOnly", /HttpOnly/], ["Secure", /;\s*Secure/], ["SameSite=Lax", /SameSite=Lax/], ["an Origin check", /headers\.get\(\s*["']origin["']\s*\)/i], ["rate limiting", /rate.?limit/i], ["SHA-256 hashing of tokens", /SHA-256/], ["AES-GCM", /AES-GCM/]] as [string, RegExp][]) {
+    for (const [what, re] of [["the encryption key from the Worker's APP_ENCRYPTION_KEY secret", /APP_ENCRYPTION_KEY/], ["HttpOnly", /HttpOnly/], ["Secure", /;\s*Secure/], ["SameSite=Lax", /SameSite=Lax/], ["an Origin check", /headers\.get\(\s*["']origin["']\s*\)/i], ["rate limiting", /rate.?limit/i], ["SHA-256 hashing of tokens", /SHA-256/], ["AES-GCM", /AES-GCM/]] as [string, RegExp][]) {
       if (!re.test(workerScript)) out.push(`worker.js: no ${what}.`);
     }
   }
@@ -161,6 +182,7 @@ export async function checkHeaders(url: string, probe: LiveProbe): Promise<QaChe
     if (!/object-src\s+'none'/.test(csp)) bad.push("CSP object-src 'none'");
     const src = scriptSrc(csp);
     if (!src || src.some((t) => !["'self'", ...PADDLE_SCRIPT_HOSTS].includes(t))) bad.push("CSP script-src (itself and Paddle only)");
+    bad.push(...checkoutDirectiveProblems((n) => directive(csp, n), "CSP").map((p) => p.replace(/^CSP: /, "").replace(/\.$/, "")));
   }
   if ((h["x-content-type-options"] ?? "").toLowerCase() !== "nosniff") bad.push("nosniff");
   if (h["referrer-policy"] !== "strict-origin-when-cross-origin") bad.push("Referrer-Policy");

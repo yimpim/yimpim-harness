@@ -264,7 +264,7 @@ test("the hosted profiles add their database, and the database address reaches t
   const run = await promotePlan(full, full.hash, t2.gw);
   assert.equal(run.ok, true, JSON.stringify(run));
   const id = t2.state.neon.projects[0]!.id;
-  assert.deepEqual(t2.state.workers["ledger-app-license"]!.secrets, ["DATABASE_URL", "PADDLE_WEBHOOK_SECRET"]);
+  assert.deepEqual(t2.state.workers["ledger-app-license"]!.secrets, ["APP_ENCRYPTION_KEY", "DATABASE_URL", "PADDLE_WEBHOOK_SECRET"]);
   assert.ok(t2.store.get("neon", `dbUrl:${id}`));
   assert.deepEqual(t2.state.neon.roles.map((x) => [x.name, x.bypassRls]), [["app_user", false]], "the service connects as a role that cannot bypass row-level security");
   assert.ok(t2.store.get("neon", `appDbUrl:${id}`)!.includes("app_user:"), "its address is the app_user one, not the owner's");
