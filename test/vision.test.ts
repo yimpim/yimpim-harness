@@ -209,3 +209,7 @@ test("a measured pane imbalance, strip or sideways scroll wins over the model's 
 test("the builder is told nothing may be wider than the window", () => {
   assert.ok(PAGE_RULES.includes("overflow-x: clip") && PAGE_RULES.includes("box-sizing: border-box"));
 });
+
+test("the builder is told to not repeat the same helper microcopy verbatim in one section", () => {
+  assert.ok(PAGE_RULES.includes("Intentional brand tagline callbacks"));
+});
