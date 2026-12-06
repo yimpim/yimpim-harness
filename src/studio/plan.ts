@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Gateway } from "./gateway.js";
-import { assetProblems, buildProblems, schemaProblems } from "./baseline.js";
+import { assetProblems, buildProblems, hygiene, schemaProblems } from "./baseline.js";
 import { PROCESSED_WEBHOOKS_SQL } from "./templates/licenceWorker.js";
 import { scanText } from "./scan.js";
 import { chooseStack, IdeaNeeds, StackChoice, StackId, STACKS } from "./stacks.js";
@@ -114,7 +114,7 @@ export function buildPlan(i: PlanInput): Plan & { choice: StackChoice } {
     const g = v as GeneratedFile;
     for (const part of [g.prefix, g.suffix]) if (part && scanText(part, i.secrets ?? []).length) throw new Error(`${file} holds a secret in its text; take it out before this is planned.`);
   }
-  const problems = [...assetProblems(plain, generated.map(([f]) => f)), ...buildProblems(stackId, plain, i.workerScript), ...(sql ? schemaProblems(stackId, sql) : ["schema: none given."])];
+  const problems = [...assetProblems(plain, generated.map(([f]) => f)), ...hygiene(plain).errors, ...buildProblems(stackId, plain, i.workerScript), ...(sql ? schemaProblems(stackId, sql) : ["schema: none given."])];
   if (problems.length) throw new Error(`This does not meet the security baseline:\n- ${problems.join("\n- ")}`);
   const license = `${i.name}-license`;
   const steps: Step[] = [];

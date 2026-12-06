@@ -387,3 +387,32 @@ export function assetProblems(files: Record<string, string>, generated: readonly
   for (const [f, t] of byName) if (/\.(html?|css)$/i.test(f)) visit(f, t);
   return out;
 }
+
+// ---- Page hygiene for the security policy -------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * What a page does that its own policy would block: an inline script (script-src allows only files), a <style> block (style elements only from files and Paddle), an inline event
+ * handler, a javascript: link. These are errors. An inline style="" attribute is allowed by the policy (Paddle's overlay needs that), so it is only a warning: a product is kept
+ * cleaner without them, and the builder is told so.
+ */
+export function hygiene(files: Record<string, string>): { errors: string[]; warnings: string[] } {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  for (const [file, text] of Object.entries(files)) {
+    if (!/[.]html?$/i.test(file)) continue;
+    for (const m of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      const attrs = m[1] ?? "";
+      if (/\bsrc\s*=/i.test(attrs)) continue;
+      const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1]?.toLowerCase() ?? "";
+      if (/json|importmap|speculationrules/.test(type)) continue; // data, not run
+      if ((m[2] ?? "").trim() !== "") errors.push(`${file}: an inline <script> block would be blocked by the security policy. Move the code to a .js file.`);
+    }
+    if (/<style\b/i.test(text)) errors.push(`${file}: a <style> block would be blocked by the security policy. Move the rules to a .css file.`);
+    const handler = /<[a-z][^>]*\s(on[a-z]+)\s*=/i.exec(text);
+    if (handler) errors.push(`${file}: the inline event handler ${handler[1]}="..." would be blocked by the security policy. Add the listener in a .js file.`);
+    if (/\b(?:href|src|action)\s*=\s*["']\s*javascript:/i.test(text)) errors.push(`${file}: a javascript: link would be blocked by the security policy.`);
+    const attrs = [...text.matchAll(/<[a-z][^>]*\sstyle\s*=/gi)].length;
+    if (attrs) warnings.push(`${file}: ${attrs} inline style="" attribute(s). They are allowed, but classes in the stylesheet keep a product cleaner.`);
+  }
+  return { errors, warnings };
+}

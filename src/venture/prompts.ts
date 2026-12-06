@@ -280,7 +280,8 @@ export const TEST_RULES =
 export const PAGE_RULES = TEST_RULES +
   "If JUDGE_NOTES.md exists in this folder, it lists what the Build Judge found in the work so far: fix every item in your next phase, and do not write it again. " +
   "Every <form> on the page has a JavaScript submit handler that calls e.preventDefault() and is connected to real behaviour (a live calculation, a preview that updates, localStorage state or a download): no dead-end forms. " +
-  "If the design system pins a heading font, load that exact font with the <link> that fetches it (for example from Google Fonts) and use it through the pinned CSS variables in design-system/tokens.css, never a generic serif or sans-serif fallback. ";
+  "If the design system pins a heading font, use it through the pinned CSS variables in design-system/tokens.css with a good system font after it as the fallback; do not fetch fonts, scripts or styles from other sites (no web-font link, no CDN). " +
+  "KEEP THE PAGE CLEAN FOR A STRICT CONTENT POLICY, so a winning build can be published later without rework: every script and every stylesheet is its own file that the page links (no inline <script> blocks, no <style> blocks, no onclick= or other event-handler attributes: add listeners in JavaScript); no style=\"\" attributes (use classes in the stylesheet); nothing is loaded from another site (no CDN scripts, web fonts or remote images: use files in this folder, and SVG for pictures); and every file that the page, a stylesheet or a script names exists in this folder at that exact path and spelling, including anything a stylesheet @imports. ";
 
 export const fixTask = (i: Idea, issues: readonly string[], spec = false): string =>
   `The Build Judge rejected "${i.name}" because its build breaks a rule. Fix exactly these, in this folder:\n${issues.map((x) => `- ${x}`).join("\n")}\n` +

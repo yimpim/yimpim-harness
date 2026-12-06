@@ -6,12 +6,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { AuditLog } from "./audit.js";
 import { liveBlocker, runQaGate } from "./baseline.js";
+import { MANIFEST_FILE, packageProduct, writeBundle } from "./package.js";
+import { Registry } from "./registry.js";
 import { cloudflareProvider } from "./cloudflare.js";
 import { Gateway } from "./gateway.js";
 import { KillSwitch } from "./killSwitch.js";
 import { liveProbe } from "./liveProbe.js";
 import { paddleProvider } from "./paddle.js";
-import { fileProgress, promotePlan, type Plan } from "./plan.js";
+import { buildPlan, describePlan, fileProgress, promotePlan, type Plan } from "./plan.js";
 import { resendProvider } from "./resend.js";
 import { insideProject, isLocked, SecretStore } from "./secrets.js";
 
@@ -186,6 +188,60 @@ async function promote(store: SecretStore, args: string[]): Promise<number> {
   return 0;
 }
 
+/**
+ * `yimpim studio plan <product-dir>`: the monetization packager. Reads the folder's studio.json, makes the bundle that would go live (the files the page reaches, the licence
+ * section and checkout wired in, the security headers, the licence service with its themed email), checks it against the security baseline, describes every step as a dry run,
+ * and writes the plan and its hash. The product's own folder is not changed: the bundle and plan are written to its .studio folder.
+ */
+async function planCommand(store: SecretStore, args: string[]): Promise<number> {
+  const dir = args[0];
+  if (!dir) {
+    console.error("Usage: yimpim studio plan <product-dir>");
+    return 2;
+  }
+  const abs = path.resolve(dir);
+  let packaged;
+  try {
+    packaged = packageProduct(abs);
+  } catch (err) {
+    console.log(`[FAIL] ${(err as Error).message}`);
+    return 1;
+  }
+  const claim = new Registry(path.join(path.dirname(store.file), "ventures.json")).claim(packaged.manifest.name, abs);
+  if (claim) {
+    console.log(`[FAIL] ${claim}`);
+    return 1;
+  }
+  let plan;
+  try {
+    plan = buildPlan({ ...packaged.input, secrets: store.values() });
+  } catch (err) {
+    console.log(`[FAIL] ${(err as Error).message}`);
+    return 1;
+  }
+  const { gw } = realGateway(store);
+  const d = await describePlan(plan, gw);
+  const outDir = path.join(abs, ".studio");
+  writeBundle(abs, packaged);
+  fs.writeFileSync(path.join(outDir, "plan.json"), JSON.stringify(plan, null, 2));
+  console.log(`Plan: ${plan.name}   stack: ${plan.stackId}   target: ${plan.target}   hash: ${plan.hash}`);
+  console.log(`Why this stack: ${plan.reason}`);
+  console.log(`Files in the bundle (${Object.keys(packaged.files).length}): ${Object.keys(packaged.files).join(", ")}`);
+  console.log("");
+  plan.steps.forEach((s, i) => {
+    const x = d.steps[i];
+    console.log(`${String(i + 1).padStart(2)}. ${s.id.padEnd(10)} ${(x?.call ?? `${s.provider}.${s.op}`).padEnd(38)} [${x?.outcome ?? "?"}${x?.reason ? ": " + x.reason : ""}]`);
+    console.log(`      ${s.why}`);
+  });
+  for (const w of packaged.warnings) console.log(`[warn] ${w}`);
+  console.log("");
+  console.log(d.ok ? "Every step was described and nothing was made." : "Some steps cannot run yet (see above).");
+  console.log(`Bundle for review: ${path.join(outDir, "bundle")}`);
+  console.log(`Plan file:         ${path.join(outDir, "plan.json")}`);
+  console.log(`To go ahead:       yimpim studio promote "${path.join(outDir, "plan.json")}" --approve ${plan.hash}`);
+  return d.ok ? 0 : 1;
+}
+
 /** `yimpim studio qa <plan.json> --page <url> --service <url>`: the live security checks for the plan's profile, against what was deployed. */
 async function qa(store: SecretStore, args: string[]): Promise<number> {
   const file = args[0];
@@ -214,8 +270,8 @@ async function qa(store: SecretStore, args: string[]): Promise<number> {
 
 export async function studioCommand(args: string[]): Promise<number> {
   const sub = args[0] ?? "status";
-  const usage = "Usage: yimpim studio status | verify cloudflare [--subdomain <name>] | verify resend | promote <plan.json> --approve <hash> | qa <plan.json> --page <url> [--service <url>]";
-  if (!["status", "verify", "promote", "qa"].includes(sub) || (sub === "verify" && !["cloudflare", "resend"].includes(args[1] ?? ""))) {
+  const usage = "Usage: yimpim studio status | plan <product-dir> | verify cloudflare [--subdomain <name>] | verify resend | promote <plan.json> --approve <hash> | qa <plan.json> --page <url> [--service <url>]";
+  if (!["status", "verify", "promote", "qa", "plan"].includes(sub) || (sub === "verify" && !["cloudflare", "resend"].includes(args[1] ?? ""))) {
     console.error(usage);
     return 2;
   }
@@ -228,6 +284,7 @@ export async function studioCommand(args: string[]): Promise<number> {
   }
   if (sub === "verify") return args[1] === "resend" ? verifyResend(store) : verifyCloudflare(store, args.slice(2));
   if (sub === "promote") return promote(store, args.slice(1));
+  if (sub === "plan") return planCommand(store, args.slice(1));
   if (sub === "qa") return qa(store, args.slice(1));
   const { lines, ok } = studioStatus(store, new KillSwitch(path.join(path.dirname(store.file), "KILL")));
   const mark = { ok: "[ok]  ", warn: "[warn]", fail: "[FAIL]" };

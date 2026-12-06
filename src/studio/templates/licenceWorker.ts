@@ -8,14 +8,56 @@
  * The notice's event id is claimed first with INSERT ... ON CONFLICT DO NOTHING, so a repeat delivery is a no-op. If anything after that fails (the customer lookup, the
  * email) the claim is removed and the Worker answers 500, so Paddle sends the notice again and the customer is not left without a key. No email or IP address is logged.
  *
+ * The email is HTML in the product's own colours (the brand), with a plain-text copy. The brand is fixed into the Worker's code when it is made, from a small checked set of
+ * values, so nothing from a request or a customer reaches the markup except the key (base64url, which cannot hold markup).
+ *
  * The code is written without backslashes or template strings so it can be carried as plain text.
  */
 import { SECURITY_HEADERS } from "./headers.js";
 
 export const PROCESSED_WEBHOOKS_SQL = "create table if not exists processed_webhooks (event_id text primary key, seen_at text not null);";
 
+/** The colours and type of a product's email. Every value is checked before it is put in the Worker. */
+export interface EmailBrand {
+  accent: string;
+  onAccent: string;
+  background: string;
+  surface: string;
+  text: string;
+  muted: string;
+  border: string;
+  font: string;
+}
+
+export const DEFAULT_BRAND: EmailBrand = {
+  accent: "#3b5bdb",
+  onAccent: "#ffffff",
+  background: "#f4f5f7",
+  surface: "#ffffff",
+  text: "#1b1f24",
+  muted: "#5b6470",
+  border: "#dde1e6",
+  font: "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+};
+
+const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const FONT = /^[A-Za-z0-9 ,'"_-]{1,120}$/;
+
+/** A brand with every field present and valid; anything missing falls back to the default, anything invalid is an error (nothing odd is ever written into markup). */
+export function checkBrand(b: Partial<EmailBrand> = {}): EmailBrand {
+  const out = { ...DEFAULT_BRAND };
+  for (const k of Object.keys(DEFAULT_BRAND) as (keyof EmailBrand)[]) {
+    const v = b[k];
+    if (v === undefined) continue;
+    if (k === "font" ? !FONT.test(v) : !HEX.test(v)) throw new Error(`brand.${k} is not a ${k === "font" ? "plain font list" : "hex colour like #3b5bdb"}.`);
+    out[k] = v;
+  }
+  return out;
+}
+
 const BODY = String.raw`
 var enc = new TextEncoder();
+var NL = String.fromCharCode(10);
 
 function reply(text, status) {
   var headers = new Headers(SECURITY_HEADERS);
@@ -54,6 +96,10 @@ function fromBase64(text) {
   var out = new Uint8Array(bin.length);
   for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+function esc(text) {
+  return String(text).split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;").split('"').join("&quot;").split("'").join("&#39;");
 }
 
 /* Paddle-Signature is "ts=<seconds>;h1=<hex hmac>" (h1 may appear twice while a secret is being rotated). The signed text is ts + ":" + the raw body. */
@@ -99,14 +145,41 @@ async function customerEmail(env, customerId) {
   return body.data.email;
 }
 
+function emailText(env, licence) {
+  return "Thank you for buying " + env.PRODUCT_NAME + "." + NL + NL +
+    "Your licence key:" + NL + licence + NL + NL +
+    "1. Open the app." + NL + "2. Paste the key into the licence box and press Unlock." + NL + NL +
+    "The key is checked on your own device, so it keeps working offline. Keep this email: it is your proof of purchase." + NL;
+}
+
+/* The licence email in the product's colours. Layout is a table with inline styles because mail programs ignore style sheets. */
+function emailHtml(env, licence) {
+  var b = BRAND;
+  var name = esc(env.PRODUCT_NAME);
+  var font = "font-family:" + b.font + ";";
+  var key = "font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.55;word-break:break-all;overflow-wrap:anywhere;";
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>' + name + ' licence key</title></head>' +
+    '<body style="margin:0;padding:0;background:' + b.background + ';">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:' + b.background + ';"><tr><td align="center" style="padding:32px 16px;">' +
+    '<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:' + b.surface + ';border:1px solid ' + b.border + ';border-radius:12px;">' +
+    '<tr><td style="height:6px;background:' + b.accent + ';border-radius:12px 12px 0 0;font-size:0;line-height:0;">&nbsp;</td></tr>' +
+    '<tr><td style="padding:28px 32px 4px;' + font + 'color:' + b.text + ';">' +
+    '<div style="font-size:12px;letter-spacing:0.1em;text-transform:uppercase;font-weight:700;color:' + b.accent + ';">' + name + '</div>' +
+    '<h1 style="margin:10px 0 0;font-size:24px;line-height:1.25;font-weight:700;color:' + b.text + ';">Your licence key</h1>' +
+    '<p style="margin:12px 0 0;font-size:15px;line-height:1.6;color:' + b.muted + ';">Thank you for buying ' + name + '. Here is your key.</p></td></tr>' +
+    '<tr><td style="padding:20px 32px 8px;"><div style="' + key + 'background:' + b.background + ';border:1px solid ' + b.border + ';border-left:4px solid ' + b.accent + ';border-radius:8px;padding:14px 16px;color:' + b.text + ';">' + esc(licence) + '</div></td></tr>' +
+    '<tr><td style="padding:12px 32px 4px;' + font + 'color:' + b.text + ';font-size:15px;line-height:1.6;">' +
+    '<p style="margin:0 0 8px;font-weight:700;">To unlock</p>' +
+    '<ol style="margin:0;padding-left:20px;color:' + b.text + ';"><li style="margin:0 0 4px;">Open the app.</li><li style="margin:0;">Paste the key into the licence box and press <strong>Unlock</strong>.</li></ol></td></tr>' +
+    '<tr><td style="padding:16px 32px 28px;' + font + 'font-size:13px;line-height:1.6;color:' + b.muted + ';">The key is checked on your own device, so it keeps working offline. Keep this email: it is your proof of purchase.</td></tr>' +
+    '</table></td></tr></table></body></html>';
+}
+
 async function sendLicence(env, to, licence, eventId) {
-  var text = "Thank you for buying " + env.PRODUCT_NAME + "." + String.fromCharCode(10) + String.fromCharCode(10) +
-    "Your licence key:" + String.fromCharCode(10) + licence + String.fromCharCode(10) + String.fromCharCode(10) +
-    "Paste it into the licence box in the app. It is checked on your own computer, so it keeps working offline." + String.fromCharCode(10);
   var res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json", "idempotency-key": eventId },
-    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject: "Your " + env.PRODUCT_NAME + " licence key", text: text })
+    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject: "Your " + env.PRODUCT_NAME + " licence key", text: emailText(env, licence), html: emailHtml(env, licence) })
   });
   if (!res.ok) throw new Error("email not sent");
 }
@@ -144,7 +217,7 @@ export default {
 };
 `;
 
-/** The Worker's source: the shared security headers, then the code. */
-export function licenceWorkerSource(): string {
-  return `const SECURITY_HEADERS = ${JSON.stringify(SECURITY_HEADERS)};\n${BODY}`;
+/** The Worker's source: the shared security headers, the product's email brand, then the code. */
+export function licenceWorkerSource(brand: Partial<EmailBrand> = {}): string {
+  return `const SECURITY_HEADERS = ${JSON.stringify(SECURITY_HEADERS)};\nconst BRAND = ${JSON.stringify(checkBrand(brand))};\n${BODY}`;
 }
