@@ -16,7 +16,7 @@ const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), "studio-"));
 function studio(opts: { capUsd?: number; dryRun?: boolean; connect?: string[] } = {}) {
   const home = tmp();
   const store = new SecretStore(secretsPath(home));
-  for (const p of opts.connect ?? ["cloudflare", "paddle", "resend", "neon"]) store.set(p, "token", `tok_${p}_${"x".repeat(24)}`);
+  for (const p of opts.connect ?? ["cloudflare", "paddle", "resend", "neon"]) store.set(p, p === "cloudflare" ? "api_token" : "api_key", `tok_${p}_${"x".repeat(24)}`);
   const audit = new AuditLog(path.join(home, ".yimpim", "audit.log"), () => store.values());
   const kill = new KillSwitch(path.join(home, ".yimpim", "KILL"));
   const fake = fakeProviders(emptyFakeState());
@@ -56,12 +56,12 @@ test("a secret is used by pointer, resolved only at the call; written out in an 
   const { gw, store, audit, state } = studio();
   const made = await gw.call("paddle", "webhook.create", { url: "https://cutready.workers.dev/paddle" });
   assert.equal(made.ok, true);
-  const secret = store.get("paddle", "webhookSecret")!;
+  const secret = store.get("paddle", "webhook_secret")!;
   assert.match(secret, /^pdl_ntfset_/);
   assert.ok(!JSON.stringify(made).includes(secret), "the secret a service hands back goes to the store, not to the caller");
   assert.match(JSON.stringify((made as { result: unknown }).result), /\[secret\]/);
   await gw.call("cloudflare", "worker.deploy", { name: "cutready", script: "export default {}" });
-  const set = await gw.call("cloudflare", "worker.setSecret", { name: "cutready", key: "PADDLE_WEBHOOK_SECRET", value: { $vault: "paddle.webhookSecret" } });
+  const set = await gw.call("cloudflare", "worker.setSecret", { name: "cutready", key: "PADDLE_WEBHOOK_SECRET", value: { $vault: "paddle.webhook_secret" } });
   assert.equal(set.ok, true);
   assert.deepEqual(state.workers.cutready!.secrets, ["PADDLE_WEBHOOK_SECRET"]);
   const written = await gw.call("cloudflare", "worker.setSecret", { name: "cutready", key: "K", value: secret });
@@ -146,7 +146,7 @@ test("a pretend CutReady launch end to end: the page and its license service go 
   const product = (await run("paddle", "product.create", { name: "CutReady SVG licence" })) as { id: string };
   await run("paddle", "price.create", { product: product.id, amountUsd: 79 });
   await run("paddle", "webhook.create", { url: `${worker.url}/paddle` });
-  await run("cloudflare", "worker.setSecret", { name: "cutready-license", key: "PADDLE_WEBHOOK_SECRET", value: { $vault: "paddle.webhookSecret" } });
+  await run("cloudflare", "worker.setSecret", { name: "cutready-license", key: "PADDLE_WEBHOOK_SECRET", value: { $vault: "paddle.webhook_secret" } });
   const dom = (await run("resend", "domain.verify", { domain: "cutready.example" })) as { records: { type: string; name: string; content: string }[] };
   for (const r of dom.records) await run("cloudflare", "dns.add", { zone: "cutready.example", ...r });
   await run("resend", "email.send", { to: "buyer@example.test", subject: "Your licence", text: "Key: CRSV-TEST" });
@@ -203,4 +203,166 @@ test("studio status reports what is connected, placeholders, a non-sandbox payme
   for (const v of [...store.values(), cf]) assert.ok(!text.includes(v), "no value is printed");
   store.set("paddle", "api_key", "pdl_live_apikey_" + "k".repeat(20));
   assert.match(studioStatus(store).lines.map((l) => l.text).join("\n"), /must be the sandbox/);
+});
+
+import { buildPlan, describePlan, promotePlan } from "../src/studio/plan.js";
+import { goodFiles, hostedWorker, liteSql, pgSql, staticWorker, HEADERS, headersFile } from "./studioFixtures.js";
+import { buildProblems, liveBlocker, runQaGate, schemaProblems, type LiveProbe } from "../src/studio/baseline.js";
+import { chooseStack, requiredStack, STACKS } from "../src/studio/stacks.js";
+
+const needs = (o: Partial<{ sells: boolean; accounts: boolean; keepsUserData: boolean; heavyData: boolean }> = {}) => ({ sells: true, accounts: false, keepsUserData: false, heavyData: false, ...o });
+const stat = { files: goodFiles(), workerScript: staticWorker };
+const liteApp = { files: goodFiles(), workerScript: hostedWorker, sql: liteSql };
+const pgApp = { files: goodFiles(), workerScript: hostedWorker, sql: pgSql() };
+
+test("the stack is picked by a rule from what the idea needs; a smaller suggestion is overruled, a larger one is kept", () => {
+  assert.equal(requiredStack(needs()).id, "static-licensed");
+  assert.equal(requiredStack(needs({ accounts: true })).id, "cf-saas-lite");
+  assert.equal(requiredStack(needs({ keepsUserData: true })).id, "cf-saas-lite");
+  assert.equal(requiredStack(needs({ accounts: true, heavyData: true })).id, "pg-saas-full");
+  assert.equal(requiredStack(needs({ heavyData: true })).id, "static-licensed", "heavy data nobody stores on a server is still only a page");
+  assert.deepEqual({ ...chooseStack(needs({ accounts: true }), "static-licensed") }, { id: "cf-saas-lite", reason: requiredStack(needs({ accounts: true })).reason, overruled: "static-licensed" });
+  assert.equal(chooseStack(needs(), "pg-saas-full").id, "pg-saas-full");
+  assert.equal(chooseStack(needs({ accounts: true }), "not-a-stack").id, "cf-saas-lite");
+  assert.ok(Object.values(STACKS).every((s) => s.isolation.length > 0));
+});
+
+test("a plan is described first (nothing is made), then promoted only with the exact hash that was approved; the CutReady plan ends with the same services as the pretend launch", async () => {
+  const { gw, state, store } = studio();
+  const plan = buildPlan({ name: "cutready", needs: needs(), ...stat, productName: "CutReady SVG licence", priceUsd: 79, emailDomain: "cutready.example", secrets: store.values() });
+  assert.equal(plan.stackId, "static-licensed");
+  assert.deepEqual(plan.steps.map((s) => s.id), ["site", "license", "product", "price", "hook", "hooksecret", "mail", "maildns"]);
+  const d = await describePlan(plan, gw);
+  assert.equal(d.ok, true, JSON.stringify(d));
+  assert.equal(Object.keys(state.pages).length + state.paddle.products.length + state.dns.length, 0, "a description makes nothing");
+  assert.ok(d.steps.every((s) => s.outcome === "described"));
+  // not approved, wrongly approved, or approved and then changed: nothing runs
+  assert.match((await promotePlan(plan, "", gw) as { reason: string }).reason, /different plan/);
+  assert.match((await promotePlan(plan, "0000", gw) as { reason: string }).reason, /different plan/);
+  const edited = { ...plan, steps: plan.steps.map((s) => (s.id === "site" ? { ...s, args: { ...s.args, project: "other" } } : s)) };
+  assert.match((await promotePlan(edited, plan.hash, gw) as { reason: string }).reason, /changed after it was made/);
+  assert.equal(Object.keys(state.pages).length, 0);
+  const done = await promotePlan(plan, plan.hash, gw);
+  assert.equal(done.ok, true, JSON.stringify(done));
+  assert.deepEqual(Object.keys(state.pages), ["cutready"]);
+  assert.deepEqual(state.workers["cutready-license"]!.secrets, ["PADDLE_WEBHOOK_SECRET"]);
+  assert.equal(state.paddle.prices[0]!.product, state.paddle.products[0]!.id, "the price used the product's id from the earlier step");
+  assert.equal(state.paddle.hooks[0]!.url, "https://cutready-license.workers.dev/paddle");
+  assert.equal(state.dns.length, 2, "one record added for each the email service asked for");
+  assert.ok(!JSON.stringify(done).includes(store.get("paddle", "webhook_secret")!), "no secret in the result");
+});
+
+test("the hosted profiles add their database, and the database address reaches the service by pointer only", async () => {
+  const lite = buildPlan({ name: "notes-app", needs: needs({ accounts: true }), ...liteApp });
+  assert.deepEqual(lite.steps.slice(0, 2).map((s) => `${s.provider}.${s.op}`), ["cloudflare.d1.create", "cloudflare.d1.migrate"]);
+  const t1 = studio();
+  assert.equal((await promotePlan(lite, lite.hash, t1.gw)).ok, true);
+  assert.equal(t1.state.d1[0]!.migrations.length, 1);
+  const full = buildPlan({ name: "ledger-app", needs: needs({ accounts: true, heavyData: true }), ...pgApp });
+  assert.equal(full.stackId, "pg-saas-full");
+  const t2 = studio();
+  const run = await promotePlan(full, full.hash, t2.gw);
+  assert.equal(run.ok, true, JSON.stringify(run));
+  const id = t2.state.neon.projects[0]!.id;
+  assert.deepEqual(t2.state.workers["ledger-app-license"]!.secrets, ["DATABASE_URL", "PADDLE_WEBHOOK_SECRET"]);
+  assert.ok(t2.store.get("neon", `dbUrl:${id}`));
+  assert.deepEqual(t2.state.neon.roles.map((x) => [x.name, x.bypassRls]), [["app_user", false]], "the service connects as a role that cannot bypass row-level security");
+  assert.ok(t2.store.get("neon", `appDbUrl:${id}`)!.includes("app_user:"), "its address is the app_user one, not the owner's");
+  assert.ok(full.steps.findIndex((x) => x.id === "schema") < full.steps.findIndex((x) => x.id === "approle"), "the schema is made as the owner first");
+  const logged = fs.readFileSync(t2.audit.file, "utf8");
+  assert.ok(!logged.includes(t2.store.get("neon", `dbUrl:${id}`)!));
+  assert.throws(() => buildPlan({ name: "x-app", needs: needs({ accounts: true }), files: liteApp.files, workerScript: liteApp.workerScript }), /needs a database schema/);
+});
+
+test("a plan is refused when a file holds a secret, a name is not valid, a service is not connected, or it stops at the first failed step and says what was done", async () => {
+  const { store } = studio();
+  assert.throws(() => buildPlan({ name: "cutready", needs: needs(), ...stat, files: { "index.html": "sk_live_" + "a".repeat(24) } }), /index\.html holds a payment key/);
+  assert.throws(() => buildPlan({ name: "cutready", needs: needs(), ...stat, files: { "a.txt": `x ${store.get("cloudflare", "api_token")} y` }, secrets: store.values() }), /a stored secret/);
+  assert.throws(() => buildPlan({ name: "Bad Name", needs: needs(), ...stat }), /lowercase/);
+  const plan = buildPlan({ name: "cutready", needs: needs(), ...stat, priceUsd: 79 });
+  const noPaddle = studio({ connect: ["cloudflare"] });
+  const d = await describePlan(plan, noPaddle.gw);
+  assert.equal(d.ok, false);
+  assert.match(d.steps.find((s) => s.outcome === "refused")!.reason!, /paddle is not connected/);
+  const p = await promotePlan(plan, plan.hash, noPaddle.gw);
+  assert.deepEqual(p.ok === false && { at: p.failedAt, done: p.done }, { at: "product", done: ["site", "license"] });
+  // a plan that uses an operation its stack does not list is refused before anything runs
+  const sneaky = { ...plan, steps: [...plan.steps, { id: "x", provider: "neon", op: "project.create", args: { name: "x" }, why: "" }] };
+  const fresh = studio();
+  const r = await promotePlan({ ...sneaky, hash: plan.hash }, plan.hash, fresh.gw);
+  assert.equal(r.ok, false);
+  assert.equal(Object.keys(fresh.state.pages).length, 0);
+});
+
+test("the build is not planned unless its schema, code and headers file meet the security baseline", () => {
+  const ok = (o: Partial<typeof stat>) => buildProblems("static-licensed", o.files ?? stat.files, o.workerScript ?? stat.workerScript);
+  assert.deepEqual(ok({}), []);
+  assert.deepEqual(buildProblems("pg-saas-full", pgApp.files, pgApp.workerScript), []);
+  assert.deepEqual(schemaProblems("pg-saas-full", pgApp.sql), []);
+  assert.deepEqual(schemaProblems("cf-saas-lite", liteSql), []);
+  assert.match(ok({ files: { "index.html": "x" } }).join(), /_headers file is needed/);
+  assert.match(ok({ files: goodFiles({ ...HEADERS, "Strict-Transport-Security": "max-age=60" }) }).join(), /_headers: missing Strict-Transport-Security/);
+  assert.match(ok({ files: goodFiles({ ...HEADERS, "Content-Security-Policy": "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'" }) }).join(), /script-src allows more than itself and Paddle/);
+  assert.match(ok({ workerScript: staticWorker.replace("Paddle-Signature", "x") }).join(), /no Paddle-Signature/);
+  assert.match(ok({ workerScript: staticWorker.replace("crypto.subtle.verify", "x") }).join(), /constant time/);
+  assert.match(ok({ workerScript: staticWorker.replace("300", "9999") }).join(), /5 minute limit/);
+  assert.match(buildProblems("cf-saas-lite", liteApp.files, liteApp.workerScript + " localStorage.setItem('t', t)").join(), /localStorage/);
+  assert.match(buildProblems("cf-saas-lite", liteApp.files, liteApp.workerScript.replace("SameSite=Lax", "")).join(), /no SameSite=Lax/);
+  assert.match(buildProblems("cf-saas-lite", liteApp.files, staticWorker).join(), /no HttpOnly[\s\S]*no AES-GCM/);
+  const noForce = pgApp.sql.replace("alter table audit_logs force row level security;", "");
+  assert.match(schemaProblems("pg-saas-full", noForce).join(), /not forced on audit_logs/);
+  assert.match(schemaProblems("pg-saas-full", pgApp.sql.replace("current_setting('app.current_user_id', true)", "true")).join(), /no policy scoped to current_setting/);
+  assert.match(schemaProblems("pg-saas-full", pgApp.sql + " alter role app_user bypassrls;").join(), /BYPASSRLS/);
+  assert.match(schemaProblems("pg-saas-full", pgApp.sql.replace("event_id text primary key", "event_id text")).join(), /event_id must be UNIQUE/);
+  assert.match(schemaProblems("cf-saas-lite", "create table notes (id text); create table processed_webhooks (event_id text unique);").join(), /notes has no tenant_id/);
+  assert.throws(() => buildPlan({ name: "no-rls", needs: needs({ accounts: true, heavyData: true }), ...pgApp, sql: noForce }), /does not meet the security baseline[\s\S]*not forced on audit_logs/);
+});
+
+const goodProbe = (o: Partial<LiveProbe> = {}): LiveProbe => {
+  const rows = 0;
+  return {
+    get: async () => ({ status: 200, headers: Object.fromEntries(Object.entries(HEADERS).map(([k, v]) => [k.toLowerCase(), v])) }),
+    post: async () => ({ status: 401 }),
+    rowsWritten: async () => rows,
+    seedTenants: async () => ({ a: { id: "ua", recordId: "ra" }, b: { id: "ub", recordId: "rb" } }),
+    recordAs: async (u, r) => (u === "ua" && r === "ra" ? { status: 200, rows: 1 } : { status: 404, rows: 0 }),
+    rolePosture: async () => ({ bypassRls: false, superuser: false, owner: false, unforcedTables: [] }),
+    ...o,
+  };
+};
+
+test("nothing goes live until the live security checks for its profile have all passed on this exact plan", async () => {
+  const url = "https://ledger-app.pages.dev";
+  const full = buildPlan({ name: "ledger-app", needs: needs({ accounts: true, heavyData: true }), ...pgApp });
+  const lite = buildPlan({ name: "notes-app", needs: needs({ accounts: true }), ...liteApp });
+  const stat1 = buildPlan({ name: "cutready", needs: needs(), ...stat });
+  assert.match(liveBlocker(full, undefined)!, /have not been run/);
+  const good = await runQaGate(full, url, goodProbe());
+  assert.deepEqual(good.checks.map((c) => c.id), ["headers", "webhook-spoof", "tenant-leak", "role-posture"]);
+  assert.equal(liveBlocker(full, good), undefined);
+  assert.deepEqual((await runQaGate(stat1, url, goodProbe())).checks.map((c) => c.id), ["headers", "webhook-spoof"], "a product with no stored customers has no tenant checks");
+  assert.deepEqual((await runQaGate(lite, url, goodProbe())).checks.map((c) => c.id), ["headers", "webhook-spoof", "tenant-leak"]);
+  assert.match(liveBlocker(lite, good)!, /different plan/);
+  // each failure blocks, and says which
+  const bad = async (o: Partial<LiveProbe>, u = url) => liveBlocker(full, await runQaGate(full, u, goodProbe(o)));
+  assert.match((await bad({}, "http://ledger-app.pages.dev"))!, /headers check failed: .*not https/);
+  assert.match((await bad({ get: async () => ({ status: 200, headers: {} }) }))!, /headers check failed: .*Strict-Transport-Security, Content-Security-Policy/);
+  let rows = 0;
+  assert.match((await bad({ post: async () => ((rows += 1), { status: 200 }), rowsWritten: async () => rows }))!, /webhook-spoof check failed: A forged notice got 200 and 1 row/);
+  assert.match((await bad({ post: async () => ({ status: 500 }) }))!, /webhook-spoof check failed/);
+  assert.match((await bad({ recordAs: async () => ({ status: 200, rows: 1 }) }))!, /tenant-leak check failed: Customer A reached another/);
+  assert.match((await bad({ recordAs: async () => ({ status: 404, rows: 0 }) }))!, /could not read their own record/);
+  assert.match((await bad({ rolePosture: async () => ({ bypassRls: true, superuser: false, owner: true, unforcedTables: ["users"] }) }))!, /role-posture check failed: the app role can bypass[\s\S]*owns the tables[\s\S]*not forced on users/);
+  assert.match((await bad({ seedTenants: async () => { throw new Error("no database"); } }))!, /could not run: no database/);
+  // a report with a check removed is not enough
+  const partial = { ...good, checks: good.checks.filter((c) => c.id !== "tenant-leak") };
+  assert.match(liveBlocker(full, partial)!, /tenant-leak check is missing/);
+});
+
+test("a zone given to the plan is put on Full (Strict) TLS with Always Use HTTPS", async () => {
+  const { gw, state } = studio();
+  const plan = buildPlan({ name: "cutready", needs: needs(), ...stat, zone: "cutready.example" });
+  assert.deepEqual(plan.steps.filter((s) => s.op === "zone.setting").map((s) => [s.args.setting, s.args.value]), [["ssl", "strict"], ["always_use_https", "on"]]);
+  assert.equal((await promotePlan(plan, plan.hash, gw)).ok, true);
+  assert.deepEqual(state.zones["cutready.example"], { ssl: "strict", always_use_https: "on" });
 });

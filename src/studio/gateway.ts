@@ -83,7 +83,7 @@ export class Gateway {
     }
   }
 
-  async call(provider: string, op: string, args: Record<string, unknown> = {}): Promise<CallResult> {
+  async call(provider: string, op: string, args: Record<string, unknown> = {}, opts: { dryRun?: boolean } = {}): Promise<CallResult> {
     const deny = (reason: string): CallResult => {
       this.o.audit.record({ provider, op, outcome: "denied", reason, args });
       return { ok: false, reason };
@@ -99,7 +99,7 @@ export class Gateway {
     const r = this.resolve(args);
     if ("error" in r) return deny(r.error);
     if (this.o.capUsd !== undefined && this.spent + spec.costUsd > this.o.capUsd) return deny(`This could cost $${spec.costUsd.toFixed(2)}, which would go over the $${this.o.capUsd.toFixed(2)} cap.`);
-    if (this.o.dryRun && spec.mutating) {
+    if ((opts.dryRun ?? this.o.dryRun) && spec.mutating) {
       this.o.audit.record({ provider, op, outcome: "planned", args: r.shown });
       return { ok: true, result: { planned: `${provider}.${op}`, args: r.shown }, planned: true };
     }

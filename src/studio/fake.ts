@@ -8,15 +8,17 @@ import type { OpSpec, Provider } from "./gateway.js";
 export interface FakeState {
   pages: Record<string, Record<string, string>>;
   workers: Record<string, { script: string; secrets: string[] }>;
+  d1: { id: string; name: string; migrations: string[] }[];
+  zones: Record<string, Record<string, string>>;
   dns: { zone: string; type: string; name: string; content: string }[];
   paddle: { products: { id: string; name: string }[]; prices: { id: string; product: string; amountUsd: number }[]; hooks: { id: string; url: string }[] };
   resend: { domains: string[]; sent: { to: string; subject: string; text: string }[] };
-  neon: { projects: { id: string; name: string }[]; migrations: { project: string; sql: string }[] };
+  neon: { roles: { project: string; name: string; bypassRls: boolean }[]; projects: { id: string; name: string }[]; migrations: { project: string; sql: string }[] };
   /** What each fake service was handed as a secret, to check it is only ever handed what was meant. */
   handed: { service: string; key: string }[];
 }
 
-export const emptyFakeState = (): FakeState => ({ pages: {}, workers: {}, dns: [], paddle: { products: [], prices: [], hooks: [] }, resend: { domains: [], sent: [] }, neon: { projects: [], migrations: [] }, handed: [] });
+export const emptyFakeState = (): FakeState => ({ pages: {}, workers: {}, d1: [], zones: {}, dns: [], paddle: { products: [], prices: [], hooks: [] }, resend: { domains: [], sent: [] }, neon: { roles: [], projects: [], migrations: [] }, handed: [] });
 
 const str = (v: unknown, name: string): string => {
   if (typeof v !== "string" || v.trim() === "") throw new Error(`${name} is required.`);
@@ -30,8 +32,8 @@ export function fakeProviders(state: FakeState = emptyFakeState()): { providers:
     id: "cloudflare",
     ops: {
       "pages.deploy": op(true, (a, { cred }) => {
-        state.handed.push({ service: "cloudflare", key: "token" });
-        void str(cred.token, "token");
+        state.handed.push({ service: "cloudflare", key: "api_token" });
+        void str(cred.api_token, "api_token");
         const project = str(a.project, "project");
         state.pages[project] = (a.files as Record<string, string>) ?? {};
         return { result: { url: `https://${project}.pages.dev`, files: Object.keys(state.pages[project]!).length } };
@@ -48,6 +50,22 @@ export function fakeProviders(state: FakeState = emptyFakeState()): { providers:
         w.secrets.push(str(a.key, "key"));
         void str(a.value, "value");
         return { result: { set: a.key } };
+      }),
+      "d1.create": op(true, (a) => {
+        const d = { id: `d1_${rand(8)}`, name: str(a.name, "name"), migrations: [] as string[] };
+        state.d1.push(d);
+        return { result: { id: d.id, name: d.name } };
+      }),
+      "d1.migrate": op(true, (a) => {
+        const d = state.d1.find((x) => x.id === a.database);
+        if (!d) throw new Error("No such database.");
+        d.migrations.push(str(a.sql, "sql"));
+        return { result: { applied: d.migrations.length } };
+      }),
+      "zone.setting": op(true, (a) => {
+        const z = (state.zones[str(a.zone, "zone")] ??= {});
+        z[str(a.setting, "setting")] = str(a.value, "value");
+        return { result: { zone: a.zone, [String(a.setting)]: a.value } };
       }),
       "dns.add": op(true, (a) => {
         state.dns.push({ zone: str(a.zone, "zone"), type: str(a.type, "type"), name: str(a.name, "name"), content: str(a.content, "content") });
@@ -74,8 +92,8 @@ export function fakeProviders(state: FakeState = emptyFakeState()): { providers:
         const h = { id: `ntfset_${rand(8)}`, url: str(a.url, "url") };
         state.paddle.hooks.push(h);
         const secret = `pdl_ntfset_${rand(32)}`;
-        state.handed.push({ service: "paddle", key: "webhookSecret" });
-        return { result: { ...h, secret }, store: { webhookSecret: secret } };
+        state.handed.push({ service: "paddle", key: "webhook_secret" });
+        return { result: { ...h, secret }, store: { webhook_secret: secret } };
       }),
     },
   };
@@ -107,6 +125,14 @@ export function fakeProviders(state: FakeState = emptyFakeState()): { providers:
         if (!state.neon.projects.some((p) => p.id === a.project)) throw new Error("No such project.");
         state.neon.migrations.push({ project: String(a.project), sql: str(a.sql, "sql") });
         return { result: { applied: state.neon.migrations.length } };
+      }),
+      "role.create": op(true, (a) => {
+        if (!state.neon.projects.some((p) => p.id === a.project)) throw new Error("No such project.");
+        const name = str(a.name, "name");
+        state.neon.roles.push({ project: String(a.project), name, bypassRls: false });
+        const url = `postgres://${name}:${rand(20)}@${a.project}-pooler.neon.example/db`;
+        state.handed.push({ service: "neon", key: `appDbUrl:${a.project}` });
+        return { result: { role: name, project: a.project, connectionString: url }, store: { [`appDbUrl:${a.project}`]: url } };
       }),
       "project.list": op(false, () => ({ result: state.neon.projects })),
     },

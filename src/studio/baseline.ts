@@ -1,0 +1,219 @@
+/**
+ * The security and privacy baseline every stack profile carries. It has two halves that both have to pass before a product may go live:
+ *  - a build lint, run when a plan is made: the schema, the service's code and the page's headers file are read for what the baseline requires, and a plan is not made without it;
+ *  - a live QA gate, run against the deployed staging address through a probe: the headers and TLS, a forged payment notice, and one customer reaching for another's record.
+ * A report from the gate is only good for the exact plan it ran against, and only when every check the profile requires passed.
+ */
+import type { Plan } from "./plan.js";
+import { QaId, STACKS, StackId } from "./stacks.js";
+
+export const TENANT_TABLES = ["users", "workspaces", "subscriptions", "audit_logs"];
+const PADDLE_SCRIPT_HOSTS = ["https://cdn.paddle.com", "https://*.paddle.com"];
+
+/** The rules in plain words, per profile, for the plan a person reads. */
+export function baselineRules(id: StackId): string[] {
+  const all = [
+    "HTTPS only: Full (Strict) TLS and Always Use HTTPS on a custom domain.",
+    "Every page and Worker response carries Strict-Transport-Security (a year, subdomains, preload), a Content-Security-Policy (scripts from itself and Paddle only, no framing, no plug-ins), nosniff, a strict-origin-when-cross-origin referrer policy and a Permissions-Policy that turns off camera, microphone and location.",
+    "Paddle notices are checked against the raw body with a constant-time HMAC-SHA256, refused when older than 5 minutes, and a repeated delivery changes nothing.",
+  ];
+  if (id === "static-licensed") return [...all, "Nothing about a customer is stored: a licence is derived from the transaction, so a repeated notice gives the same result."];
+  const hosted = [
+    "Sessions live in HttpOnly, Secure, SameSite=Lax cookies and never in localStorage; a new session id on every sign-in; Origin checked on every state-changing route; rate limits on /auth and /webhooks.",
+    "Session tokens and API keys are stored only as SHA-256 hashes; any third-party token is encrypted at rest with AES-GCM using a Worker secret; raw emails and IP addresses are never logged.",
+    "Each notice's event id is kept in processed_webhooks under a UNIQUE constraint, so a repeat is a no-op.",
+  ];
+  if (id === "cf-saas-lite") return [...all, ...hosted, "Every table carries tenant_id and every query goes through the tenant wrapper (D1 has no row-level security, so this is tested, not assumed)."];
+  return [
+    ...all,
+    ...hosted,
+    "Migrations run as the owner (direct URL); the Worker connects as app_user, which cannot bypass row-level security and owns nothing.",
+    `Row-level security is enabled and forced on ${TENANT_TABLES.join(", ")}, scoped to current_setting('app.current_user_id', true), set with SET LOCAL inside a transaction.`,
+  ];
+}
+
+const has = (text: string, re: RegExp | string): boolean => (typeof re === "string" ? text.includes(re) : re.test(text));
+
+/** The tokens a script-src directive allows, in whatever text holds the policy. */
+function scriptSrc(text: string): string[] | undefined {
+  const m = /script-src\s+([^;"'`\n]*(?:'[^']*'[^;"'`\n]*)*)/i.exec(text);
+  return m ? m[1]!.trim().split(/\s+/).filter(Boolean) : undefined;
+}
+
+/** What is wrong with a headers text (a Worker's code or a Pages _headers file), or nothing. */
+function headerProblems(text: string, where: string): string[] {
+  const out: string[] = [];
+  const need: [string, RegExp | string][] = [
+    ["Strict-Transport-Security with max-age=31536000; includeSubDomains; preload", /Strict-Transport-Security[\s\S]{0,40}max-age=31536000[\s\S]{0,20}includeSubDomains[\s\S]{0,12}preload/i],
+    ["Content-Security-Policy", /Content-Security-Policy/i],
+    ["frame-ancestors 'none'", /frame-ancestors\s+'none'/i],
+    ["object-src 'none'", /object-src\s+'none'/i],
+    ["X-Content-Type-Options: nosniff", /X-Content-Type-Options[\s\S]{0,12}nosniff/i],
+    ["Referrer-Policy: strict-origin-when-cross-origin", /Referrer-Policy[\s\S]{0,12}strict-origin-when-cross-origin/i],
+    ["Permissions-Policy turning off camera, microphone and geolocation", /Permissions-Policy[\s\S]{0,12}camera=\(\)[\s\S]{0,6}microphone=\(\)[\s\S]{0,6}geolocation=\(\)/i],
+  ];
+  for (const [what, re] of need) if (!has(text, re)) out.push(`${where}: missing ${what}.`);
+  const src = scriptSrc(text);
+  if (!src) out.push(`${where}: the Content-Security-Policy has no script-src.`);
+  else {
+    const bad = src.filter((t) => !["'self'", ...PADDLE_SCRIPT_HOSTS].includes(t));
+    if (bad.length) out.push(`${where}: script-src allows more than itself and Paddle (${bad.join(" ")}).`);
+  }
+  return out;
+}
+
+const statements = (sql: string): string[] => sql.toLowerCase().split(";").map((s) => s.trim()).filter(Boolean);
+const creates = (sql: string): Map<string, string> => {
+  const m = new Map<string, string>();
+  for (const s of statements(sql)) {
+    const c = /^create\s+table\s+(?:if\s+not\s+exists\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?/.exec(s);
+    if (c) m.set(c[1]!, s);
+  }
+  return m;
+};
+
+/** What is wrong with the schema for this profile. */
+export function schemaProblems(id: StackId, sql: string): string[] {
+  const out: string[] = [];
+  const tables = creates(sql);
+  const hook = tables.get("processed_webhooks");
+  if (!hook) out.push("schema: no processed_webhooks table.");
+  else if (!/event_id[^,]*(unique|primary\s+key)|unique\s*\(\s*event_id|primary\s+key\s*\(\s*event_id/.test(hook)) out.push("schema: processed_webhooks.event_id must be UNIQUE.");
+  if (id === "cf-saas-lite") {
+    for (const [t, s] of tables) if (t !== "processed_webhooks" && !s.includes("tenant_id")) out.push(`schema: table ${t} has no tenant_id.`);
+  }
+  if (id === "pg-saas-full") {
+    const stmts = statements(sql);
+    for (const t of TENANT_TABLES) {
+      if (!tables.has(t)) out.push(`schema: no ${t} table.`);
+      if (!stmts.some((s) => new RegExp(`^alter\\s+table\\s+(?:only\\s+)?(?:public\\.)?"?${t}"?\\s+enable\\s+row\\s+level\\s+security`).test(s))) out.push(`schema: row-level security is not enabled on ${t}.`);
+      if (!stmts.some((s) => new RegExp(`^alter\\s+table\\s+(?:only\\s+)?(?:public\\.)?"?${t}"?\\s+force\\s+row\\s+level\\s+security`).test(s))) out.push(`schema: row-level security is not forced on ${t}.`);
+      const policies = stmts.filter((s) => new RegExp(`^create\\s+policy\\s+\\S+\\s+on\\s+(?:public\\.)?"?${t}"?\\b`).test(s));
+      if (!policies.some((p) => /current_setting\(\s*'app\.current_user_id'\s*,\s*true\s*\)/.test(p))) out.push(`schema: ${t} has no policy scoped to current_setting('app.current_user_id', true).`);
+    }
+    if (!stmts.some((s) => /^grant\s[\s\S]*\bto\s+app_user\b/.test(s))) out.push("schema: nothing is granted to app_user.");
+    if (stmts.some((s) => /\bbypassrls\b/.test(s) && !/\bnobypassrls\b/.test(s))) out.push("schema: a role is given BYPASSRLS.");
+    if (stmts.some((s) => /\bsuperuser\b/.test(s) && !/\bnosuperuser\b/.test(s))) out.push("schema: a role is made a superuser.");
+  }
+  return out;
+}
+
+/** What is wrong with the service's code and the page's files for this profile. */
+export function buildProblems(id: StackId, files: Record<string, string>, workerScript: string): string[] {
+  const out = headerProblems(workerScript, "worker.js");
+  const pagesHeaders = files._headers;
+  if (pagesHeaders === undefined) out.push("files: a _headers file is needed so the page's own responses carry the security headers.");
+  else out.push(...headerProblems(pagesHeaders, "_headers"));
+  if (!has(workerScript, "Paddle-Signature")) out.push("worker.js: payment notices are not checked (no Paddle-Signature).");
+  if (!has(workerScript, "crypto.subtle.verify")) out.push("worker.js: the signature must be checked with crypto.subtle.verify (constant time).");
+  if (!/\b(300|300_?000|5\s*\*\s*60)\b/.test(workerScript)) out.push("worker.js: no 5 minute limit on the notice's timestamp.");
+  if (id !== "static-licensed") {
+    const everything = Object.entries(files).filter(([f]) => /\.(js|mjs|html?|ts)$/i.test(f)).map(([, t]) => t).concat(workerScript).join("\n");
+    if (/\b(localStorage|sessionStorage)\b/.test(everything)) out.push("session: localStorage or sessionStorage is used; sessions belong in HttpOnly cookies.");
+    for (const [what, re] of [["HttpOnly", /HttpOnly/], ["Secure", /;\s*Secure/], ["SameSite=Lax", /SameSite=Lax/], ["an Origin check", /headers\.get\(\s*["']origin["']\s*\)/i], ["rate limiting", /rate.?limit/i], ["SHA-256 hashing of tokens", /SHA-256/], ["AES-GCM", /AES-GCM/]] as [string, RegExp][]) {
+      if (!re.test(workerScript)) out.push(`worker.js: no ${what}.`);
+    }
+  }
+  return out;
+}
+
+// ---- The live QA gate -------------------------------------------------------------------------------------------------------------------------------------------
+
+export interface LiveProbe {
+  /** A GET of the address: its status and its headers (lower-case names). */
+  get(url: string): Promise<{ status: number; headers: Record<string, string> }>;
+  /** A POST of a body with the given headers. */
+  post(url: string, body: string, headers: Record<string, string>): Promise<{ status: number }>;
+  /** How many rows (or licences sent) the notice endpoint has caused so far. */
+  rowsWritten(): Promise<number>;
+  /** Makes two customers, each with one record, and says who they are. */
+  seedTenants(): Promise<{ a: { id: string; recordId: string }; b: { id: string; recordId: string } }>;
+  /** Signs in as one customer and asks for a record by id. */
+  recordAs(userId: string, recordId: string): Promise<{ status: number; rows: number }>;
+  /** What the database says about the role the Worker connects as, and about the tables. */
+  rolePosture(): Promise<{ bypassRls: boolean; superuser: boolean; owner: boolean; unforcedTables: string[] }>;
+}
+
+export interface QaCheck {
+  id: QaId;
+  pass: boolean;
+  detail: string;
+}
+
+export interface QaReport {
+  planHash: string;
+  stackId: StackId;
+  url: string;
+  checks: QaCheck[];
+  passed: boolean;
+}
+
+export async function checkHeaders(url: string, probe: LiveProbe): Promise<QaCheck> {
+  const bad: string[] = [];
+  if (!url.startsWith("https://")) bad.push("the address is not https");
+  const r = await probe.get(url);
+  const h = r.headers;
+  if (!/max-age=(\d+)/.test(h["strict-transport-security"] ?? "") || Number(/max-age=(\d+)/.exec(h["strict-transport-security"] ?? "")?.[1]) < 31536000 || !/includeSubDomains/i.test(h["strict-transport-security"] ?? "") || !/preload/i.test(h["strict-transport-security"] ?? "")) bad.push("Strict-Transport-Security");
+  const csp = h["content-security-policy"] ?? "";
+  if (!csp) bad.push("Content-Security-Policy");
+  else {
+    if (!/frame-ancestors\s+'none'/.test(csp)) bad.push("CSP frame-ancestors 'none'");
+    if (!/object-src\s+'none'/.test(csp)) bad.push("CSP object-src 'none'");
+    const src = scriptSrc(csp);
+    if (!src || src.some((t) => !["'self'", ...PADDLE_SCRIPT_HOSTS].includes(t))) bad.push("CSP script-src (itself and Paddle only)");
+  }
+  if ((h["x-content-type-options"] ?? "").toLowerCase() !== "nosniff") bad.push("nosniff");
+  if (h["referrer-policy"] !== "strict-origin-when-cross-origin") bad.push("Referrer-Policy");
+  if (!/camera=\(\)/.test(h["permissions-policy"] ?? "") || !/microphone=\(\)/.test(h["permissions-policy"] ?? "") || !/geolocation=\(\)/.test(h["permissions-policy"] ?? "")) bad.push("Permissions-Policy");
+  return { id: "headers", pass: bad.length === 0, detail: bad.length ? `Wrong or missing: ${bad.join(", ")}` : "HTTPS, HSTS, CSP and the other headers are right" };
+}
+
+export async function checkWebhookSpoof(url: string, probe: LiveProbe): Promise<QaCheck> {
+  const before = await probe.rowsWritten();
+  const body = JSON.stringify({ event_id: "evt_forged_qa", event_type: "transaction.completed", data: { id: "txn_forged_qa", status: "completed" } });
+  const sig = `ts=${Math.floor(Date.now() / 1000)};h1=${"0".repeat(64)}`;
+  const r = await probe.post(`${url.replace(/\/$/, "")}/webhooks/paddle`, body, { "content-type": "application/json", "paddle-signature": sig });
+  const after = await probe.rowsWritten();
+  const ok = r.status === 401 && after === before;
+  return { id: "webhook-spoof", pass: ok, detail: ok ? "A forged notice got 401 and wrote nothing" : `A forged notice got ${r.status} and ${after - before} row(s) were written`.replace("1 row(s)", "1 row(s)") };
+}
+
+export async function checkTenantLeak(probe: LiveProbe): Promise<QaCheck> {
+  const { a, b } = await probe.seedTenants();
+  const own = await probe.recordAs(a.id, a.recordId);
+  if (own.status !== 200 || own.rows !== 1) return { id: "tenant-leak", pass: false, detail: `A customer could not read their own record (status ${own.status}); the check proves nothing until they can` };
+  const r = await probe.recordAs(a.id, b.recordId);
+  const ok = (r.status === 404 || r.rows === 0) && r.rows === 0;
+  return { id: "tenant-leak", pass: ok, detail: ok ? "Customer A asking for customer B's record got nothing" : `Customer A reached another customer's record (status ${r.status}, ${r.rows} row(s))` };
+}
+
+export async function checkRolePosture(probe: LiveProbe): Promise<QaCheck> {
+  const p = await probe.rolePosture();
+  const bad = [p.bypassRls && "the app role can bypass row-level security", p.superuser && "the app role is a superuser", p.owner && "the app role owns the tables", p.unforcedTables.length > 0 && `row-level security is not forced on ${p.unforcedTables.join(", ")}`].filter(Boolean);
+  return { id: "role-posture", pass: bad.length === 0, detail: bad.length ? bad.join("; ") : "The app role is least-privilege and row-level security is forced" };
+}
+
+/** Runs every check the profile requires against the deployed address. */
+export async function runQaGate(plan: Plan, url: string, probe: LiveProbe): Promise<QaReport> {
+  const checks: QaCheck[] = [];
+  for (const id of STACKS[plan.stackId].qa) {
+    try {
+      checks.push(id === "headers" ? await checkHeaders(url, probe) : id === "webhook-spoof" ? await checkWebhookSpoof(url, probe) : id === "tenant-leak" ? await checkTenantLeak(probe) : await checkRolePosture(probe));
+    } catch (err) {
+      checks.push({ id, pass: false, detail: `The check could not run: ${(err as Error).message}` });
+    }
+  }
+  return { planHash: plan.hash, stackId: plan.stackId, url, checks, passed: checks.every((c) => c.pass) };
+}
+
+/** Whether a product may go live: the report is for this exact plan, covers every check its profile requires, and each passed. Nothing else makes it so. */
+export function liveBlocker(plan: Plan, report: QaReport | undefined): string | undefined {
+  if (!report) return "The live security checks have not been run.";
+  if (report.planHash !== plan.hash || report.stackId !== plan.stackId) return "The security checks were run on a different plan.";
+  for (const id of STACKS[plan.stackId].qa) {
+    const c = report.checks.find((x) => x.id === id);
+    if (!c) return `The ${id} check is missing.`;
+    if (!c.pass) return `The ${id} check failed: ${c.detail}`;
+  }
+  return report.passed ? undefined : "The security checks did not all pass.";
+}

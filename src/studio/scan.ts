@@ -23,6 +23,14 @@ export interface Finding {
   what: string;
 }
 
+/** The same check for one text held in memory (a file about to be deployed): what it contains, by name. */
+export function scanText(text: string, stored: readonly string[] = []): string[] {
+  const out: string[] = [];
+  if (stored.some((s) => s.length >= 8 && text.includes(s))) out.push("a stored secret");
+  for (const s of SHAPES) if (s.re.test(text)) out.push(s.name);
+  return out;
+}
+
 export function scanForSecrets(dir: string, stored: readonly string[] = []): Finding[] {
   const out: Finding[] = [];
   const walk = (d: string, depth: number): void => {
