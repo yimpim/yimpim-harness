@@ -173,7 +173,7 @@ test("a page goes up through wrangler with the token in its environment only, fr
 });
 
 test("the checkout directives: a policy without Paddle's frame and API hosts, or with a wider one, is not accepted, and the live check looks for them too", async () => {
-  const cspWith = (extra: string): Record<string, string> => ({ ...HEADERS, "Content-Security-Policy": `default-src 'self'; script-src 'self' https://cdn.paddle.com; style-src 'self' https://cdn.paddle.com https://sandbox-cdn.paddle.com; ${extra} frame-ancestors 'none'; object-src 'none'` });
+  const cspWith = (extra: string): Record<string, string> => ({ ...HEADERS, "Content-Security-Policy": `default-src 'self'; script-src 'self' https://cdn.paddle.com; style-src 'self' https://cdn.paddle.com https://sandbox-cdn.paddle.com; style-src-elem 'self' https://cdn.paddle.com https://sandbox-cdn.paddle.com 'sha256-DZJGI9GW1KarnkjWFGQEtAWrfY4TQZwE9gIsAtq6sTk='; style-src-attr 'unsafe-inline'; ${extra} frame-ancestors 'none'; object-src 'none'` });
   const all = "https://buy.paddle.com https://sandbox-buy.paddle.com https://api.paddle.com https://sandbox-api.paddle.com";
   const problems = (h: Record<string, string>) => buildProblems("static-licensed", goodFiles(h), staticWorker).join("\n");
   assert.equal(problems(HEADERS), "");
@@ -187,7 +187,7 @@ test("the checkout directives: a policy without Paddle's frame and API hosts, or
   const live = (csp: string) => checkHeaders("https://shop.pages.dev", { get: async () => ({ status: 200, headers: Object.fromEntries(Object.entries({ ...HEADERS, "Content-Security-Policy": csp }).map(([k, v]) => [k.toLowerCase(), v])) }) } as never);
   assert.equal((await live(HEADERS["Content-Security-Policy"])).pass, true);
   assert.match((await live("script-src 'self' https://cdn.paddle.com; frame-ancestors 'none'; object-src 'none'")).detail, /Content-Security-Policy has no frame-src/);
-  assert.match((await live(HEADERS["Content-Security-Policy"].replace("style-src 'self' https://cdn.paddle.com https://sandbox-cdn.paddle.com", "style-src 'self'"))).detail, /CSP style-src/);
+  assert.match((await live(HEADERS["Content-Security-Policy"].replace("style-src 'self' https://cdn.paddle.com https://sandbox-cdn.paddle.com", "style-src 'self'"))).detail, /style-src must allow/);
 });
 
 test("an account that has not made its workers.dev address yet is a warning with the one thing to do, not a missing permission", async () => {
@@ -252,4 +252,20 @@ test("a DNS record that is already there, with or without quotes round its text,
   assert.match(net.seen[1]!.path, /name=resend\._domainkey\.mail\.shop\.example|name=resend._domainkey.mail.shop.example/);
   const other = await gw.call("cloudflare", "dns.add", { zone: "shop.example", type: "TXT", name: "x.mail", content: "different" });
   assert.deepEqual(other.ok && other.result, { added: "r-new" });
+});
+
+test("the Paddle overlay baseline: style elements only from the page, Paddle and its one hashed element; inline style attributes allowed; scripts stay strict", async () => {
+  const csp = HEADERS["Content-Security-Policy"];
+  const problems = (policy: string) => buildProblems("static-licensed", goodFiles({ ...HEADERS, "Content-Security-Policy": policy }), staticWorker).join("\n");
+  assert.equal(problems(csp), "");
+  assert.match(problems(csp.replace(" 'sha256-DZJGI9GW1KarnkjWFGQEtAWrfY4TQZwE9gIsAtq6sTk='", "")), /style-src-elem must allow 'sha256-DZJGI9GW1KarnkjWFGQEtAWrfY4TQZwE9gIsAtq6sTk='/);
+  assert.match(problems(csp.replace("style-src-elem 'self'", "style-src-elem 'unsafe-inline' 'self'")), /style-src-elem allows more than itself, Paddle and its one style element \('unsafe-inline'\)/);
+  assert.match(problems(csp.replace("style-src-attr 'unsafe-inline'; ", "")), /style-src-attr must be exactly 'unsafe-inline'/);
+  assert.match(problems(csp.replace("style-src-attr 'unsafe-inline'", "style-src-attr 'self'")), /style-src-attr must be exactly/);
+  assert.match(problems(csp.replace("style-src-elem 'self' https://cdn.paddle.com https://sandbox-cdn.paddle.com 'sha256-DZJGI9GW1KarnkjWFGQEtAWrfY4TQZwE9gIsAtq6sTk='; ", "")), /no style-src-elem/);
+  assert.match(problems(csp.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")), /script-src allows more than itself and Paddle/, "scripts stay strict");
+  assert.match(problems(csp.replace("style-src 'self' https://cdn", "style-src 'self' 'unsafe-inline' https://cdn")), /style-src allows more than itself and Paddle/);
+  const live = (p: string) => checkHeaders("https://shop.pages.dev", { get: async () => ({ status: 200, headers: Object.fromEntries(Object.entries({ ...HEADERS, "Content-Security-Policy": p }).map(([k, v]) => [k.toLowerCase(), v])) }) } as never);
+  assert.equal((await live(csp)).pass, true);
+  assert.match((await live(csp.replace("style-src-attr 'unsafe-inline'; ", ""))).detail, /style-src-attr must be exactly/);
 });

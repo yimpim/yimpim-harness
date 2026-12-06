@@ -59,12 +59,14 @@ export class Gateway {
   }
 
   /** The pointers in the arguments, replaced by their values; and the arguments with every pointer left as written, for the log. */
-  private resolve(args: Record<string, unknown>): { real: Record<string, unknown>; shown: unknown } | { error: string } {
+  private resolve(provider: string, args: Record<string, unknown>): { real: Record<string, unknown>; shown: unknown } | { error: string } {
     const secrets = this.o.store.values();
     const walk = (v: unknown, resolveIt: boolean): unknown => {
       if (isPointer(v)) {
         if (!resolveIt) return v;
         const [p, ...rest] = v.$vault.split(".");
+        // a full-access key (admin_...) stays with its own service: it is never handed to another one (a Worker secret, a page file)
+        if (rest.some((r) => r.startsWith("admin_")) && p !== provider) throw new Error(`${v.$vault} is a full-access key and can only be used in calls to ${p}.`);
         const value = p && rest.length ? this.o.store.get(p, rest.join(".")) : undefined;
         if (value === undefined) throw new Error(`The secret ${v.$vault} is not stored.`);
         return `${v.prefix ?? ""}${value}${v.suffix ?? ""}`;
@@ -98,7 +100,7 @@ export class Gateway {
     if (!spec) return deny(`${provider}.${op} is not an allowed operation.`);
     const cred = this.o.store.credentials(provider);
     if (Object.keys(cred).length === 0) return deny(`${provider} is not connected: no token is stored for it.`);
-    const r = this.resolve(args);
+    const r = this.resolve(provider, args);
     if ("error" in r) return deny(r.error);
     if (this.o.capUsd !== undefined && this.spent + spec.costUsd > this.o.capUsd) return deny(`This could cost $${spec.costUsd.toFixed(2)}, which would go over the $${this.o.capUsd.toFixed(2)} cap.`);
     if ((opts.dryRun ?? this.o.dryRun) && spec.mutating) {

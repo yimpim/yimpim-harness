@@ -325,6 +325,7 @@ test("the build is not planned unless its schema, code and headers file meet the
 const goodProbe = (o: Partial<LiveProbe> = {}): LiveProbe => {
   const rows = 0;
   return {
+    overlay: async () => ({ opened: true, violations: [], iframe: { position: "fixed", width: 1280, height: 800 }, viewport: { width: 1280, height: 800 } }),
     get: async () => ({ status: 200, headers: Object.fromEntries(Object.entries(HEADERS).map(([k, v]) => [k.toLowerCase(), v])) }),
     post: async () => ({ status: 401 }),
     rowsWritten: async () => rows,
@@ -342,10 +343,10 @@ test("nothing goes live until the live security checks for its profile have all 
   const stat1 = buildPlan({ name: "cutready", needs: needs(), ...stat });
   assert.match(liveBlocker(full, undefined)!, /have not been run/);
   const good = await runQaGate(full, url, goodProbe());
-  assert.deepEqual(good.checks.map((c) => c.id), ["headers", "webhook-spoof", "tenant-leak", "role-posture"]);
+  assert.deepEqual(good.checks.map((c) => c.id), ["headers", "webhook-spoof", "browser-overlay", "tenant-leak", "role-posture"]);
   assert.equal(liveBlocker(full, good), undefined);
-  assert.deepEqual((await runQaGate(stat1, url, goodProbe())).checks.map((c) => c.id), ["headers", "webhook-spoof"], "a product with no stored customers has no tenant checks");
-  assert.deepEqual((await runQaGate(lite, url, goodProbe())).checks.map((c) => c.id), ["headers", "webhook-spoof", "tenant-leak"]);
+  assert.deepEqual((await runQaGate(stat1, url, goodProbe())).checks.map((c) => c.id), ["headers", "webhook-spoof", "browser-overlay"], "a product with no stored customers has no tenant checks");
+  assert.deepEqual((await runQaGate(lite, url, goodProbe())).checks.map((c) => c.id), ["headers", "webhook-spoof", "browser-overlay", "tenant-leak"]);
   assert.match(liveBlocker(lite, good)!, /different plan/);
   // each failure blocks, and says which
   const bad = async (o: Partial<LiveProbe>, u = url) => liveBlocker(full, await runQaGate(full, u, goodProbe(o)));

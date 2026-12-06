@@ -125,6 +125,14 @@ export function cloudflareProvider(o: CloudflareOptions = {}): Provider {
       const c = client(cred);
       const name = slug(a.name, "name");
       const script = str(a.script, "script");
+      // Before anything is uploaded: a Worker needs the account's workers.dev subdomain for its address. Without one, say so and make nothing (no half-made Worker).
+      let sub: string | undefined;
+      try {
+        sub = ((await c.call("GET", `/accounts/${c.account}/workers/subdomain`)).result as { subdomain?: string } | undefined)?.subdomain;
+      } catch (err) {
+        if (!/10007/.test(String((err as Error).message))) throw err;
+      }
+      if (!sub) throw new Error("This account has no workers.dev address yet, so nothing was uploaded. Run `yimpim studio verify cloudflare --subdomain <name>` to register one (it asks first), or open Workers & Pages once in the Cloudflare dashboard.");
       const meta: Record<string, unknown> = { main_module: "worker.js", compatibility_date: compat, keep_bindings: ["secret_text", "secret_key"] };
       const bindings: Record<string, unknown>[] = [];
       if (a.d1 !== undefined) bindings.push({ type: "d1", name: "DB", id: str(a.d1, "d1") });
@@ -139,8 +147,6 @@ export function cloudflareProvider(o: CloudflareOptions = {}): Provider {
       form.append("worker.js", new Blob([script], { type: "application/javascript+module" }), "worker.js");
       await c.call("PUT", `/accounts/${c.account}/workers/scripts/${name}`, undefined, form);
       await c.call("POST", `/accounts/${c.account}/workers/scripts/${name}/subdomain`, { enabled: true });
-      const sub = ((await c.call("GET", `/accounts/${c.account}/workers/subdomain`)).result as { subdomain?: string } | undefined)?.subdomain;
-      if (!sub) throw new Error("This account has no workers.dev address yet: choose one once in the Cloudflare dashboard (Workers & Pages).");
       return { result: { url: `https://${name}.${sub}.workers.dev` } };
     }),
 

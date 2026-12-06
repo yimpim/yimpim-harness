@@ -6,7 +6,7 @@
 export type StackId = "static-licensed" | "cf-saas-lite" | "pg-saas-full";
 
 /** The live checks a profile must pass before it may go live (see baseline.ts). */
-export type QaId = "headers" | "webhook-spoof" | "tenant-leak" | "role-posture";
+export type QaId = "headers" | "webhook-spoof" | "browser-overlay" | "tenant-leak" | "role-posture";
 
 export interface StackProfile {
   id: StackId;
@@ -42,7 +42,7 @@ export const STACKS: Record<StackId, StackProfile> = {
     summary: "A page and a small licence service on Cloudflare; Paddle takes payment and a signed licence key is emailed. The only thing stored is which payment notices were already handled.",
     isolation: "Nothing to isolate: no one's data is stored.",
     ops: [...BASE, "cloudflare.d1.create", "cloudflare.d1.migrate", "cloudflare.worker.generateKeypair"],
-    qa: ["headers", "webhook-spoof"],
+    qa: ["headers", "webhook-spoof", "browser-overlay"],
   },
   "cf-saas-lite": {
     id: "cf-saas-lite",
@@ -50,7 +50,7 @@ export const STACKS: Record<StackId, StackProfile> = {
     summary: "Accounts and simple per-customer data in Cloudflare D1, behind a Worker; Paddle for payment.",
     isolation: "Kept in the app: every query goes through one tenant wrapper and is tested for leaks, because D1 has no row-level security.",
     ops: [...BASE, "cloudflare.d1.create", "cloudflare.d1.migrate", "cloudflare.worker.generateSecret", "cloudflare.worker.generateKeypair"],
-    qa: ["headers", "webhook-spoof", "tenant-leak"],
+    qa: ["headers", "webhook-spoof", "browser-overlay", "tenant-leak"],
   },
   "pg-saas-full": {
     id: "pg-saas-full",
@@ -58,7 +58,7 @@ export const STACKS: Record<StackId, StackProfile> = {
     summary: "A Postgres database on Neon for relational or sensitive data, behind a Worker; Paddle for payment.",
     isolation: "Enforced by the database: row-level security per tenant, plus the same leak tests.",
     ops: [...BASE, "neon.project.create", "neon.migration.run", "neon.role.create", "cloudflare.worker.generateSecret"],
-    qa: ["headers", "webhook-spoof", "tenant-leak", "role-posture"],
+    qa: ["headers", "webhook-spoof", "browser-overlay", "tenant-leak", "role-posture"],
   },
 };
 

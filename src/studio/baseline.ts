@@ -11,6 +11,37 @@ export const TENANT_TABLES = ["users", "workspaces", "subscriptions", "audit_log
 const PADDLE_SCRIPT_HOSTS = ["https://cdn.paddle.com"];
 /** Paddle.js adds its overlay stylesheet from cdn.paddle.com, or from sandbox-cdn.paddle.com when it is in sandbox mode; without it the overlay is not placed over the page. */
 const PADDLE_STYLE_HOSTS = ["https://cdn.paddle.com", "https://sandbox-cdn.paddle.com"];
+/**
+ * Paddle.js (the overlay checkout) injects one inline <style> element and sets inline style attributes on its own frame; a policy with no inline styles leaves the overlay
+ * as an unstyled form at the bottom of the page. So the baseline for any product that uses it is: style elements only from the page, Paddle's hosts and the hash of that one
+ * element; inline style attributes allowed (they cannot run code); script-src stays strict. The hash is of the element's text as Paddle.js 2 writes it; the live overlay
+ * check fails if Paddle changes it.
+ */
+export const PADDLE_OVERLAY_STYLE_HASH = "'sha256-DZJGI9GW1KarnkjWFGQEtAWrfY4TQZwE9gIsAtq6sTk='";
+
+/** What is wrong with the style directives of a policy, or nothing. */
+export function styleProblems(get: (name: string) => string[] | undefined, where: string): string[] {
+  const out: string[] = [];
+  const style = get("style-src");
+  if (!style) out.push(`${where}: the Content-Security-Policy has no style-src, so the stylesheet Paddle.js adds from cdn.paddle.com or sandbox-cdn.paddle.com would be blocked.`);
+  else {
+    const missing = PADDLE_STYLE_HOSTS.filter((h) => !style.includes(h));
+    if (missing.length) out.push(`${where}: style-src must allow ${missing.join(", ")}.`);
+    const wide = style.filter((t) => t !== "'self'" && !PADDLE_STYLE_HOSTS.includes(t));
+    if (wide.length) out.push(`${where}: style-src allows more than itself and Paddle (${wide.join(" ")}).`);
+  }
+  const elem = get("style-src-elem");
+  if (!elem) out.push(`${where}: no style-src-elem: it must allow 'self', Paddle's hosts and ${PADDLE_OVERLAY_STYLE_HASH}, or Paddle's overlay is not laid out.`);
+  else {
+    const missing = ["'self'", ...PADDLE_STYLE_HOSTS, PADDLE_OVERLAY_STYLE_HASH].filter((t) => !elem.includes(t));
+    if (missing.length) out.push(`${where}: style-src-elem must allow ${missing.join(", ")}.`);
+    const wide = elem.filter((t) => t !== "'self'" && t !== PADDLE_OVERLAY_STYLE_HASH && !PADDLE_STYLE_HOSTS.includes(t));
+    if (wide.length) out.push(`${where}: style-src-elem allows more than itself, Paddle and its one style element (${wide.join(" ")}).`);
+  }
+  const attr = get("style-src-attr");
+  if (!attr || attr.length !== 1 || attr[0] !== "'unsafe-inline'") out.push(`${where}: style-src-attr must be exactly 'unsafe-inline' (Paddle's overlay sets inline style attributes on its own frame).`);
+  return out;
+}
 /** Paddle's checkout overlay is a frame and calls its API: the sandbox and the live hosts are both allowed, or the browser blocks it. */
 const PADDLE_CHECKOUT_HOSTS = ["https://buy.paddle.com", "https://sandbox-buy.paddle.com", "https://api.paddle.com", "https://sandbox-api.paddle.com"];
 
@@ -75,14 +106,7 @@ function headerProblems(text: string, where: string): string[] {
     ["Permissions-Policy turning off camera, microphone and geolocation", /Permissions-Policy[\s\S]{0,12}camera=\(\)[\s\S]{0,6}microphone=\(\)[\s\S]{0,6}geolocation=\(\)/i],
   ];
   for (const [what, re] of need) if (!has(text, re)) out.push(`${where}: missing ${what}.`);
-  const style = directive(text, "style-src");
-  if (!style) out.push(`${where}: the Content-Security-Policy has no style-src, so the stylesheet Paddle.js adds from cdn.paddle.com or sandbox-cdn.paddle.com would be blocked.`);
-  else {
-    const missingStyle = PADDLE_STYLE_HOSTS.filter((h) => !style.includes(h));
-    if (missingStyle.length) out.push(`${where}: style-src must allow ${missingStyle.join(", ")}.`);
-    const wide = style.filter((t) => t !== "'self'" && !PADDLE_STYLE_HOSTS.includes(t));
-    if (wide.length) out.push(`${where}: style-src allows more than itself and Paddle (${wide.join(" ")}).`);
-  }
+  out.push(...styleProblems((n) => directive(text, n), where));
   const src = scriptSrc(text);
   if (!src) out.push(`${where}: the Content-Security-Policy has no script-src.`);
   else {
@@ -150,7 +174,22 @@ export function buildProblems(id: StackId, files: Record<string, string>, worker
 
 // ---- The live QA gate -------------------------------------------------------------------------------------------------------------------------------------------
 
+/** What a real browser saw when it opened the deployed page and pressed the checkout button. */
+export interface OverlayResult {
+  /** Set when the browser could not be run (none installed, would not start). */
+  skipped?: string;
+  /** The checkout frame appeared. */
+  opened: boolean;
+  /** Every Content-Security-Policy violation the page raised, "directive blocked-uri". */
+  violations: string[];
+  /** The checkout frame as laid out, and the window it sits in. */
+  iframe?: { position: string; width: number; height: number };
+  viewport: { width: number; height: number };
+}
+
 export interface LiveProbe {
+  /** Opens the page in a real browser, presses the checkout button and reports policy violations and how the checkout frame is laid out. */
+  overlay(url: string): Promise<OverlayResult>;
   /** A GET of the address: its status and its headers (lower-case names). */
   get(url: string): Promise<{ status: number; headers: Record<string, string> }>;
   /** A POST of a body with the given headers. */
@@ -192,14 +231,32 @@ export async function checkHeaders(url: string, probe: LiveProbe): Promise<QaChe
     if (!/object-src\s+'none'/.test(csp)) bad.push("CSP object-src 'none'");
     const src = scriptSrc(csp);
     if (!src || src.some((t) => !["'self'", ...PADDLE_SCRIPT_HOSTS].includes(t))) bad.push("CSP script-src (itself and Paddle only)");
-    const style = directive(csp, "style-src");
-    if (!style || PADDLE_STYLE_HOSTS.some((h) => !style.includes(h)) || style.some((t) => t !== "'self'" && !PADDLE_STYLE_HOSTS.includes(t))) bad.push("CSP style-src (itself and Paddle's cdn hosts only)");
+    bad.push(...styleProblems((n) => directive(csp, n), "CSP").map((p) => p.replace(/^CSP: /, "").replace(/[.]$/, "")));
     bad.push(...checkoutDirectiveProblems((n) => directive(csp, n), "CSP").map((p) => p.replace(/^CSP: /, "").replace(/\.$/, "")));
   }
   if ((h["x-content-type-options"] ?? "").toLowerCase() !== "nosniff") bad.push("nosniff");
   if (h["referrer-policy"] !== "strict-origin-when-cross-origin") bad.push("Referrer-Policy");
   if (!/camera=\(\)/.test(h["permissions-policy"] ?? "") || !/microphone=\(\)/.test(h["permissions-policy"] ?? "") || !/geolocation=\(\)/.test(h["permissions-policy"] ?? "")) bad.push("Permissions-Policy");
   return { id: "headers", pass: bad.length === 0, detail: bad.length ? `Wrong or missing: ${bad.join(", ")}` : "HTTPS, HSTS, CSP and the other headers are right" };
+}
+
+/**
+ * The overlay checkout in a real browser: it must open, the browser must report no policy violation at all (from page load through the overlay opening), and the frame must be laid
+ * over the page (fixed or absolute and most of the window), not left as a small unstyled form in the page's flow.
+ */
+export async function checkOverlay(url: string, probe: LiveProbe): Promise<QaCheck> {
+  const r = await probe.overlay(url);
+  if (r.skipped) return { id: "browser-overlay", pass: false, detail: `The check could not run: ${r.skipped}. It is required, so install a headless browser (playwright) and run it again.` };
+  const bad: string[] = [];
+  if (!r.opened) bad.push("the checkout did not open");
+  const v = [...new Set(r.violations)];
+  if (v.length) bad.push(`the browser blocked ${v.length} thing(s) under the policy: ${v.slice(0, 4).join("; ")}`);
+  if (r.opened) {
+    const f = r.iframe;
+    if (!f || !["fixed", "absolute"].includes(f.position)) bad.push(`the checkout frame is not laid over the page (position: ${f?.position ?? "none"}), so it renders unstyled`);
+    else if (f.width < r.viewport.width * 0.5 || f.height < r.viewport.height * 0.5) bad.push(`the checkout frame is collapsed (${f.width}x${f.height} in a ${r.viewport.width}x${r.viewport.height} window)`);
+  }
+  return { id: "browser-overlay", pass: bad.length === 0, detail: bad.length ? bad.join("; ") : "The checkout opened over the page with no policy violations" };
 }
 
 export async function checkWebhookSpoof(url: string, probe: LiveProbe): Promise<QaCheck> {
@@ -232,7 +289,7 @@ export async function runQaGate(plan: Plan, url: string, probe: LiveProbe, webho
   const checks: QaCheck[] = [];
   for (const id of STACKS[plan.stackId].qa) {
     try {
-      checks.push(id === "headers" ? await checkHeaders(url, probe) : id === "webhook-spoof" ? await checkWebhookSpoof(webhookBase, probe) : id === "tenant-leak" ? await checkTenantLeak(probe) : await checkRolePosture(probe));
+      checks.push(id === "headers" ? await checkHeaders(url, probe) : id === "webhook-spoof" ? await checkWebhookSpoof(webhookBase, probe) : id === "browser-overlay" ? await checkOverlay(url, probe) : id === "tenant-leak" ? await checkTenantLeak(probe) : await checkRolePosture(probe));
     } catch (err) {
       checks.push({ id, pass: false, detail: `The check could not run: ${(err as Error).message}` });
     }
@@ -250,4 +307,83 @@ export function liveBlocker(plan: Plan, report: QaReport | undefined): string | 
     if (!c.pass) return `The ${id} check failed: ${c.detail}`;
   }
   return report.passed ? undefined : "The security checks did not all pass.";
+}
+
+// ---- Asset and import integrity -------------------------------------------------------------------------------------------------------------------------------------
+
+const EXTERNAL = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i;
+const NOT_A_FILE = /^(?:data:|blob:|mailto:|tel:|javascript:|about:|#)/i;
+/** Hosts a page may load scripts and styles from: the ones the policy allows. */
+const ALLOWED_EXTERNAL = new Set([...PADDLE_SCRIPT_HOSTS, ...PADDLE_STYLE_HOSTS].map((h) => h.replace("https://", "")));
+
+const norm = (p: string): string => {
+  const out: string[] = [];
+  for (const part of p.replace(/\\/g, "/").split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") out.pop();
+    else out.push(part);
+  }
+  return out.join("/");
+};
+
+type RefKind = "script" | "style" | "image" | "frame" | "import" | "font";
+
+/** The files a page or stylesheet names: scripts, stylesheets, images, frames, and a stylesheet's @import and url(). */
+function referencesOf(file: string, text: string): { ref: string; kind: RefKind }[] {
+  const out: { ref: string; kind: RefKind }[] = [];
+  if (/\.html?$/i.test(file)) {
+    for (const m of text.matchAll(/<script\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/gi)) out.push({ ref: m[1]!, kind: "script" });
+    for (const m of text.matchAll(/<link\b[^>]*>/gi)) {
+      const rel = /\brel\s*=\s*["']([^"']+)["']/i.exec(m[0])?.[1]?.toLowerCase() ?? "";
+      const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(m[0])?.[1];
+      if (href && /stylesheet|icon|manifest|preload/.test(rel)) out.push({ ref: href, kind: /stylesheet/.test(rel) ? "style" : "image" });
+    }
+    for (const m of text.matchAll(/<(?:img|source|video|audio|embed)\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/gi)) out.push({ ref: m[1]!, kind: "image" });
+    for (const m of text.matchAll(/<iframe\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/gi)) out.push({ ref: m[1]!, kind: "frame" });
+  } else if (/\.css$/i.test(file)) {
+    const imported = new Set<string>();
+    for (const m of text.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?\s*\)?/gi)) {
+      imported.add(m[1]!);
+      out.push({ ref: m[1]!, kind: "import" });
+    }
+    for (const m of text.matchAll(/url\(\s*["']?([^"')]+?)["']?\s*\)/gi)) {
+      if (imported.has(m[1]!)) continue;
+      out.push({ ref: m[1]!, kind: /\.(woff2?|ttf|otf|eot)(\?|#|$)/i.test(m[1]!) ? "font" : "image" });
+    }
+  }
+  return out;
+}
+
+/**
+ * Every script, stylesheet, @import, image and font that a page or stylesheet names must be a file in the bundle (names are case-sensitive, as on Pages), and nothing may be loaded
+ * from another site except Paddle's own hosts: the policy would block it. Files made at promotion count as present. A stylesheet that is imported is read too.
+ */
+export function assetProblems(files: Record<string, string>, generated: readonly string[] = []): string[] {
+  const out: string[] = [];
+  const byName = new Map(Object.entries(files).map(([k, v]) => [norm(k), v] as const));
+  const have = new Set([...byName.keys(), ...generated.map(norm)]);
+  const seen = new Set<string>();
+  const visit = (file: string, text: string): void => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const dir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
+    for (const { ref, kind } of referencesOf(file, text)) {
+      if (NOT_A_FILE.test(ref)) continue;
+      if (EXTERNAL.test(ref)) {
+        const host = ref.replace(/^[a-z]*:?\/\//i, "").split(/[/?#]/)[0]!.toLowerCase();
+        if (!ALLOWED_EXTERNAL.has(host) && kind !== "frame") out.push(`${file}: ${ref} is loaded from another site, which the security policy blocks. Put the file in the bundle.`);
+        continue;
+      }
+      const clean = ref.split(/[?#]/)[0]!;
+      const target = norm(clean.startsWith("/") ? clean : `${dir}/${clean}`);
+      if (!have.has(target)) {
+        out.push(`${file}: ${ref} is not in the bundle (${target}).`);
+        continue;
+      }
+      const body = byName.get(target);
+      if (body !== undefined && /\.css$/i.test(target)) visit(target, body);
+    }
+  };
+  for (const [f, t] of byName) if (/\.(html?|css)$/i.test(f)) visit(f, t);
+  return out;
 }

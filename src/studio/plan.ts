@@ -4,8 +4,10 @@
  * not run. Phase 1 plans target staging only. A step later in the list can use what an earlier one returned ({ $ref }), and a stored secret only ever by pointer.
  */
 import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import type { Gateway } from "./gateway.js";
-import { buildProblems, schemaProblems } from "./baseline.js";
+import { assetProblems, buildProblems, schemaProblems } from "./baseline.js";
 import { PROCESSED_WEBHOOKS_SQL } from "./templates/licenceWorker.js";
 import { scanText } from "./scan.js";
 import { chooseStack, IdeaNeeds, StackChoice, StackId, STACKS } from "./stacks.js";
@@ -112,7 +114,7 @@ export function buildPlan(i: PlanInput): Plan & { choice: StackChoice } {
     const g = v as GeneratedFile;
     for (const part of [g.prefix, g.suffix]) if (part && scanText(part, i.secrets ?? []).length) throw new Error(`${file} holds a secret in its text; take it out before this is planned.`);
   }
-  const problems = [...buildProblems(stackId, plain, i.workerScript), ...(sql ? schemaProblems(stackId, sql) : ["schema: none given."])];
+  const problems = [...assetProblems(plain, generated.map(([f]) => f)), ...buildProblems(stackId, plain, i.workerScript), ...(sql ? schemaProblems(stackId, sql) : ["schema: none given."])];
   if (problems.length) throw new Error(`This does not meet the security baseline:\n- ${problems.join("\n- ")}`);
   const license = `${i.name}-license`;
   const steps: Step[] = [];
@@ -191,7 +193,14 @@ export function checkPlan(plan: Plan): string | undefined {
   const stack = STACKS[plan.stackId];
   if (!stack) return `${plan.stackId} is not a stack.`;
   const off = plan.steps.find((s) => !stack.ops.includes(`${s.provider}.${s.op}`));
-  return off ? `${off.provider}.${off.op} is not allowed on ${stack.label}.` : undefined;
+  if (off) return `${off.provider}.${off.op} is not allowed on ${stack.label}.`;
+  // a full-access key (admin_...) is for setting a service up from this computer: no step may hand it to another service
+  for (const s of plan.steps) {
+    for (const m of JSON.stringify(s.args).matchAll(/"[$]vault":"([a-z0-9_-]+)[.]([^"]*)"/gi)) {
+      if (m[2]!.startsWith("admin_") && m[1] !== s.provider) return `Step ${s.id} would hand ${m[1]}'s full-access key to ${s.provider}.`;
+    }
+  }
+  return undefined;
 }
 
 export interface Described {
@@ -216,14 +225,39 @@ export async function describePlan(plan: Plan, gw: Gateway): Promise<Described> 
 export type Promoted = { ok: true; results: Record<string, unknown> } | { ok: false; reason: string; failedAt?: string; done: string[] };
 
 /** Carries the plan out, only if the person approved this exact plan. Stops at the first step that fails and says what was already done. */
-export async function promotePlan(plan: Plan, approvedHash: string, gw: Gateway, opts: { known?: Record<string, unknown> } = {}): Promise<Promoted> {
+/** Where a promotion keeps what each finished step returned, so running it again carries on from the first step that did not finish. */
+export interface Progress {
+  load(): Record<string, unknown>;
+  save(stepId: string, result: unknown): void;
+}
+
+/** Progress kept in a file named for the plan's hash (a changed plan has a different hash, so it never inherits another plan's progress). Results are already free of secrets. */
+export function fileProgress(dir: string, hash: string): Progress {
+  const file = path.join(dir, `${hash}.progress.json`);
+  const read = (): Record<string, unknown> => {
+    try {
+      return JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  };
+  return {
+    load: read,
+    save(stepId, result) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ ...read(), [stepId]: result ?? null }, null, 2));
+    },
+  };
+}
+
+export async function promotePlan(plan: Plan, approvedHash: string, gw: Gateway, opts: { known?: Record<string, unknown>; progress?: Progress } = {}): Promise<Promoted> {
   if (approvedHash !== plan.hash) return { ok: false, reason: "The approval is for a different plan.", done: [] };
   const bad = checkPlan(plan);
   if (bad) return { ok: false, reason: bad, done: [] };
   const results: Record<string, unknown> = {};
   const done: string[] = [];
   // Resuming: steps already done on an earlier run are not run again; their results (as they were) stand in for them. The plan and its hash are unchanged.
-  const known = opts.known ?? {};
+  const known = { ...(opts.progress?.load() ?? {}), ...(opts.known ?? {}) };
   const unknown = Object.keys(known).filter((k) => !plan.steps.some((s) => s.id === k));
   if (unknown.length) return { ok: false, reason: `${unknown.join(", ")} ${unknown.length === 1 ? "is" : "are"} not a step of this plan.`, done };
   for (const s of plan.steps) {
@@ -249,6 +283,7 @@ export async function promotePlan(plan: Plan, approvedHash: string, gw: Gateway,
       out.push(r.result);
     }
     results[s.id] = s.each ? out : out[0];
+    opts.progress?.save(s.id, results[s.id]);
     done.push(s.id);
   }
   return { ok: true, results };

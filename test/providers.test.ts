@@ -76,7 +76,7 @@ test("Resend: a domain is added and verification started, its records come back 
     "POST /domains/dom_1/verify": { body: { id: "dom_1" } },
     "POST /emails": { body: { id: "em_1" } },
   });
-  const { gw } = rig([resendProvider({ fetch: f })], { resend: { api_key: "re_" + "r".repeat(24) } });
+  const { gw } = rig([resendProvider({ fetch: f })], { resend: { api_key: "re_" + "r".repeat(24), admin_key: "re_admin_" + "m".repeat(24) } });
   const r = await gw.call("resend", "domain.verify", { domain: "mail.example.test" });
   assert.deepEqual(r.ok && (r.result as { records: unknown[] }).records, [
     { type: "MX", name: "send.mail", content: "feedback-smtp.us-east-1.amazonses.com", priority: 10 },
@@ -90,7 +90,7 @@ test("Resend: a domain is added and verification started, its records come back 
     "GET /domains/dom_1": { body: { id: "dom_1", status: "pending", records } },
     "POST /domains/dom_1/verify": { body: {} },
   });
-  const second = rig([resendProvider({ fetch: g })], { resend: { api_key: "re_" + "r".repeat(24) } });
+  const second = rig([resendProvider({ fetch: g })], { resend: { api_key: "re_" + "r".repeat(24), admin_key: "re_admin_" + "m".repeat(24) } });
   const r2 = await second.gw.call("resend", "domain.verify", { domain: "mail.example.test" });
   assert.equal(r2.ok && (r2.result as { status: string }).status, "pending");
 });

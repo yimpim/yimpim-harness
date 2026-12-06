@@ -28,8 +28,9 @@ interface ResendDomain {
 export function resendProvider(o: { fetch?: Fetch } = {}): Provider {
   const doFetch: Fetch = o.fetch ?? ((url, init) => fetch(url, init as RequestInit) as unknown as ReturnType<Fetch>);
   const call = async (cred: Record<string, string>, method: string, p: string, body?: unknown, extra: Record<string, string> = {}): Promise<{ status: number; body: Record<string, unknown> }> => {
-    // Setting up a domain needs a full-access key (admin_key); the sending key (api_key) is the narrower one the licence service is given, and is used for mail.
-    const key = p.startsWith("/domains") ? cred.admin_key || cred.api_key : cred.api_key;
+    // Setting up a domain needs the full-access key (admin_key, kept on this computer); mail uses the sending key (api_key), the narrower one the licence service is given.
+    // There is no fallback: a sending key that is asked to do domain work should fail, not be swapped for the full one.
+    const key = p.startsWith("/domains") ? cred.admin_key : cred.api_key;
     const r = await doFetch(`${API}${p}`, { method, headers: { authorization: `Bearer ${str(key, p.startsWith("/domains") ? "admin_key" : "api_key")}`, "content-type": "application/json", ...extra }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     let b: Record<string, unknown> = {};
     try {
@@ -44,6 +45,12 @@ export function resendProvider(o: { fetch?: Fetch } = {}): Provider {
   return {
     id: "resend",
     ops: {
+      /** Checks the two keys are what they should be: the admin key can list domains, and the sending key cannot (it is restricted to sending). */
+      "key.verify": { mutating: false, costUsd: 0, run: async (_a, { cred }) => {
+        const asAdmin = await call(cred, "GET", "/domains");
+        const sending = await doFetch(`${API}/domains`, { method: "GET", headers: { authorization: `Bearer ${str(cred.api_key, "api_key")}` } });
+        return { result: { adminKey: asAdmin.status < 300 ? "full access" : `not accepted (${asAdmin.status})`, sendingKey: sending.status === 401 || sending.status === 403 ? "restricted to sending" : sending.status < 300 ? "FULL ACCESS (should be sending-only)" : `unexpected (${sending.status})`, ok: asAdmin.status < 300 && (sending.status === 401 || sending.status === 403) } };
+      } },
       "domain.verify": op(async (a, { cred }) => {
         const name = str(a.domain, "domain");
         let d: ResendDomain;
