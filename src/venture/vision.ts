@@ -1,0 +1,321 @@
+/**
+ * The vision pass for a finished build: does the page look the way its chosen design intended? After a build has passed the Build Judge and runs, the page is opened in a headless
+ * browser at 1280x800 and at 390x844 (full-page pictures), a deterministic layout check reads the page's geometry, and a vision model compares the pictures with the design's
+ * intended hierarchy on five things only: the hero graphic, the balance of grids, where controls sit, anything redundant or left over, and spacing and rhythm. Whatever either finds goes into ONE
+ * targeted fix pass (CSS and HTML only; the product's behaviour and copy are not changed). The page is then looked at once more and the build is marked ready either way:
+ * what is still wrong is written down for a person, never looped on.
+ *
+ * Two parts are code, not a model: the geometry check (overflow, broken images, empty sections, uneven grid rows) and the cap on passes. The model only describes what it sees.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { parseLenient } from "../jsonRepair.js";
+import { PAGE_RULES } from "./prompts.js";
+
+export interface Viewport {
+  name: "desktop" | "phone";
+  width: number;
+  height: number;
+}
+export const VIEWPORTS: Viewport[] = [
+  { name: "desktop", width: 1280, height: 800 },
+  { name: "phone", width: 390, height: 844 },
+];
+
+export const AREAS = ["hero", "grid", "controls", "redundant", "spacing"] as const;
+export type Area = (typeof AREAS)[number];
+
+export interface Issue {
+  area: Area | "layout";
+  viewport: "desktop" | "phone" | "both";
+  finding: string;
+  /** One concrete CSS or HTML change. */
+  fix: string;
+}
+
+export interface Shot {
+  viewport: Viewport["name"];
+  /** Absolute path of the PNG. */
+  file: string;
+  /** The picture as a data URL, for the model. */
+  data: string;
+}
+
+export interface Capture {
+  shots: Shot[];
+  /** What the geometry check found, as issues. */
+  geometry: Issue[];
+}
+export type Capturer = (dir: string, outDir: string, label: string) => Promise<Capture | { skipped: string }>;
+
+// ---- the geometry check and the pictures -------------------------------------------------------------------------------------------------------------------------
+
+/** Runs in the page: overflow, broken images, empty sections, and rows of a grid that are uneven. Written without backslashes so it can be carried as plain text. */
+const PAGE_FACTS = `(function () {
+  var out = { overflow: 0, broken: [], empty: [], grids: [], squeezed: [] };
+  var doc = document.documentElement;
+  out.overflow = Math.max(0, doc.scrollWidth - doc.clientWidth);
+  var imgs = document.querySelectorAll("img");
+  for (var i = 0; i < imgs.length; i++) {
+    var im = imgs[i];
+    if (im.complete && im.naturalWidth === 0 && im.getAttribute("src")) out.broken.push(String(im.getAttribute("src")).slice(0, 60));
+  }
+  var secs = document.querySelectorAll("main section, section");
+  for (var s = 0; s < secs.length; s++) {
+    var r = secs[s].getBoundingClientRect();
+    if (r.height > 120 && (secs[s].textContent || "").trim().length === 0 && secs[s].querySelectorAll("svg,img,canvas,input,button,video").length === 0) out.empty.push(secs[s].id ? "#" + secs[s].id : secs[s].className ? "." + String(secs[s].className).split(" ")[0] : "section");
+  }
+  var texts = document.querySelectorAll("p,li,span,div,td,label,h1,h2,h3,h4");
+  for (var t = 0; t < texts.length && out.squeezed.length < 4; t++) {
+    var te = texts[t];
+    var own = "";
+    for (var c = 0; c < te.childNodes.length; c++) if (te.childNodes[c].nodeType === 3) own += te.childNodes[c].textContent;
+    own = own.trim();
+    if (own.length < 12) continue;
+    var tr = te.getBoundingClientRect();
+    var lh = parseFloat(getComputedStyle(te).lineHeight) || 18;
+    if (tr.width > 0 && tr.width < 120 && tr.height / lh >= 5) out.squeezed.push(own.slice(0, 40));
+  }
+  var all = document.querySelectorAll("body *");
+  for (var g = 0; g < all.length && out.grids.length < 12; g++) {
+    var el = all[g];
+    var cs = getComputedStyle(el);
+    var multi = cs.display === "grid" || (cs.display === "flex" && cs.flexWrap === "wrap");
+    if (!multi) continue;
+    var kids = [];
+    for (var k = 0; k < el.children.length; k++) {
+      var kr = el.children[k].getBoundingClientRect();
+      if (kr.width > 8 && kr.height > 8) kids.push(kr);
+    }
+    if (kids.length < 4) continue;
+    var rows = {};
+    for (var q = 0; q < kids.length; q++) {
+      var key = String(Math.round(kids[q].top / 6));
+      rows[key] = (rows[key] || 0) + 1;
+    }
+    var counts = Object.keys(rows).sort(function (a, b) { return Number(a) - Number(b); }).map(function (kk) { return rows[kk]; });
+    out.grids.push({ id: el.id ? "#" + el.id : el.className ? "." + String(el.className).split(" ")[0] : el.tagName.toLowerCase(), counts: counts });
+  }
+  return JSON.stringify(out);
+})()`;
+
+interface Facts {
+  overflow: number;
+  broken: string[];
+  empty: string[];
+  grids: { id: string; counts: number[] }[];
+  squeezed: string[];
+}
+
+/** Issues from what the page reported at one size. */
+export function geometryIssues(vp: Viewport["name"], f: Facts): Issue[] {
+  const out: Issue[] = [];
+  if (f.overflow > 1) out.push({ area: "layout", viewport: vp, finding: `The page is ${f.overflow}px wider than the ${vp} window, so it scrolls sideways.`, fix: "Find the element that is wider than the window and let it shrink or wrap (max-width: 100%, min-width: 0, flex-wrap)." });
+  for (const b of f.broken.slice(0, 3)) out.push({ area: "layout", viewport: vp, finding: `The image ${b} did not load.`, fix: "Point it at a file that exists in the folder, or remove it." });
+  for (const e of f.empty.slice(0, 3)) out.push({ area: "layout", viewport: vp, finding: `The section ${e} is a tall empty block.`, fix: "Remove it, or put its content in." });
+  for (const q of f.squeezed.slice(0, 2)) out.push({ area: "spacing", viewport: vp, finding: `The text "${q}" is squeezed into a column so narrow that it wraps a word or two per line.`, fix: "Let that block span the full width of its container (grid-column: 1 / -1, or width: 100%), or lay it out in a wider column." });
+  for (const g of f.grids) {
+    const [first, ...rest] = g.counts;
+    if (first === undefined || rest.length === 0) continue;
+    const last = g.counts[g.counts.length - 1]!;
+    const maxRow = Math.max(...g.counts);
+    if (maxRow >= 3 && last === 1 && g.counts.length >= 2) out.push({ area: "layout", viewport: vp, finding: `The grid ${g.id} ends with one card on its own row (rows of ${g.counts.join(", ")}).`, fix: "Use a column count that divides the cards evenly (for six cards: 3 by 2, or 2 by 3, or 1 column on a phone)." });
+    else if (vp === "desktop" && g.counts.length >= 2 && (g.counts.slice(0, -1).some((c) => c !== first) || maxRow - last >= 2)) out.push({ area: "layout", viewport: vp, finding: `The grid ${g.id} has uneven rows (${g.counts.join(", ")}).`, fix: "Give the grid a fixed number of equal columns so every row holds the same number of cards." });
+  }
+  return out;
+}
+
+/** Opens the page in headless Chromium at both sizes, saves full-page pictures, and reads the geometry. No browser on the computer is reported as skipped, never as a pass. */
+export const captureWithPlaywright: Capturer = async (dir, outDir, label) => {
+  let pw: { chromium: { launch(o?: object): Promise<any> } };
+  try {
+    pw = (await import("playwright")) as unknown as typeof pw;
+  } catch {
+    return { skipped: "no headless browser (playwright) is installed" };
+  }
+  let browser: any;
+  try {
+    browser = await pw.chromium.launch({ timeout: 20000 });
+  } catch (err) {
+    return { skipped: "the headless browser could not start: " + String((err as Error).message ?? err).split("\n")[0]!.slice(0, 100) };
+  }
+  try {
+    fs.mkdirSync(outDir, { recursive: true });
+    const index = path.resolve(dir, "index.html");
+    const shots: Shot[] = [];
+    const geometry: Issue[] = [];
+    for (const vp of VIEWPORTS) {
+      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, acceptDownloads: false, serviceWorkers: "block" });
+      // the page is a folder: only its own files load (a stray remote link must not make the picture depend on the network)
+      await ctx.route("**/*", (r: any) => (/^(file:|data:|about:|blob:)/i.test(r.request().url()) ? r.continue() : r.abort()));
+      const page = await ctx.newPage();
+      await page.goto("file:///" + index.replace(/\\/g, "/").replace(/^\//, ""), { timeout: 20000, waitUntil: "load" });
+      await page.waitForTimeout(600);
+      const file = path.join(outDir, `${label}-${vp.name}.png`);
+      const png: Buffer = await page.screenshot({ fullPage: true, path: file, type: "png" });
+      shots.push({ viewport: vp.name, file, data: `data:image/png;base64,${png.toString("base64")}` });
+      geometry.push(...geometryIssues(vp.name, JSON.parse(await page.evaluate(PAGE_FACTS)) as Facts));
+      await ctx.close();
+    }
+    return { shots, geometry };
+  } catch (err) {
+    return { skipped: "the page could not be captured: " + String((err as Error).message ?? err).split("\n")[0]!.slice(0, 140) };
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+};
+
+// ---- the vision read ---------------------------------------------------------------------------------------------------------------------------------------------
+
+export const VISION_SYSTEM =
+  "You compare a rendered web page with the layout it was meant to have, using two full-page pictures (a desktop window and a phone window) and a description of the intended hierarchy. " +
+  "Judge ONLY these five things: " +
+  "hero (is the first visual the one that explains the product at a glance, clear and not cluttered or cut off?); " +
+  "grid (are cards or figures arranged in balanced rows of equal weight, aligned, with no orphan or lopsided row?); " +
+  "controls (are controls that belong together placed together, side by side where the layout means them to be, close to what they act on, with the main action easy to find?); " +
+  "redundant (anything left over or doubled: a second input that does the same job, a duplicate button, an empty block, placeholder or debug text, a menu that repeats another); " +
+  "spacing (a steady rhythm: similar gaps between sections, the same kind of hero or intro item taking the same number of rows wherever it appears, no content squeezed into a column so narrow that its words wrap one or two per line, nothing floating over other content, such as a bar sitting on top of the footer). " +
+  "Say nothing about wording, colour taste, fonts or anything else, and report only what you can actually see. " +
+  'Reply with JSON only: {"verdict":"pass"|"fix","issues":[{"area":"hero"|"grid"|"controls"|"redundant"|"spacing","viewport":"desktop"|"phone"|"both","finding":"what is wrong, in one sentence","fix":"one concrete CSS or HTML change that fixes it"}]}. ' +
+  "At most 6 issues, most important first. If nothing is wrong, verdict is pass and issues is empty.";
+
+/** The model's answer, bounded: only the four areas, short text, at most six issues. */
+export function parseVision(text: string): { verdict: "pass" | "fix"; issues: Issue[] } | null {
+  const j = parseLenient(text)?.value as { verdict?: unknown; issues?: unknown } | null | undefined;
+  if (!j || typeof j !== "object") return null;
+  const raw = Array.isArray(j.issues) ? j.issues : [];
+  const issues: Issue[] = [];
+  for (const r of raw.slice(0, 12)) {
+    const o = r as Record<string, unknown>;
+    const area = String(o.area ?? "").toLowerCase();
+    const vp = String(o.viewport ?? "both").toLowerCase();
+    const finding = String(o.finding ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
+    const fix = String(o.fix ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
+    if (!(AREAS as readonly string[]).includes(area) || !finding) continue;
+    issues.push({ area: area as Area, viewport: vp === "desktop" || vp === "phone" ? vp : "both", finding, fix: fix || "Fix it with the smallest CSS or HTML change." });
+    if (issues.length === 6) break;
+  }
+  return { verdict: issues.length === 0 ? "pass" : "fix", issues };
+}
+
+const head = (file: string, n: number): string => {
+  try {
+    return fs.readFileSync(file, "utf8").slice(0, n);
+  } catch {
+    return "";
+  }
+};
+
+/** What the page was meant to look like: the pinned look and screen patterns the builder was given, and the brief's opening. */
+export function intendedHierarchy(dir: string): string {
+  const parts = [
+    ["The design's master rules", head(path.join(dir, "design-system", "MASTER.md"), 2800)],
+    ["The intended screens and section patterns", head(path.join(dir, "design-system", "screens.md"), 2200)],
+    ["What the product is", head(path.join(dir, "BRIEF.md"), 1100)],
+  ].filter(([, t]) => t.trim() !== "");
+  return parts.map(([h, t]) => `## ${h}\n${t.trim()}`).join("\n\n") || "No design notes were kept for this page: judge it on clear hierarchy, balanced grids, sensible control placement and nothing redundant.";
+}
+
+export const visionUser = (intended: string, geometry: Issue[]): string =>
+  `${intended}\n\nThe first picture is the desktop window (1280x800), the second the phone window (390x844), both full page.\n` +
+  (geometry.length ? `A measurement of the page already found: ${geometry.map((g) => g.finding).join(" ")}\n` : "") +
+  "Compare what you see with the intended hierarchy and report only the five things above.";
+
+// ---- the one fix pass --------------------------------------------------------------------------------------------------------------------------------------------
+
+export const visionFixTask = (name: string, issues: readonly Issue[]): string =>
+  `A visual check of the rendered "${name}" page (full-page pictures at 1280x800 and 390x844) found these layout problems. Fix exactly these, in this folder, with the smallest CSS and HTML change that does it:\n` +
+  issues.map((i, n) => `${n + 1}. [${i.area}, ${i.viewport}] ${i.finding} Fix: ${i.fix}`).join("\n") +
+  "\nDo not redesign the page, change its copy, its prices or what it does, or touch anything these items do not name. Keep every unit test passing and keep the page's own hierarchy and the pinned design. " +
+  "Check the result at both sizes before you finish. " +
+  PAGE_RULES;
+
+// ---- the pass ----------------------------------------------------------------------------------------------------------------------------------------------------
+
+export interface VisionDeps {
+  capture: Capturer;
+  /** One call to a vision model: the pictures go with the text. */
+  vision(o: { system: string; user: string; images: string[]; reason: string }): Promise<string>;
+  /** The one targeted fix pass: run the builder with this task. */
+  fix(o: { task: string }): Promise<{ ok: boolean; spent: number }>;
+  /** Whether there is money for the fix. */
+  canAfford?(): boolean;
+  log(line: string): void;
+}
+
+export interface VisionResult {
+  /** The pass could not run (no browser, the page would not open): nothing was judged. */
+  skipped?: string;
+  /** Problems found before the fix, and what was still wrong after it. */
+  before: Issue[];
+  after: Issue[];
+  fixed: boolean;
+  spent: number;
+  shots: { before: string[]; after: string[] };
+}
+
+/** The same thing said twice (once measured, once seen): the first words match, whatever area it was filed under. */
+const same = (a: Issue, b: Issue): boolean => a.finding.slice(0, 30).toLowerCase() === b.finding.slice(0, 30).toLowerCase();
+
+/**
+ * Capture, measure, look; if anything is wrong, one fix pass, then capture, measure and look once more to say what is left. The build is ready either way; the report says what to look at.
+ * The vision model is asked even when the geometry check found something, because there is only one fix pass and it should carry everything.
+ */
+export async function visionPolish(dir: string, name: string, deps: VisionDeps): Promise<VisionResult> {
+  const out = path.join(dir, ".agent", "vision");
+  const empty: VisionResult = { before: [], after: [], fixed: false, spent: 0, shots: { before: [], after: [] } };
+  const first = await deps.capture(dir, out, "before");
+  if ("skipped" in first) return { ...empty, skipped: first.skipped };
+  const intended = intendedHierarchy(dir);
+  const look = async (c: Capture, reason: string): Promise<Issue[]> => {
+    let text = "";
+    try {
+      text = await deps.vision({ system: VISION_SYSTEM, user: visionUser(intended, c.geometry), images: c.shots.map((s) => s.data), reason });
+    } catch (err) {
+      deps.log(`[VENTURE] ${name}: the vision check could not run (${String((err as Error).message ?? err).slice(0, 100)}).`);
+    }
+    const read = parseVision(text);
+    const seen = read?.issues ?? [];
+    // the model's issues first, then what the measurement found that it did not say
+    return [...seen, ...c.geometry.filter((g) => !seen.some((s) => same(s, g)))].slice(0, 8);
+  };
+  const before = await look(first, "vision check of the finished page");
+  const shots = { before: first.shots.map((s) => s.file), after: [] as string[] };
+  if (before.length === 0) {
+    deps.log(`[VENTURE] ${name}: the vision check found nothing to fix.`);
+    return { ...empty, shots };
+  }
+  if (deps.canAfford && !deps.canAfford()) {
+    deps.log(`[VENTURE] ${name}: the vision check found ${before.length} thing(s), and there is no money left for the one fix pass. They are written down.`);
+    return { ...empty, before, after: before, shots };
+  }
+  deps.log(`[VENTURE] ${name}: the vision check found ${before.length} thing(s); one fix pass.`);
+  const fix = await deps.fix({ task: visionFixTask(name, before) });
+  if (!fix.ok) return { ...empty, before, after: before, spent: fix.spent, shots };
+  const second = await deps.capture(dir, out, "after");
+  if ("skipped" in second) return { ...empty, before, after: before, fixed: true, spent: fix.spent, shots };
+  shots.after = second.shots.map((s) => s.file);
+  const after = await look(second, "vision check after the fix");
+  return { before, after, fixed: true, spent: fix.spent, shots };
+}
+
+export function visionReport(name: string, r: VisionResult): string {
+  const list = (xs: Issue[]): string => (xs.length ? xs.map((i) => `- **${i.area}** (${i.viewport}): ${i.finding}\n  - fix: ${i.fix}`).join("\n") : "- nothing");
+  if (r.skipped) return `# Vision check: ${name}\n\nNot run: ${r.skipped}.\n`;
+  return [
+    `# Vision check: ${name}`,
+    "",
+    "The page was opened at 1280x800 and 390x844 and compared with the design it was meant to have. One targeted fix pass is allowed; what is left is for a person.",
+    "",
+    "## Found",
+    list(r.before),
+    "",
+    r.fixed ? "## After the one fix pass" : "## Fix pass",
+    r.fixed ? list(r.after) : "- not run",
+    "",
+    r.after.length > 0 ? "**Needs your eyes:** the items above are still there after the one allowed fix pass." : "**Ready.**",
+    "",
+    "Pictures: " + [...r.shots.before, ...r.shots.after].map((f) => path.basename(f)).join(", "),
+    "",
+  ].join("\n");
+}

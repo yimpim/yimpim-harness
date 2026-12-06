@@ -17,6 +17,7 @@ import { contestedFindings, removeNotes } from "./contested.js";
 import { citedPostShowsMoney, filterPainPosts } from "./painEvidence.js";
 import { recordTests, testIssues, type TestRun } from "./unitTests.js";
 import type { SmokeResult } from "./smoke.js";
+import { visionPolish, visionReport, type Capturer } from "./vision.js";
 import { entryOf, loadHistory, noveltyOf, pickAngle, recentBuildLines, recordAngle, recordHistory, seedBlacklist, type HistoryFile } from "./history.js";
 import { FloorStream } from "./floorStream.js";
 import type { YimpimEvent } from "../events.js";
@@ -135,6 +136,10 @@ export interface Deps {
   judge?(idea: Idea, dir: string): BuildVerdict;
   /** Does the build run at all? Asked before a build the judge still has notes on is kept as built with notes. */
   smoke?(dir: string): Promise<SmokeResult>;
+  /** Takes full-page pictures of a finished build at a desktop and a phone size and measures its layout (headless browser). Together with `vision`, turns on the vision pass. */
+  layout?: Capturer;
+  /** One call to a vision model with pictures. With `layout`, a finished build is looked at once and given at most one targeted fix pass before it is marked ready. */
+  vision?(o: { system: string; user: string; images: string[]; reason: string }): Promise<string>;
   /** Runs the build's unit tests (node --test) at the end of the build: they must run and pass, and their count is recorded. */
   tests?(dir: string): TestRun;
   /** Takes the pictures for a hand-off board; the real headless browser when left out. */
@@ -1107,6 +1112,32 @@ async function stageBuild(env: BuildEnv, queue: Candidate[], summaryName: string
         }
         feed.emit({ type: "build_judged", idea: c.slug, ok: verdict.ok, issues: verdict.ok ? 0 : verdict.issues.length, ...(verdict.ok ? {} : { found: verdict.issues.slice(0, 6) }), ...(built.needsEyes ? { needsEyes: true } : {}) });
         feed.emit({ type: "activity", role: "builder", idea: c.slug, text: verdict.ok ? "The Build Judge passed the build." : `The Build Judge found ${verdict.issues.length} problem${verdict.issues.length === 1 ? "" : "s"} to fix.` });
+      }
+      // The vision pass: a finished page is looked at once against the look it was given, with at most ONE targeted fix pass. It never makes a ready build not ready.
+      if (built.ok && deps.layout && deps.vision) {
+        const spare = (): number => cap + topUp + REPAIR_GRACE - spentHere;
+        feed.emit({ type: "activity", role: "builder", idea: c.slug, text: "Looking at the finished page at a desktop and a phone size." });
+        try {
+          const seen = await visionPolish(dir, idea.name, {
+            capture: deps.layout,
+            vision: (o) => deps.vision!(o),
+            canAfford: () => spare() >= MIN_REPAIR,
+            fix: async ({ task }) => {
+              feed.emit({ type: "build_phase", idea: c.slug, phase: "repair", pass: 1 });
+              const fixed = await deps.build({ dir, brief: brief(idea), task, limitUsd: spare(), shouldStop: (n) => deps.stopReason?.() ?? (budget.spent + total() + n >= budget.cap - limits.launch ? "the part of the budget set aside for building is used up" : undefined), onLine: (line) => log.push(line) });
+              budget.add(fixed.spent, `build:${idea.id}`);
+              writeBuildToLedger(ledger, idea.id, fixed);
+              spentHere += fixed.spent;
+              built.spent = spentHere;
+              return { ok: fixed.ok, spent: fixed.spent };
+            },
+            log: deps.log,
+          });
+          writeSafe(path.join(dir, "VISION_CHECK.md"), visionReport(idea.name, seen));
+          if (seen.after.length > 0 && !seen.skipped) built.notes = [...(built.notes ?? []), ...seen.after.map((i) => `Layout (${i.area}, ${i.viewport}): ${i.finding}`)];
+        } catch (err) {
+          deps.log(`[VENTURE] ${idea.name}: the vision pass could not run (${String((err as Error).message ?? err).slice(0, 100)}).`);
+        }
       }
       // the judge's scratch notes are not part of what is handed over
       removeNotes(dir);

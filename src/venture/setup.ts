@@ -260,6 +260,10 @@ export async function ventureCommand(args: string[]): Promise<number> {
     console.log(VENTURE_USAGE);
     return 0;
   }
+  if (sub === "polish") {
+    const { polishCommand } = await import("./polishCommand.js");
+    return polishCommand(rest);
+  }
   if (sub === "status") {
     const key = loadBraveKey();
     console.log(`Venture Studio is ${ventureEnabled() ? "on" : "off"}.`);

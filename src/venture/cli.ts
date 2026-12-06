@@ -14,6 +14,7 @@ import { allowEnvNames } from "../outputRedaction.js";
 import { costOf } from "./budget.js";
 import { judgeBuild } from "./buildJudge.js";
 import { smokeCheck } from "./smoke.js";
+import { captureWithPlaywright } from "./vision.js";
 import { runUnitTests } from "./unitTests.js";
 import { ventureLooks } from "./look.js";
 import { buildPrototype, prepareWorkspace, sweepWorkspace } from "./sandbox.js";
@@ -241,6 +242,7 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
   // The build Planner: the venture's own setting, else the harness's Planner models, else whoever finds the ideas.
   const specModels = config.venture.specModels.length ? config.venture.specModels : models.planner?.length ? models.planner : [];
   const judges = pickJudges(config.models as never);
+  const visionModels = [models.designerVision, models.verifierVision, models.editorVision].find((m) => m && m.length > 0) ?? [];
   if (generator.length === 0 || judges.length === 0) {
     console.error("The Planner and Judges roles have no models. Run `yimpim setup`.");
     return 1;
@@ -282,6 +284,22 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
     sweep: sweepWorkspace,
     judge: (idea, dir) => judgeBuild(idea, dir),
     smoke: (dir) => smokeCheck(dir),
+    // The vision pass needs a model that can read pictures: the designer's, else the verifier's, else the editor's (the harness's own vision settings). None: it is off.
+    ...(visionModels.length > 0
+      ? {
+          layout: captureWithPlaywright,
+          vision: (o: { system: string; user: string; images: string[]; reason: string }) =>
+            runLabeledCompletion({
+              client,
+              models: visionModels,
+              messages: [{ role: "system", content: o.system }, { role: "user", content: [{ type: "text", text: o.user }, ...o.images.map((url) => ({ type: "image_url", image_url: { url } }))] }] as never,
+              agentName: "BUILDER",
+              background: true,
+              jsonMode: true,
+              reason: o.reason,
+            }),
+        }
+      : {}),
     tests: (dir) => runUnitTests(dir),
     looks: ventureLooks(),
     log: (line) => console.log(line),
