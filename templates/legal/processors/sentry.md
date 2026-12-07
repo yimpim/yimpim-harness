@@ -1,0 +1,1 @@
+- **Sentry** (error reports): receives technical error reports (the error, browser and page address) so we can fix bugs. See https://sentry.io/privacy/

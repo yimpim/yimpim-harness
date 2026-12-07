@@ -1,0 +1,1 @@
+**United States.** If you live in California or another state with a consumer privacy law, you may ask us what personal information we hold about you, ask us to correct or delete it, and ask us not to sell or share it. We do not sell or share personal information, and we do not treat you differently for asking. Write to {{PRIVACY_EMAIL}}; we reply within 45 days.

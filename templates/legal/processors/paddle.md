@@ -1,0 +1,1 @@
+- **Paddle** (payments): Paddle is the merchant of record. It collects your name, email, billing country and payment details, handles tax, and tells us your email and order so we can send your licence key. We never see your card details. See https://www.paddle.com/legal/privacy

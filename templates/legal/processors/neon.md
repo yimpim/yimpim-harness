@@ -1,0 +1,1 @@
+- **Neon** (database): stores the records the Product keeps for you in a managed Postgres database. See https://neon.com/privacy-policy

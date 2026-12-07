@@ -8,6 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { assetProblems, hygiene } from "./baseline.js";
+import { DEFAULT_DATA, DEFAULT_PROCESSORS, DEFAULT_REFUND_DAYS, type Region } from "./legal.js";
+import { readProfile } from "./profile.js";
 import { collectBundle, detectOwnGate, MANIFEST_FILE, readManifest, removeById, type Manifest, type OwnGate } from "./package.js";
 
 export interface Candidate {
@@ -85,6 +87,10 @@ export interface Answers {
   priceUsd?: number;
   domain?: string;
   zone?: string;
+  /** The regions for the privacy page, taken from the business profile when there is one. */
+  regions?: Region[];
+  /** Today, fixed into the file so the legal pages do not change from day to day (tests pass their own). */
+  today?: string;
 }
 
 /** The starter file: every value is either read from the folder, given by the person, or a clearly marked placeholder. */
@@ -103,6 +109,11 @@ export function starterManifest(i: Inspection, a: Answers = {}): { manifest: Man
     ...(i.entry !== "index.html" ? { entry: i.entry } : {}),
     email: { domain, ...(a.zone ? { zone: a.zone } : {}) },
     licence: { keyPrefix: letters.length >= 2 ? `${letters}1`.slice(0, 10) : "PROD1", mailFromName: a.productName ?? i.productName, mailFromLocal: "licence" },
+    refund_days: DEFAULT_REFUND_DAYS,
+    data_collected: [...DEFAULT_DATA],
+    processors: [...DEFAULT_PROCESSORS],
+    ...(a.regions ? { regions: a.regions } : {}),
+    legal_effective_date: a.today ?? new Date().toISOString().slice(0, 10),
     // marked controls are locked by default (the packager does that); unmarked candidates with a selector are offered here, for the person to keep or delete
     ...(i.marked === 0 && lockable.length ? { lock: lockable.slice(0, 4).map((c) => ({ selector: c.selector!, mode: "disable" as const })) } : {}),
   };
@@ -219,6 +230,13 @@ export async function initCommand(args: string[]): Promise<number> {
       lines.push({ level: "fail", text: (err as Error).message });
     }
   } else {
+    let profileCountry: Region | undefined;
+    try {
+      profileCountry = readProfile()?.country;
+    } catch {
+      profileCountry = undefined;
+    }
+    if (profileCountry && !a.regions) a.regions = [profileCountry];
     const s = starterManifest(insp, a);
     fs.writeFileSync(file, JSON.stringify(s.manifest, null, 2) + "\n");
     try {
@@ -229,6 +247,13 @@ export async function initCommand(args: string[]): Promise<number> {
       lines.push({ level: "fail", text: (err as Error).message });
     }
   }
+  let haveProfile = false;
+  try {
+    haveProfile = readProfile() !== null;
+  } catch {
+    haveProfile = false;
+  }
+  if (!haveProfile) lines.push({ level: "warn", text: "No business profile yet: `studio plan` needs one to write /terms, /privacy and /refund. Run: yimpim studio profile" });
   const checks = [...lines, ...preflight(abs, insp.entry, manifest)];
   const failed = checks.some((c) => c.level === "fail");
   if (flags.json) {

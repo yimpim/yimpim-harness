@@ -1,0 +1,1 @@
+- **Resend** (email): sends your licence key and receipt-related emails to the address you bought with. See https://resend.com/legal/privacy-policy

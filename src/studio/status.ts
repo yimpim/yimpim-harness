@@ -4,6 +4,7 @@
  */
 import { YES_NO_ENTER_NO, parseYesNo } from "../promptStyle.js";
 import { initCommand } from "./init.js";
+import { profileCommand, readProfile } from "./profile.js";
 import fs from "node:fs";
 import path from "node:path";
 import { AuditLog } from "./audit.js";
@@ -204,7 +205,9 @@ async function planCommand(store: SecretStore, args: string[]): Promise<number> 
   const abs = path.resolve(dir);
   let packaged;
   try {
-    packaged = packageProduct(abs);
+    const profile = readProfile();
+    if (!profile) throw new Error("There is no business profile yet, and the legal pages (/terms, /privacy, /refund) are made from it. Run: yimpim studio profile");
+    packaged = packageProduct(abs, { profile });
   } catch (err) {
     console.log(`[FAIL] ${(err as Error).message}`);
     return 1;
@@ -272,13 +275,15 @@ async function qa(store: SecretStore, args: string[]): Promise<number> {
 
 export async function studioCommand(args: string[]): Promise<number> {
   const sub = args[0] ?? "status";
-  const usage = "Usage: yimpim studio status | init <folder> | plan <product-dir> | verify cloudflare [--subdomain <name>] | verify resend | promote <plan.json> --approve <hash> | qa <plan.json> --page <url> [--service <url>]";
-  if (!["status", "verify", "promote", "qa", "plan", "init"].includes(sub) || (sub === "verify" && !["cloudflare", "resend"].includes(args[1] ?? ""))) {
+  const usage = "Usage: yimpim studio status | init <folder> | profile | plan <product-dir> | verify cloudflare [--subdomain <name>] | verify resend | promote <plan.json> --approve <hash> | qa <plan.json> --page <url> [--service <url>]";
+  if (!["status", "verify", "promote", "qa", "plan", "init", "profile"].includes(sub) || (sub === "verify" && !["cloudflare", "resend"].includes(args[1] ?? ""))) {
     console.error(usage);
     return 2;
   }
   // init reads a folder and needs no accounts or secrets
   if (sub === "init") return initCommand(args.slice(1));
+  // profile is a local file of the person's own details: no accounts, no secrets store, no network
+  if (sub === "profile") return profileCommand(args.slice(1));
   let store: SecretStore;
   try {
     store = new SecretStore();

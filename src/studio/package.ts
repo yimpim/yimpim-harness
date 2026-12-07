@@ -7,6 +7,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { hygiene } from "./baseline.js";
+import { declarationProblems, injectLegalLinks, legalProblems, renderLegal, type DataKind, type ProcessorId, type Region } from "./legal.js";
+import type { Profile } from "./profile.js";
 import type { GeneratedFile, PlanInput } from "./plan.js";
 import { headersFile } from "./templates/headers.js";
 import { LICENCE_CLIENT_FILE, LICENCE_CLIENT_SOURCE } from "./templates/licenceClient.js";
@@ -35,6 +37,16 @@ export interface Manifest {
    * only one. The packager never guesses what to delete: without this, a page that has a licence form is refused and the elements it found are listed.
    */
   replace_gate?: { remove: string[] };
+  /** Days a buyer can ask for a refund; it is written into /refund and /terms. Default 14. */
+  refund_days?: number;
+  /** What the product collects (none of it personal in this file): email, license_key, ip_address, usage_analytics, or none_local_only on its own. Default email and license_key. */
+  data_collected?: DataKind[];
+  /** Services that handle customer data: paddle (always), cloudflare, neon, resend, sentry. Each one adds its clause to /privacy. Default paddle, cloudflare, resend. */
+  processors?: ProcessorId[];
+  /** Which regional clauses /privacy carries: CA, US, EU. Default: the country in the business profile. */
+  regions?: Region[];
+  /** The date written on the legal pages (YYYY-MM-DD). It is fixed in this file so the pages, and the plan hash, do not change from day to day. */
+  legal_effective_date?: string;
 }
 
 const NAME = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
@@ -68,6 +80,7 @@ export function readManifest(dir: string): Manifest {
   for (const s of [...(m.triggers ?? []), ...(m.lock ?? []).map((l) => l.selector)]) if (typeof s !== "string" || !validSelector(s)) bad.push(`"${String(s)}" is not a plain CSS selector`);
   for (const r of m.replace_gate?.remove ?? []) if (typeof r !== "string" || !/^#[A-Za-z][A-Za-z0-9_-]{0,60}$/.test(r)) bad.push(`replace_gate.remove entries are element ids like "#license-gate" (got "${String(r)}")`);
   for (const l of m.lock ?? []) if (l.mode !== undefined && l.mode !== "hide" && l.mode !== "disable") bad.push(`lock mode must be "hide" or "disable" (got "${String(l.mode)}")`);
+  bad.push(...declarationProblems({ ...m, productName: String(m.productName ?? ""), priceUsd: Number(m.priceUsd) }));
   try {
     checkBrand(m.brand);
   } catch (err) {
@@ -76,6 +89,8 @@ export function readManifest(dir: string): Manifest {
   if (bad.length) throw new Error(`${MANIFEST_FILE} has problems:\n- ${bad.join("\n- ")}`);
   return m as Manifest;
 }
+
+const pickLegal = (m: Manifest) => ({ ...(m.refund_days !== undefined ? { refund_days: m.refund_days } : {}), ...(m.data_collected ? { data_collected: m.data_collected } : {}), ...(m.processors ? { processors: m.processors } : {}), ...(m.regions ? { regions: m.regions } : {}), ...(m.legal_effective_date ? { legal_effective_date: m.legal_effective_date } : {}) });
 
 const norm = (p: string): string => path.posix.normalize(p.replace(/\\/g, "/")).replace(/^(?:[.]?\/)+/, "");
 
@@ -249,8 +264,11 @@ export interface Packaged {
   left: string[];
 }
 
-/** Packages a product folder. Throws one error naming every problem found. */
-export function packageProduct(dir: string): Packaged {
+/**
+ * Packages a product folder. Throws one error naming every problem found. With a business profile it also writes /terms, /privacy and /refund into the bundle and checks that
+ * the page links to them; `studio plan` always passes one (and refuses to run without it), so a plan never goes out without them.
+ */
+export function packageProduct(dir: string, opts: { profile?: Profile } = {}): Packaged {
   const manifest = readManifest(dir);
   const entry = norm(manifest.entry ?? "index.html");
   const { files: found, problems } = collectBundle(dir, entry);
@@ -294,6 +312,17 @@ export function packageProduct(dir: string): Packaged {
   const left: string[] = [];
   const files: Record<string, string | GeneratedFile> = { ...found };
   files[entry] = injectMonetization(found[entry]!, options);
+  if (opts.profile) {
+    const legal = renderLegal({ productName: manifest.productName, priceUsd: manifest.priceUsd, ...pickLegal(manifest) }, opts.profile);
+    for (const [name, text] of Object.entries(legal)) {
+      if (found[name] !== undefined) warnings.push(`${name}: the product's own file of this name is replaced by the generated legal page.`);
+      files[name] = text;
+    }
+    files[entry] = injectLegalLinks(files[entry] as string);
+    if ((manifest.refund_days ?? 14) < 14) warnings.push(`refund_days is ${manifest.refund_days}: check the refund period your payment provider requires before you go live.`);
+    const lint = legalProblems(files, entry);
+    if (lint.length) throw new Error(`${dir} is not ready to package:\n- ${lint.join("\n- ")}`);
+  }
   if (files["_headers"] !== undefined) warnings.push("_headers: the product's own file is replaced by the standard security headers.");
   files["_headers"] = headersFile();
   for (const [name, content] of [[LICENCE_CLIENT_FILE, LICENCE_CLIENT_SOURCE], [MONETIZE_JS_FILE, MONETIZE_JS], [MONETIZE_CSS_FILE, monetizeCss(options.lock)], [MONETIZE_OPTIONS_FILE, monetizeOptionsJs(options)]] as const) {

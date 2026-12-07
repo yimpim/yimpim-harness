@@ -11,11 +11,14 @@ The studio takes a proof-of-concept that passed review and puts it on real servi
 yimpim studio status                      accounts connected, secrets file private, sandbox only
 yimpim studio verify cloudflare           token works and what it can reach (--subdomain <name> registers a workers.dev name, after asking)
 yimpim studio verify resend               admin_key is full access, api_key is sending only
+yimpim studio profile [--json]             your business details for the legal pages, kept in ~/.yimpim/profile.json (local only, never sent to a model)
 yimpim studio init <folder>              starter studio.json and a read-only pre-flight checklist (needs no accounts; any static project)
 yimpim studio plan <product-dir>          package, lint, dry run; writes <product-dir>/.studio/{bundle,plan.json}
 yimpim studio promote <plan.json> --approve <hash>     do it; run again to resume after a failure
 yimpim studio qa <plan.json> --page <url> --service <url>    the live security checks, including a headless browser overlay check
 ```
+
+**Legal pages.** `studio plan` writes `/terms`, `/privacy` and `/refund` into every bundle and links them from the page footer. They are assembled in plain code from the clauses in `templates/legal/` (a base page, one clause per processor named in `studio.json`, one per region) and your `~/.yimpim/profile.json`, so no model ever sees your address. `studio.json` declares `refund_days` (default 14), `data_collected`, `processors`, `regions` and `legal_effective_date`; `studio init` fills in defaults. `plan` refuses to run without a profile, with a page missing or not linked from the footer, or with a `{{placeholder}}` left. The clauses are plain-language starting points, not legal advice: have them reviewed before you sell. The generated pages are public, so your address will be on them.
 
 **Bringing your own project** (not built by a venture): run `yimpim studio init <folder>`. It reads the page (title, entry, export or download buttons), writes a starter `studio.json` (never over an existing one without `--force`), asks for the price and email domain (or lists them as questions with `--yes` or `--json`, for a phone or another tool to relay), and prints a checklist of what `studio plan` would refuse: inline scripts or style blocks, files loaded from other sites, missing files, an older page's own gate, and export buttons not yet marked `data-paid`. It changes nothing except that one new file.
 

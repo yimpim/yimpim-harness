@@ -1,0 +1,1 @@
+- **Cloudflare** (hosting and delivery): serves the website and runs the licence check. Cloudflare processes your IP address and request data to deliver pages and protect against abuse. See https://www.cloudflare.com/privacypolicy/

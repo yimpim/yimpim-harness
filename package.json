@@ -40,6 +40,7 @@
   },
   "files": [
     "dist",
+    "templates",
     "assets/fonts",
     "assets/ui",
     "README.md",
