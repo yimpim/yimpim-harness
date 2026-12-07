@@ -252,7 +252,7 @@ test("weak ideas send the search back, with the judges' reasons, and the run bui
 test("after three weak rounds the run is cancelled and nothing is built", async () => {
   const out = tmp();
   const { deps, calls } = harness({ rounds: [{ names: ["One"], scores: [5, 3, 3] }, { names: ["Two"], scores: [5, 3, 3] }, { names: ["Three"], scores: [5, 3, 3] }, { names: ["Four"], scores: [9, 9, 9] }] });
-  const r = await runVenture(options(out), deps);
+  const r = await runVenture(options(out, { rounds: 3 }), deps);
   assert.equal(r.rounds.length, 3, "a fourth round is not run");
   assert.equal(r.rejected, true);
   assert.equal(r.built.length, 0);
@@ -291,12 +291,32 @@ test("building a shelf idea looks at its domains again and says when one that wa
   assert.ok(built.built[0]!.idea.nameCheck!.domains.every((d) => d.status === "registered"), "the new answer is what is kept");
 });
 
+test("without --rounds the discovery budget decides how many rounds the search may run: about one per 12 cents, from 3 to 8", async () => {
+  assert.equal(autoRounds(0.1), 3);
+  assert.equal(autoRounds(0.5), 4);
+  assert.equal(autoRounds(1.0), 8);
+  assert.equal(autoRounds(1.5), 8);
+  assert.equal(autoRounds(20), 8);
+  assert.equal(autoRounds(Number.NaN), 3);
+  const weak = (n: string) => ({ names: [n], scores: [5, 3, 3] as [number, number, number] });
+  const rounds = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].map(weak);
+  const deep = harness({ rounds });
+  const big = await runVenture(options(tmp(), { ideasOnly: true }), deep.deps);
+  assert.equal(big.rounds.length, 8, "a budget of 20 with no --rounds pays for the most, and the search stops there");
+  const shallow = harness({ rounds });
+  const small = await runVenture(options(tmp(), { ideasOnly: true, budget: 0.5 }), shallow.deps);
+  assert.ok(small.rounds.length <= 4, "a small discovery budget pays for fewer: " + small.rounds.length);
+  const passing = harness({ rounds: [weak("A"), { names: ["B"], scores: [8, 7, 7] as [number, number, number] }, weak("C")] });
+  const found = await runVenture(options(tmp(), { ideasOnly: true }), passing.deps);
+  assert.equal(found.rounds.length, 2, "it stops at the first round that clears the bar, however many it could run");
+});
+
 test("a run that ends without a build says why in its feed, so the app is not left idle with no word", async () => {
   const out = tmp();
   const { deps } = harness({ rounds: [{ names: ["One"], scores: [5, 3, 3] }, { names: ["Two"], scores: [5, 3, 3] }, { names: ["Three"], scores: [5, 3, 3] }] });
   const heard: { type: string; role?: string; text?: string }[] = [];
   deps.onFeed = (e) => heard.push(e as never);
-  await runVenture(options(out), deps);
+  await runVenture(options(out, { rounds: 3 }), deps);
   const said = heard.filter((e) => e.type === "activity" && e.role === "judge").map((e) => e.text);
   assert.deepEqual(said.slice(0, 2), ["Round 1: nothing cleared the bar of 6/10, so the search starts over.", "Round 2: nothing cleared the bar of 6/10, so the search starts over."]);
   assert.ok(said.some((t) => t!.startsWith("No idea cleared the bar of 6/10 in 3 rounds.")), "the last word says why nothing was built");
@@ -388,9 +408,11 @@ test("the command line keeps its numbers in range", () => {
   assert.match(parseVentureArgs(["--budget", "20", "--ideas", "1"]) as string, /--ideas/);
   assert.match(parseVentureArgs(["--budget", "20", "--ideas", "3", "--survivors", "4"]) as string, /--survivors/);
   assert.match(parseVentureArgs(["--budget", "20", "--rounds", "9"]) as string, /--rounds/);
+  assert.equal((parseVentureArgs(["--budget", "20", "--rounds", "8"]) as { rounds?: number }).rounds, 8);
+  assert.equal((parseVentureArgs(["--budget", "20"]) as { rounds?: number }).rounds, undefined, "without --rounds the discovery budget decides");
   assert.match(parseVentureArgs(["--budget", "20", "--on-fail", "spend"]) as string, /--on-fail/);
   const ok = parseVentureArgs(["--budget", "20", "--topic", "invoicing"]);
-  assert.ok(typeof ok === "object" && ok.budget === 20 && ok.ideas === 6 && ok.survivors === 4 && ok.rounds === 3 && ok.bar === 6 && ok.onFail === "cancel" && ok.topic === "invoicing");
+  assert.ok(typeof ok === "object" && ok.budget === 20 && ok.ideas === 6 && ok.survivors === 4 && ok.rounds === undefined && ok.bar === 6 && ok.onFail === "cancel" && ok.topic === "invoicing");
 });
 
 test("the runner is separate from the harness's own task code, and its output is ignored by git", () => {
@@ -1397,6 +1419,7 @@ test("the builder must check that a fixed list in index.html matches the one app
 import { RunLedger, personaOf, readRollup, stageOfScope } from "../src/venture/ledger.js";
 import { candidatesOf, parseBuildTarget, readCandidates } from "../src/venture/candidates.js";
 import { buildFromCandidate } from "../src/venture/runner.js";
+import { autoRounds } from "../src/venture/funnel.js";
 import { BuildPool, MIN_FURTHER_BUILD } from "../src/venture/pool.js";
 import { buildHandoffHtml, inlineSite } from "../src/venture/handoff.js";
 import { BRAVE_NOTICE, readPreferences, shouldShowBraveNotice, writePreferences } from "../src/venture/preferences.js";

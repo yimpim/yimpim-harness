@@ -31,7 +31,7 @@ import { BuildPool, MIN_FURTHER_BUILD } from "./pool.js";
 import { writeHandoff } from "./handoff.js";
 import { checkGrounding, keywordQuery, verifyQuotes, type Alternative, type Evidence } from "./evidence.js";
 import { DEFAULT_DOMAINS, TURN_RESERVE, estimateToolFees, normalizeWeb, scoutTools, topUp, type WebResult } from "./scout.js";
-import { ensureAdjacent, MAX_USERS_FOR_GOAL, UNPROVEN_WTP_CAP, usersForGoal, addToBlacklist, emptyBlacklist, namesIncumbent, parseAngle, firstJson, numberIdeas, parseCaseReply, parseChecks, parseIdeas, parseQueries, parseScores, rankIdeas, stageLimits, type Idea, type Ranked } from "./funnel.js";
+import { autoRounds, ensureAdjacent, MAX_USERS_FOR_GOAL, UNPROVEN_WTP_CAP, usersForGoal, addToBlacklist, emptyBlacklist, namesIncumbent, parseAngle, firstJson, numberIdeas, parseCaseReply, parseChecks, parseIdeas, parseQueries, parseScores, rankIdeas, stageLimits, type Idea, type Ranked } from "./funnel.js";
 import { braveToEvidence, cleanSite } from "./brave.js";
 import { fixTask, ANGLES, ANGLE_SYSTEM, angleInput, blacklistText, CASE_SYSTEM, DOSSIER_SYSTEM, GENERATE_SYSTEM, RESEARCH_PLAN_SYSTEM, caseInput, researchPlanInput, JUDGE_SYSTEM, LAUNCH_SYSTEM, QUERY_SYSTEM, WEB_SCOUT_SYSTEM, brief, buildTask, critique, generate, judgeInput, launchInput, queryPlan, webScout } from "./prompts.js";
 import type { BuildResult, SweepResult } from "./sandbox.js";
@@ -275,7 +275,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     ledger.record({ stage: at.stage, slug: at.slug, role, cost });
   };
   const bar = opts.bar ?? 6;
-  const maxRounds = Math.max(1, opts.rounds ?? 3);
+  const maxRounds = Math.max(1, opts.rounds ?? autoRounds(limits.diverge));
   const plan: ResearchPlan = opts.research ?? { publicSources: true, webScout: false, scoutTurns: 2, domains: DEFAULT_DOMAINS, local: [] };
 
   /** A guarded call: refused before it is made when it could pass the cap. */

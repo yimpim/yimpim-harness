@@ -54,7 +54,8 @@ export interface VentureArgs {
   survivors: number;
   topic?: string;
   ideasOnly: boolean;
-  rounds: number;
+  /** Most search rounds; when it is not given, the discovery budget decides (see autoRounds). */
+  rounds?: number;
   bar: number;
   onFail: "cancel" | "dossier";
   /** Set only when --web-scout or --no-web-scout was typed. */
@@ -95,7 +96,7 @@ const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas
   --ideas      Most ideas to look for in a round (default 6, at most 20).
   --survivors  The most ideas to build (default 4). The best idea is built first with the whole build allowance; the next is built if enough is left, and when the money runs out you are asked whether to put in more.
   --topic      An optional seed to follow loosely.
-  --rounds     How many times the search starts over when the judges reject everything (default 3).
+  --rounds     Most times the search starts over when the judges reject everything (1 to 8). Without it, the discovery budget decides: about one round per 12 cents, at least 3 and at most 8. The search stops at the first round that clears the bar.
   --bar        The average score out of 10 an idea needs to be built (default 6).
   --on-fail    When every round is rejected: cancel (default), or dossier = write a research note on the best ones.
   --evidence   A folder of your own files (saved threads, reviews, emails, notes). Alone, it is the only evidence used.
@@ -161,10 +162,10 @@ ${HELP}`;
   const survivors = get("survivors") === undefined ? Math.min(4, ideas) : Math.floor(Number(get("survivors")));
   if (!(ideas >= 2 && ideas <= 20)) return "--ideas must be from 2 to 20.";
   if (!(survivors >= 1 && survivors <= 4 && survivors <= ideas)) return "--survivors must be from 1 to 4, and no more than --ideas.";
-  const rounds = get("rounds") === undefined ? 3 : Math.floor(Number(get("rounds")));
+  const rounds = get("rounds") === undefined ? undefined : Math.floor(Number(get("rounds")));
   const bar = get("bar") === undefined ? 6 : Number(get("bar"));
   const onFail = get("on-fail") ?? "cancel";
-  if (!(rounds >= 1 && rounds <= 6)) return "--rounds must be from 1 to 6.";
+  if (rounds !== undefined && !(rounds >= 1 && rounds <= 8)) return "--rounds must be from 1 to 8.";
   if (!(bar >= 1 && bar <= 10)) return "--bar must be from 1 to 10.";
   if (onFail !== "cancel" && onFail !== "dossier") return "--on-fail must be cancel or dossier.";
   const scoutTurns = get("scout-turns") === undefined ? 2 : Math.floor(Number(get("scout-turns")));
@@ -391,7 +392,7 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
   }
   const runId = runIdOverride ?? new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   runIdOfRun = runId;
-  console.log(`[VENTURE] Run ${runId}. Budget ${args.budget.toFixed(2)} dollars${args.buildBudget ? ` (${args.buildBudget.toFixed(2)} of it for building)` : ""}, up to ${args.ideas} ideas a round, ${args.rounds} rounds, ${args.survivors} to build. Nothing will be posted or sent.`);
+  console.log(`[VENTURE] Run ${runId}. Budget ${args.budget.toFixed(2)} dollars${args.buildBudget ? ` (${args.buildBudget.toFixed(2)} of it for building)` : ""}, up to ${args.ideas} ideas a round, ${args.rounds !== undefined ? `${args.rounds} rounds` : "as many rounds as the discovery budget pays for"}, ${args.survivors} to build. Nothing will be posted or sent.`);
   const plan = researchPlan(args, !!braveKey);
   if (plan.brave) console.log(`[VENTURE] Brave Search is on: up to ${plan.brave.maxSearches} searches, ${plan.brave.perIdea} per idea.`);
   else if (!args.noBrave && !braveKey) console.log("[VENTURE] Brave Search is off: add a key with `yimpim brave-key` (or set BRAVE_API_KEY) to let the Planner send the Scout to check each idea's business case.");

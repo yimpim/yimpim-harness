@@ -512,6 +512,20 @@ export const MIN_OUTSIDE_BUILD = 1;
  * With a fixed build allowance, building gets exactly that and research and judging never eat into it: what is left over is split
  * between the ideas (three quarters) and the launch kit (a quarter, at most 60 cents). Without one, the split is proportional.
  */
+/** What one round of the search costs on our own runs: three rounds came to $0.28 to $0.34. Rounded up a little. */
+export const ROUND_COST = 0.12;
+export const MIN_AUTO_ROUNDS = 3;
+export const MAX_ROUNDS = 8;
+
+/**
+ * How many rounds the search may run when --rounds is not given: as many as the discovery budget pays for at about ROUND_COST each, at least 3 and at most 8. A higher discovery cap
+ * therefore buys a deeper search (the search still stops at the first round whose ideas clear the bar, and the budget's own cap stops it before it could overspend).
+ */
+export function autoRounds(diverge: number): number {
+  if (!Number.isFinite(diverge) || diverge <= 0) return MIN_AUTO_ROUNDS;
+  return Math.max(MIN_AUTO_ROUNDS, Math.min(MAX_ROUNDS, Math.floor(diverge / ROUND_COST)));
+}
+
 export function stageLimits(cap: number, buildBudget?: number): { diverge: number; build: number; launch: number } {
   if (buildBudget !== undefined && buildBudget > 0 && cap - buildBudget >= MIN_OUTSIDE_BUILD) {
     const rest = cap - buildBudget;
