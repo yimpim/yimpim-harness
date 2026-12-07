@@ -231,9 +231,12 @@ export function setVentureEnabled(on: boolean): string {
   return target;
 }
 
-/** The /venture words that are safe to take from a phone: they ask nothing at the terminal and start nothing long. */
+/** The typed /venture words that are safe to take from a phone: they ask nothing at the terminal and start nothing long. (A run is started from the phone's own start screen, not by typing /venture run.) */
 export function phoneMayRun(words: string[]): boolean {
-  return ["status", "on", "off", "help"].includes((words[0] ?? "").toLowerCase());
+  const first = (words[0] ?? "").toLowerCase();
+  // the backlog is plain reads and appends: nothing is asked and nothing long starts
+  if (first === "idea") return ["add", "list"].includes((words[1] ?? "").toLowerCase());
+  return ["status", "on", "off", "help"].includes(first);
 }
 
 const VENTURE_USAGE = [

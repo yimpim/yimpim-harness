@@ -6343,7 +6343,7 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
           const words = trimmed.slice("/venture".length).trim().split(/\s+/).filter(Boolean);
           const { ventureCommand, phoneMayRun } = await import("./venture/setup.js");
           if (cameFromPhone() && !phoneMayRun(words)) {
-            console.log("[VENTURE] That needs the terminal on your computer (it asks questions or starts a long run). /venture status, on, off and help work from the phone; starting a run from the phone is not built yet.");
+            console.log("[VENTURE] That needs the terminal on your computer (it asks questions or starts a long run). Typed from the phone, /venture status, on, off, help and idea add/list work. To start a run from the phone, use the venture start screen in the app (it sends the budget you chose), not a typed /venture run.");
           } else {
             pauseInput();
             try {
