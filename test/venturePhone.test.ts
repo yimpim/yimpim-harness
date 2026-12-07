@@ -686,3 +686,32 @@ test("a phone can read the shelf, and build one idea from it with only a budget;
     assert.equal(t.states().at(-1), "starting");
   });
 });
+
+// ------------------------------------------------------------------------------------------------ what the phone is notified of
+
+test("the phone is notified when ideas are ready and when the build ends: once for the search, once for the build, and 'stopped' when a run is stopped or a build does not finish", async () => {
+  const run = async (script: (hooks: import("../src/venture/cli.js").MainHooks) => number, stop?: string): Promise<string[]> => {
+    const told: string[] = [];
+    let out: string[] = told;
+    await withVentureOn(true, async () => {
+      const t = session({ notify: (k) => void told.push(k), runMain: async (_argv, hooks) => script(hooks) });
+      if (stop) t.setStop(stop);
+      t.s.handlers().onVentureStart!({ budget: 6 });
+      await t.s.runWaiting();
+      out = told;
+    });
+    return out;
+  };
+  const feed = (hooks: import("../src/venture/cli.js").MainHooks, e: object): void => void hooks.onFeed?.({ at: "x", ...e } as never, "run-1");
+  // a full run: the search ends when the build stage starts, then the builds end
+  assert.deepEqual(await run((h) => (feed(h, { type: "stage", stage: "build" }), 0)), ["venture_ideas", "venture_built"]);
+  // an ideas-only run, and one where nothing passed: the search is the whole run, and it is told either way
+  assert.deepEqual(await run(() => 0), ["venture_ideas"]);
+  assert.deepEqual(await run(() => 2), ["venture_ideas"]);
+  // a build that did not finish, or a run a person stopped
+  assert.deepEqual(await run((h) => (feed(h, { type: "stage", stage: "build" }), 2)), ["venture_ideas", "stopped"]);
+  assert.deepEqual(await run(() => 0, "stopped from the phone"), ["stopped"]);
+  assert.deepEqual(await run(() => 1), ["stopped"]);
+  // building a shelf idea has no search to report
+  assert.deepEqual(await run((h) => (feed(h, { type: "run_started", mode: "build", budget: 6 }), 0)), ["venture_built"]);
+});

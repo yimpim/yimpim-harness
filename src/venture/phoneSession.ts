@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { RemoteHandlers } from "../remote/client.js";
+import type { PushKind } from "../remote/protocol.js";
 import { runFollowUp } from "./followup.js";
 import { renameIdea } from "./identity.js";
 import { candidateIn, checkStart, extendQuestion, ideaDir, investAnswer, investQuestion, PhoneQueue, startArgv, type TaskParams } from "./phone.js";
@@ -23,6 +24,8 @@ export interface PhoneCtx {
   wake(text: string): void;
   /** Sends a build's hand-off page in pieces, or says why it cannot be had. */
   handoff(runId: string, idea: string, got: { board: string } | { reason: string }): void;
+  /** Asks for a push notification on the phone (it carries only the kind; the phone writes the words). */
+  notify?(kind: PushKind): void;
   /** Where runs are kept. */
   outDir(): string;
   /** A reason to stop now (a person pressed Stop), or nothing. */
@@ -166,6 +169,14 @@ export class PhoneVentureSession {
     this.ctx.push("venture.start_state", { state: "starting" });
     const history = new RunHistory(topic);
     let code = 1;
+    // What the phone is told by notification: when the search for ideas ends (once), and how the run ends. A run that only builds (from the shelf) has no search to report.
+    let sawBuild = false;
+    let ideasTold = false;
+    const tellIdeas = (): void => {
+      if (ideasTold) return;
+      ideasTold = true;
+      this.ctx.notify?.("venture_ideas");
+    };
     try {
       const run = this.ctx.runMain ?? (async (a: string[], hooks: import("./cli.js").MainHooks) => (await import("./cli.js")).main(a, hooks));
       code = await run(argv, {
@@ -173,6 +184,13 @@ export class PhoneVentureSession {
         stopReason: () => this.ctx.stopReason(),
         onFeed: (e, runId) => {
           history.feed(e, runId);
+          if (e.type === "run_started" && e.mode === "build") {
+            sawBuild = true;
+            ideasTold = true;
+          } else if (e.type === "stage" && e.stage === "build") {
+            sawBuild = true;
+            tellIdeas();
+          }
           const w = toWire(runId, e);
           if (w) this.ctx.push(w.kind, w.payload);
         },
@@ -183,6 +201,11 @@ export class PhoneVentureSession {
         },
       });
       this.leave(history, code);
+      // how it ended: a run stopped by the person or that failed is "stopped"; a build that did not finish is "stopped" too; otherwise the ideas, or the build, are ready
+      const finished = this.ctx.stopReason() === undefined && (sawBuild ? code === 0 : code === 0 || code === 2);
+      if (!finished) this.ctx.notify?.("stopped");
+      else if (sawBuild) this.ctx.notify?.("venture_built");
+      else tellIdeas();
       this.pushTopics();
       this.pushShelf();
       this.ctx.push("venture.start_state", code === 0 || code === 2 ? { state: "done" } : { state: "refused", reason: "The run could not start. See the computer's terminal." });

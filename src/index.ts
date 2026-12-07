@@ -2006,6 +2006,7 @@ async function connectRemote(
   // The venture half of this session: what a phone asks for waits in a queue of its own while a task runs, and runs when the prompt is free.
   phoneVentures = new PhoneVentureSession({
     push: (kind, payload) => session.push(kind, payload),
+    notify: (kind) => session.notify(kind),
     idle: () => runControl.pending().some((q) => q.idle),
     wake: (text) => void runControl.provideForNextQuestion(text),
     handoff: (runId, idea, got) => ("board" in got ? session.pushHandoff(runId, idea, got.board) : session.pushHandoffUnavailable(runId, idea, got.reason)),
@@ -6118,7 +6119,8 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
     // guards against, just caught one task-boundary later.
     currentPhaseForEvents = undefined;
     await remote?.flush();
-    remote?.notify("done");
+    // a task that was aborted or failed says so, so the phone does not call it finished
+    remote?.notify(state === "done" ? "done" : "stopped");
   };
   closeOwnTask = (state) => endTask(state, events.usageDelta(currentTaskUsageStart));
   // A prompt's intake task handed this iteration its work (a roadmap unit, a test fix, a queued task): that work is its own task,

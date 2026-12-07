@@ -182,6 +182,12 @@ export type RemoteVerb =
 
 export type VerbName = RemoteVerb["verb"];
 
+/**
+ * What a push to the phone may say. It carries only the session id and one of these words, never any content (the broker must not see it): the phone writes the wording itself.
+ * question: waiting for an answer. done: a task finished. stopped: a task was aborted or failed. venture_ideas: a venture run finished looking for ideas. venture_built: a venture run finished building.
+ */
+export type PushKind = "question" | "done" | "stopped" | "venture_ideas" | "venture_built";
+
 /** Verbs that can never be disabled: stopping (and viewing something already produced) is always safe. */
 export const ALWAYS_ALLOWED: VerbName[] = ["abort", "ping", "hold_question", "fetch_diff", "fetch_history", "history_replay", "fetch_screenshot", "get_model_config", "get_roadmap", "get_usage", "list_models", "history.list", "venture.fetch_handoff", "venture.cancel_start", "venture.shelf", "venture.topics"];
 

@@ -18,7 +18,7 @@ import path from "node:path";
 import { isPidAlive } from "../runLock.js";
 import {
   Envelope, ModelCatalogEntry, PendingQuestion, RemoteCommand, RemoteStatus, RemoteVerb, TaskIndexEntry, TaskSnapshotWire,
-  ALWAYS_ALLOWED, PROTOCOL_VERSION, REDACTED_EVENT_KINDS,
+  ALWAYS_ALLOWED, PROTOCOL_VERSION, REDACTED_EVENT_KINDS, PushKind,
   encodePairing, generatePairingSecret, generateSessionKey, hashToken, open, seal,
 } from "./protocol.js";
 import { RemoteTelemetry } from "./telemetry.js";
@@ -1036,11 +1036,11 @@ export class RemoteSession {
 
   /**
    * Fire-and-forget: ask the broker to push a "question"/"done" FCM
-   * notification to the paired phone, for whenever it isn't actively
+   * notification to the paired phone (the kinds are in PushKind), for whenever it isn't actively
    * watching the live event stream. Never awaited by the caller — a push
    * failing or timing out must never block or fail the run itself.
    */
-  notify(kind: "question" | "done"): void {
+  notify(kind: PushKind): void {
     if (!this.connected || !this.agentToken) return;
     void fetch(`${this.base()}/v1/push/notify`, {
       method: "POST",
