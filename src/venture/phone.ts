@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { readCandidates, type Candidate } from "./candidates.js";
 import { MIN_OUTSIDE_BUILD } from "./funnel.js";
+import { findIdea } from "./ideas.js";
 import { parseInvestAmount } from "./setup.js";
 
 export interface StartParams {
@@ -18,6 +19,8 @@ export interface StartParams {
   /** Find and judge only: nothing is built. */
   ideasOnly?: boolean;
   topic?: string;
+  /** A saved idea from the backlog (~/.yimpim/ideas.json) to start from: its text seeds the search, and it is marked built when something is built. */
+  ideaId?: string;
 }
 
 export interface TaskParams {
@@ -53,6 +56,18 @@ export function checkStart(raw: unknown): StartCheck {
     const topic = r.topic.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
     if (topic) params.topic = topic;
   }
+  if (r.ideaId !== undefined && r.ideaId !== null) {
+    if (typeof r.ideaId !== "string" || !/^id{1,6}$/.test(r.ideaId)) return { ok: false, reason: "That is not a saved idea id." };
+    if (params.topic) return { ok: false, reason: "Start from a saved idea or give a topic, not both." };
+    let found;
+    try {
+      found = findIdea(r.ideaId);
+    } catch (err) {
+      return { ok: false, reason: (err as Error).message };
+    }
+    if (!found) return { ok: false, reason: `There is no saved idea ${r.ideaId} on your computer.` };
+    params.ideaId = r.ideaId;
+  }
   return { ok: true, params };
 }
 
@@ -63,6 +78,7 @@ export function startArgv(p: StartParams): string[] {
   if (p.maxBuilds !== undefined) argv.push("--survivors", String(p.maxBuilds));
   if (p.ideasOnly) argv.push("--ideas-only");
   if (p.topic) argv.push("--topic", p.topic);
+  if (p.ideaId) argv.push("--from-idea", p.ideaId);
   return argv;
 }
 

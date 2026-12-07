@@ -138,7 +138,7 @@ export interface RemoteHandlers {
   /** A phone has just paired (once per pairing, not on every poll). */
   onPhonePaired?(): void;
   /** A phone asked for a venture run, a task on an idea, a cancel of what is waiting, or a rename. */
-  onVentureStart?(p: { budget: number; buildBudget?: number; maxBuilds?: number; ideasOnly?: boolean; topic?: string }): void;
+  onVentureStart?(p: { budget: number; buildBudget?: number; maxBuilds?: number; ideasOnly?: boolean; topic?: string; ideaId?: string }): void;
   onVentureCancelStart?(): void;
   onVentureTask?(p: { runId: string; idea: string; text: string; allowance: number }): void;
   onVentureRename?(p: { runId: string; idea: string; name: string }): void;
@@ -1411,7 +1411,7 @@ export class RemoteSession {
         this.handlers?.onFetchHandoff?.(String(p.runId ?? ""), String(p.idea ?? ""));
         break;
       case "venture.start":
-        this.handlers?.onVentureStart?.({ budget: p.budget, buildBudget: p.buildBudget, maxBuilds: p.maxBuilds, ideasOnly: p.ideasOnly, topic: p.topic });
+        this.handlers?.onVentureStart?.({ budget: p.budget, buildBudget: p.buildBudget, maxBuilds: p.maxBuilds, ideasOnly: p.ideasOnly, topic: p.topic, ideaId: p.ideaId });
         break;
       case "venture.cancel_start":
         this.handlers?.onVentureCancelStart?.();

@@ -578,3 +578,22 @@ test("a finished run leaves one entry for the History list: titled by what it ma
     assert.match(records.at(-1)!.prompt, /did not finish/);
   });
 });
+
+test("a start from the phone can name a saved idea: it must exist on this computer, cannot be mixed with a topic, and becomes --from-idea", async () => {
+  const { addIdea } = await import("../src/venture/ideas.js");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "phone-idea-"));
+  const was = process.env.YIMPIM_HOME;
+  process.env.YIMPIM_HOME = home;
+  try {
+    const idea = addIdea("label printer queue manager");
+    const ok = checkStart({ budget: 6, ideaId: idea.id });
+    assert.deepEqual(ok, { ok: true, params: { budget: 6, ideaId: idea.id } });
+    assert.deepEqual(startArgv((ok as { params: Parameters<typeof startArgv>[0] }).params), ["--budget", "6", "--from-idea", idea.id]);
+    assert.match(JSON.stringify(checkStart({ budget: 6, ideaId: "i99" })), /no saved idea i99/);
+    assert.match(JSON.stringify(checkStart({ budget: 6, ideaId: "../x" })), /not a saved idea id/);
+    assert.match(JSON.stringify(checkStart({ budget: 6, ideaId: idea.id, topic: "x" })), /not both/);
+  } finally {
+    if (was === undefined) delete process.env.YIMPIM_HOME;
+    else process.env.YIMPIM_HOME = was;
+  }
+});

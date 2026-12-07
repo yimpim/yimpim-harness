@@ -163,7 +163,7 @@ export type RemoteVerb =
    * (budget $2 to $500, the build allowance at least $1 below it, 1 to 4 builds). If a task is running it waits, in a queue of its own,
    * and starts when the task ends; answered with `venture.start_state`. It can spend money, so it is not a Tier 1 verb.
    */
-  | { verb: "venture.start"; budget: number; buildBudget?: number; maxBuilds?: number; ideasOnly?: boolean; topic?: string }
+  | { verb: "venture.start"; budget: number; buildBudget?: number; maxBuilds?: number; ideasOnly?: boolean; topic?: string; ideaId?: string }
   /** Tier 1 — drops a venture start or a task that is still waiting in the queue. Does nothing to one already running (use `abort`). */
   | { verb: "venture.cancel_start" }
   /**
