@@ -165,7 +165,8 @@ export function toWire(runId: string, e: FeedEvent): WireEvent | null {
 function withReport(text: string, runDir: string, slug: string): string {
   try {
     const board = JSON.parse(text) as Record<string, unknown>;
-    if (board.report) return text;
+    // only a real board (it names its idea) is added to
+    if (board.report || board.idea !== slug) return text;
     const cand = readCandidates(runDir)?.candidates.find((c) => c.slug === slug);
     if (!cand) return text;
     return JSON.stringify({ ...board, report: ideaReportOf(cand.idea) });
