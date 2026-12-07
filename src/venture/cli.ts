@@ -139,7 +139,9 @@ ${HELP}`;
   const buildFrom = buildSpec === undefined ? undefined : parseBuildTarget(buildSpec);
   if (buildSpec !== undefined && !buildFrom) return "--build needs <run-id>/<idea-slug>, for example --build 2026-12-02T18-40-10/scrapfiler-daily.";
   if (buildFrom && argv.includes("--ideas-only")) return "--build and --ideas-only cannot be used together: --build skips the search.";
+  if (argv.includes("--from")) return "There is no --from flag. To start from a saved idea use --from-idea <id>, for example --from-idea i1 (see yimpim venture idea list).";
   const fromIdeaId = get("from-idea");
+  if (argv.includes("--from-idea") && (fromIdeaId === undefined || fromIdeaId.startsWith("--"))) return "--from-idea needs an idea id, for example --from-idea i1 (see yimpim venture idea list).";
   let seed: string | undefined;
   if (fromIdeaId !== undefined) {
     if (get("topic") !== undefined) return "--from-idea and --topic both seed the search: use one of them.";

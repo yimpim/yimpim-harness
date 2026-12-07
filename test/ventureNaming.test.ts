@@ -274,3 +274,9 @@ test("what was looked up is kept in the idea's identity file, and survives a ren
   assert.equal(id.name, "ScrapFiler");
   assert.deepEqual(id.domains!.domains[0], { domain: "scrapfiler.com", status: "available" });
 });
+
+test("a mistyped or incomplete --from-idea is an error, never a quiet unseeded run", () => {
+  assert.match(String(parseVentureArgs(["--from", "idea", "i1"])), /no --from flag.*--from-idea/);
+  assert.match(String(parseVentureArgs(["--from-idea"])), /needs an idea id/);
+  assert.match(String(parseVentureArgs(["--from-idea", "--ideas-only"])), /needs an idea id/);
+});

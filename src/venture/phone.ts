@@ -57,7 +57,7 @@ export function checkStart(raw: unknown): StartCheck {
     if (topic) params.topic = topic;
   }
   if (r.ideaId !== undefined && r.ideaId !== null) {
-    if (typeof r.ideaId !== "string" || !/^id{1,6}$/.test(r.ideaId)) return { ok: false, reason: "That is not a saved idea id." };
+    if (typeof r.ideaId !== "string" || !/^i[0-9]{1,6}$/.test(r.ideaId)) return { ok: false, reason: "That is not a saved idea id." };
     if (params.topic) return { ok: false, reason: "Start from a saved idea or give a topic, not both." };
     let found;
     try {
