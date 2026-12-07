@@ -23,7 +23,7 @@ import { DEFAULT_DOMAINS, extractResults, loadLocalEvidence } from "./scout.js";
 import { braveSearcher, type BraveMode } from "./brave.js";
 import { DEFAULT_BUILD_BUDGET, DEFAULT_RUN_BUDGET, MIN_OUTSIDE_BUILD } from "./funnel.js";
 import { gatewayLookup } from "./domains.js";
-import { findIdea, ideasPath, recordRun } from "./ideas.js";
+import { findTopic, recordTopicRun, topicsPath } from "./topics.js";
 import { buildFromCandidate, runVenture, type Deps, type ResearchPlan } from "./runner.js";
 import { parseBuildTarget, type Candidate } from "./candidates.js";
 import { connectVentureLink, type VentureLink } from "./remote.js";
@@ -38,8 +38,8 @@ export interface VentureArgs {
   remote: boolean;
   /** Build one candidate an earlier run saved, with no search: --build <run-id>/<idea-slug>. */
   buildFrom?: { runId: string; slug: string };
-  /** The backlog idea this run was started from (--from-idea <id>); its text is the topic seed, and it is marked built when something is built. */
-  fromIdea?: string;
+  /** The topic this run was started from (--from-topic <id>); its text is the topic seed, and it is marked explored with how the run ended. */
+  fromTopic?: string;
   /** Ask before each build: yes, no, or pick another candidate. */
   confirmBuild: boolean;
   /** Builds that may run at once. */
@@ -109,7 +109,7 @@ const HELP = `Usage: npm run venture -- [--budget 6] [--build-budget 5] [--ideas
   --brave-per-idea  Most searches for one idea (1 to 6, default 4).
   --brave-cost  Dollars counted against the budget for each Brave search (default 0.003, a paid-plan price; 0 on a free plan).
   --ideas-only Stop after ideas are found and judged (a few cents). Nothing is built. The ideas that cleared the bar, and the runners-up, are saved with their evidence in <out>/<run-id>/candidates.json.
-  --from-idea  <id>: start a run seeded with an idea from your backlog (yimpim venture idea add "<text>"). When something is built, the idea is marked built with the run and slug.
+  --from-topic <id>: start a run seeded with one of your saved topics (yimpim venture topic add "<text>"). The topic is marked explored, with how the run ended.
   --build      <run-id>/<idea-slug>: build one candidate that an earlier run saved, with no new search. The build goes into that run's folder.
   --confirm-build  Ask before each build [y/N/pick-other]: yes builds it, no stops (the candidates stay saved), pick-other chooses another candidate. Needs a terminal.
   --max-parallel  Builds that run at once (1 to 4, default 1). They share the build allowance.
@@ -139,20 +139,20 @@ ${HELP}`;
   const buildFrom = buildSpec === undefined ? undefined : parseBuildTarget(buildSpec);
   if (buildSpec !== undefined && !buildFrom) return "--build needs <run-id>/<idea-slug>, for example --build 2026-12-02T18-40-10/scrapfiler-daily.";
   if (buildFrom && argv.includes("--ideas-only")) return "--build and --ideas-only cannot be used together: --build skips the search.";
-  if (argv.includes("--from")) return "There is no --from flag. To start from a saved idea use --from-idea <id>, for example --from-idea i1 (see yimpim venture idea list).";
-  const fromIdeaId = get("from-idea");
-  if (argv.includes("--from-idea") && (fromIdeaId === undefined || fromIdeaId.startsWith("--"))) return "--from-idea needs an idea id, for example --from-idea i1 (see yimpim venture idea list).";
+  if (argv.includes("--from")) return "There is no --from flag. To start from a saved topic use --from-topic <id>, for example --from-topic t1 (see yimpim venture topic list).";
+  const fromTopicId = get("from-topic");
+  if (argv.includes("--from-topic") && (fromTopicId === undefined || fromTopicId.startsWith("--"))) return "--from-topic needs a topic id, for example --from-topic t1 (see yimpim venture topic list).";
   let seed: string | undefined;
-  if (fromIdeaId !== undefined) {
-    if (get("topic") !== undefined) return "--from-idea and --topic both seed the search: use one of them.";
-    if (buildFrom) return "--from-idea starts a new search and --build builds a saved candidate: use one of them.";
+  if (fromTopicId !== undefined) {
+    if (get("topic") !== undefined) return "--from-topic and --topic both seed the search: use one of them.";
+    if (buildFrom) return "--from-topic starts a new search and --build builds a saved candidate: use one of them.";
     let found;
     try {
-      found = findIdea(fromIdeaId);
+      found = findTopic(fromTopicId);
     } catch (err) {
       return (err as Error).message;
     }
-    if (!found) return `There is no idea "${fromIdeaId}" in your backlog (${ideasPath()}). See them with: yimpim venture idea list`;
+    if (!found) return `There is no topic "${fromTopicId}" (${topicsPath()}). See them with: yimpim venture topic list`;
     seed = found.text;
   }
   const maxParallel = get("max-parallel") === undefined ? 1 : Math.floor(Number(get("max-parallel")));
@@ -183,7 +183,7 @@ ${HELP}`;
   if (!(braveMax >= 0 && braveMax <= 500)) return "--brave-max must be from 0 to 500.";
   if (!(bravePerIdea >= 1 && bravePerIdea <= 6)) return "--brave-per-idea must be from 1 to 6.";
   if (!(braveCost >= 0 && braveCost <= 0.05)) return "--brave-cost must be from 0 to 0.05 dollars.";
-  return { remote: argv.includes("--remote"), ...(buildFrom ? { buildFrom } : {}), confirmBuild: argv.includes("--confirm-build"), maxParallel, continueWithinBudget: !argv.includes("--split-evenly"), dismissBraveNotice: argv.includes("--dismiss-brave-notice"), screenshot: !argv.includes("--no-screenshot"), ...(buildBudget !== undefined ? { buildBudget } : {}), noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, bravePool, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic") ?? seed, ...(fromIdeaId !== undefined ? { fromIdea: fromIdeaId } : {}), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
+  return { remote: argv.includes("--remote"), ...(buildFrom ? { buildFrom } : {}), confirmBuild: argv.includes("--confirm-build"), maxParallel, continueWithinBudget: !argv.includes("--split-evenly"), dismissBraveNotice: argv.includes("--dismiss-brave-notice"), screenshot: !argv.includes("--no-screenshot"), ...(buildBudget !== undefined ? { buildBudget } : {}), noBrave: argv.includes("--no-brave"), braveMode: braveMode as BraveMode, bravePool, braveMax, bravePerIdea, braveCost, budget, ideas, survivors, topic: get("topic") ?? seed, ...(fromTopicId !== undefined ? { fromTopic: fromTopicId } : {}), ideasOnly: argv.includes("--ideas-only"), rounds, bar, onFail, webScout: argv.includes("--web-scout") ? true : argv.includes("--no-web-scout") ? false : undefined, evidenceDir: evidence ? path.resolve(evidence) : undefined, scoutTurns, domains, outDir: path.resolve(get("out") ?? ".ventures") };
 }
 
 /** The gate before a build, in the terminal: [y/N/pick-other]. Anything but yes, or a pick, is no. */
@@ -408,11 +408,12 @@ export async function main(argv = process.argv.slice(2), hooks: MainHooks = {}):
   } finally {
     await closeLink();
   }
-  if (args.fromIdea) {
+  if (args.fromTopic) {
     const built = result.built.find((b) => b.build?.ok);
+    const found = result.ranked.some((r) => r.survived);
     try {
-      recordRun(args.fromIdea, { runId, ...(built ? { slug: built.idea.id } : {}) });
-      console.log(`[VENTURE] Idea ${args.fromIdea} ${built ? `marked built (${runId}/${built.idea.id})` : "stays open: nothing was built from it this time"}.`);
+      recordTopicRun(args.fromTopic, { runId, outcome: built ? "built" : found ? "found" : "nothing", ...(built ? { slug: built.idea.id } : {}) });
+      console.log(`[VENTURE] Topic ${args.fromTopic} marked explored: ${built ? `built ${runId}/${built.idea.id}` : found ? "ideas that cleared the bar are saved with the run" : "nothing cleared the bar"}.`);
     } catch (err) {
       console.log(`[VENTURE] Could not update the backlog: ${(err as Error).message}`);
     }

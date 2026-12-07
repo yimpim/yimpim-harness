@@ -337,8 +337,8 @@ test("a saved cap is read back, and /venture status says what it is", async () =
 });
 
 test("from the phone, /venture may only say status, on, off or help: anything that asks at the terminal or starts a run waits for the computer", () => {
-  for (const ok of [["status"], ["on"], ["OFF"], ["help"], ["idea", "list", "--json"], ["idea", "add", "x"]]) assert.equal(phoneMayRun(ok), true, ok.join(" "));
-  for (const no of [[], ["setup"], ["run"], ["run", "--budget", "6"], ["--remote"], ["idea"], ["idea", "delete"], ["nonsense"]]) assert.equal(phoneMayRun(no), false, no.join(" "));
+  for (const ok of [["status"], ["on"], ["OFF"], ["help"], ["topic", "list", "--json"], ["topic", "add", "x"]]) assert.equal(phoneMayRun(ok), true, ok.join(" "));
+  for (const no of [[], ["setup"], ["run"], ["run", "--budget", "6"], ["--remote"], ["topic"], ["topic", "delete"], ["nonsense"]]) assert.equal(phoneMayRun(no), false, no.join(" "));
   const index = fs.readFileSync("src/index.ts", "utf8").replace(/\r\n/g, "\n");
   assert.match(index, /if \(cameFromPhone\(\) && !phoneMayRun\(words\)\)/);
   assert.match(index, /if \(cameFromPhone\(\) && sub !== "status"\)/, "a Brave key is never typed over the phone link");

@@ -163,7 +163,7 @@ export type RemoteVerb =
    * (budget $2 to $500, the build allowance at least $1 below it, 1 to 4 builds). If a task is running it waits, in a queue of its own,
    * and starts when the task ends; answered with `venture.start_state`. It can spend money, so it is not a Tier 1 verb.
    */
-  | { verb: "venture.start"; budget: number; buildBudget?: number; maxBuilds?: number; ideasOnly?: boolean; topic?: string; ideaId?: string }
+  | { verb: "venture.start"; budget: number; buildBudget?: number; maxBuilds?: number; ideasOnly?: boolean; topic?: string; topicId?: string; buildFrom?: { runId: string; slug: string } }
   /** Tier 1 — drops a venture start or a task that is still waiting in the queue. Does nothing to one already running (use `abort`). */
   | { verb: "venture.cancel_start" }
   /**
@@ -173,15 +173,17 @@ export type RemoteVerb =
   | { verb: "venture.task"; runId: string; idea: string; text: string; allowance: number }
   /** Tier 2 — changes an idea's name (its label only: the folder and everything keyed by it stay). Answered with `venture.renamed` or `command.refused`. */
   | { verb: "venture.rename"; runId: string; idea: string; name: string }
-  /** Tier 1 — asks for the saved business ideas on this computer (~/.yimpim/ideas.json), answered with `venture.ideas`. A read only. */
-  | { verb: "venture.ideas" }
-  /** Tier 2 — saves a business idea to the backlog on this computer (3 to 600 characters, up to 6 short tags). Answered with the new `venture.ideas`, or `command.refused`. It starts nothing and spends nothing. */
-  | { verb: "venture.idea_add"; text: string; tags?: string[] };
+  /** Tier 1 — asks for the saved topics on this computer (~/.yimpim/topics.json), answered with `venture.topics`. A read only. */
+  /** Tier 1 — asks for the shelf: ideas that a run found and the judges passed, from every run on this computer, answered with `venture.shelf`. A read only. */
+  | { verb: "venture.shelf" }
+  | { verb: "venture.topics" }
+  /** Tier 2 — saves a topic (a niche to explore: 3 to 600 characters, up to 6 short tags). Answered with the new `venture.topics`, or `command.refused`. It starts nothing and spends nothing. */
+  | { verb: "venture.topic_add"; text: string; tags?: string[] };
 
 export type VerbName = RemoteVerb["verb"];
 
 /** Verbs that can never be disabled: stopping (and viewing something already produced) is always safe. */
-export const ALWAYS_ALLOWED: VerbName[] = ["abort", "ping", "hold_question", "fetch_diff", "fetch_history", "history_replay", "fetch_screenshot", "get_model_config", "get_roadmap", "get_usage", "list_models", "history.list", "venture.fetch_handoff", "venture.cancel_start", "venture.ideas"];
+export const ALWAYS_ALLOWED: VerbName[] = ["abort", "ping", "hold_question", "fetch_diff", "fetch_history", "history_replay", "fetch_screenshot", "get_model_config", "get_roadmap", "get_usage", "list_models", "history.list", "venture.fetch_handoff", "venture.cancel_start", "venture.shelf", "venture.topics"];
 
 export interface RemoteCommand {
   id: string;
@@ -670,8 +672,10 @@ export type RemoteEvent =
   | { kind: "venture.task_state"; runId: string; idea: string; state: "queued" | "starting" | "refused" | "cancelled" | "done" | "failed"; reason?: string }
   /** An idea has a new name. `files` and `mentions` count where the old name still appears in the product's own files, which a follow-up task can update. */
   | { kind: "venture.renamed"; runId: string; idea: string; name: string; previous: string; files: number; mentions: number }
-  /** The saved business ideas, newest last: sent when a phone asks (`venture.ideas`), after one is added, and when a run started from one ends. `built` is set once something was built from it. A run starts from one with `venture.start` and its `ideaId`. */
-  | { kind: "venture.ideas"; ideas: { id: string; text: string; tags: string[]; status: "open" | "built"; createdAt: string; built?: { runId: string; slug: string } }[] };
+  /** The shelf: ideas that cleared the judges, newest run first, those still unbuilt first. `status` is "shelf" (not built) or "built"; an unbuilt one carries the Inventor's `report`. Sent when a phone asks (`venture.shelf`) and when a run ends. Build one with `venture.start` and its `buildFrom`. */
+  | { kind: "venture.shelf"; items: { runId: string; slug: string; name: string; oneLiner: string; audience: string; pain: string; model: "saas" | "licensed_tool"; pricing: string; scores: { feasibility: number; willingnessToPay: number; differentiation: number }; mean: number; foundAt: string; status: "shelf" | "built"; report?: { pricing: string; mvp: string; demo: string; moat: string; buyer: string; adjacent: string; scenario: string; reach: string; economics: string; risks: string; firstTest: string; grounding: string; quotes: string[]; alternatives: string[]; costs: string[]; notes: string[]; domains: string[] } }[] }
+  /** The saved topics, newest last: sent when a phone asks (`venture.topics`), after one is added, and when a run started from one ends. `runs` counts the runs started from it. A run starts from one with `venture.start` and its `topicId`. */
+  | { kind: "venture.topics"; topics: { id: string; text: string; tags: string[]; status: "open" | "explored"; createdAt: string; runs: number }[] };
 
 /** One candidate model as shown to a device picking a primary/backup for a role — the wire shape of what `/model`'s own picker already computes from the OpenRouter catalog (see models.ts's `CatalogModel`/`formatModel`). */
 export interface ModelCatalogEntry {

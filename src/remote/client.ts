@@ -138,13 +138,15 @@ export interface RemoteHandlers {
   /** A phone has just paired (once per pairing, not on every poll). */
   onPhonePaired?(): void;
   /** A phone asked for a venture run, a task on an idea, a cancel of what is waiting, or a rename. */
-  onVentureStart?(p: { budget: number; buildBudget?: number; maxBuilds?: number; ideasOnly?: boolean; topic?: string; ideaId?: string }): void;
+  onVentureStart?(p: { budget: number; buildBudget?: number; maxBuilds?: number; ideasOnly?: boolean; topic?: string; topicId?: string; buildFrom?: { runId: string; slug: string } }): void;
   onVentureCancelStart?(): void;
   onVentureTask?(p: { runId: string; idea: string; text: string; allowance: number }): void;
   onVentureRename?(p: { runId: string; idea: string; name: string }): void;
-  /** A phone asked for the saved ideas, or to save one. */
-  onVentureIdeas?(): void;
-  onVentureIdeaAdd?(p: { text: string; tags: string[] }): void;
+  /** A phone asked for the shelf: the ideas that cleared the judges. */
+  onVentureShelf?(): void;
+  /** A phone asked for the saved topics, or to save one. */
+  onVentureTopics?(): void;
+  onVentureTopicAdd?(p: { text: string; tags: string[] }): void;
 }
 
 /** Event kinds push() never durably persists — see its own doc comment for why each one. */
@@ -255,10 +257,12 @@ function describePhoneCommand(p: RemoteVerb): string {
       return `asked for work on ${p.idea} (up to $${p.allowance})`;
     case "venture.rename":
       return `renamed ${p.idea} to "${p.name}"`;
-    case "venture.ideas":
-      return "asked for the saved business ideas";
-    case "venture.idea_add":
-      return "saved a business idea";
+    case "venture.shelf":
+      return "asked for the shelf of ideas that cleared the judges";
+    case "venture.topics":
+      return "asked for the saved topics";
+    case "venture.topic_add":
+      return "saved a topic";
     case "get_model_config":
       return "requested current model config";
     case "get_roadmap":
@@ -1418,7 +1422,7 @@ export class RemoteSession {
         this.handlers?.onFetchHandoff?.(String(p.runId ?? ""), String(p.idea ?? ""));
         break;
       case "venture.start":
-        this.handlers?.onVentureStart?.({ budget: p.budget, buildBudget: p.buildBudget, maxBuilds: p.maxBuilds, ideasOnly: p.ideasOnly, topic: p.topic, ideaId: p.ideaId });
+        this.handlers?.onVentureStart?.({ budget: p.budget, buildBudget: p.buildBudget, maxBuilds: p.maxBuilds, ideasOnly: p.ideasOnly, topic: p.topic, topicId: p.topicId, buildFrom: p.buildFrom });
         break;
       case "venture.cancel_start":
         this.handlers?.onVentureCancelStart?.();
@@ -1426,11 +1430,14 @@ export class RemoteSession {
       case "venture.task":
         this.handlers?.onVentureTask?.({ runId: String(p.runId ?? ""), idea: String(p.idea ?? ""), text: String(p.text ?? ""), allowance: p.allowance });
         break;
-      case "venture.ideas":
-        this.handlers?.onVentureIdeas?.();
+      case "venture.shelf":
+        this.handlers?.onVentureShelf?.();
         break;
-      case "venture.idea_add":
-        this.handlers?.onVentureIdeaAdd?.({ text: String(p.text ?? ""), tags: Array.isArray(p.tags) ? p.tags.slice(0, 6).map((t: unknown) => String(t)) : [] });
+      case "venture.topics":
+        this.handlers?.onVentureTopics?.();
+        break;
+      case "venture.topic_add":
+        this.handlers?.onVentureTopicAdd?.({ text: String(p.text ?? ""), tags: Array.isArray(p.tags) ? p.tags.slice(0, 6).map((t: unknown) => String(t)) : [] });
         break;
       case "venture.rename":
         this.handlers?.onVentureRename?.({ runId: String(p.runId ?? ""), idea: String(p.idea ?? ""), name: String(p.name ?? "") });
@@ -1466,7 +1473,7 @@ export class RemoteSession {
     if (verb === "step_done") return this.opts.allowAnswer;
     // Starting a venture, working on an idea's floor and renaming an idea spend money or change files: the same consent as a message.
     // A venture run's own link (allowAnswer false) is never one a new run can be started from.
-    if (verb === "venture.start" || verb === "venture.task" || verb === "venture.rename" || verb === "venture.idea_add") return this.opts.allowAnswer;
+    if (verb === "venture.start" || verb === "venture.task" || verb === "venture.rename" || verb === "venture.topic_add") return this.opts.allowAnswer;
     return false;
   }
 

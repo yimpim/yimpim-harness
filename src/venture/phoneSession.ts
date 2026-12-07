@@ -10,7 +10,8 @@ import { runFollowUp } from "./followup.js";
 import { renameIdea } from "./identity.js";
 import { candidateIn, checkStart, extendQuestion, ideaDir, investAnswer, investQuestion, PhoneQueue, startArgv, type TaskParams } from "./phone.js";
 import { ventureEnabled } from "./setup.js";
-import { addIdea, readBacklog } from "./ideas.js";
+import { scanShelf } from "./shelf.js";
+import { addTopic, readTopics } from "./topics.js";
 import { readHandoff, toWire } from "./wire.js";
 import { RunHistory, type RunRecord } from "./historyEntry.js";
 
@@ -46,21 +47,28 @@ export class PhoneVentureSession {
   constructor(private readonly ctx: PhoneCtx) {}
 
   /** Handlers to add to the session's phone handlers. */
-  handlers(): Pick<RemoteHandlers, "onVentureIdeas" | "onVentureIdeaAdd" | "onVentureStart" | "onVentureCancelStart" | "onVentureTask" | "onVentureRename" | "onFetchHandoff"> {
+  handlers(): Pick<RemoteHandlers, "onVentureShelf" | "onVentureTopics" | "onVentureTopicAdd" | "onVentureStart" | "onVentureCancelStart" | "onVentureTask" | "onVentureRename" | "onFetchHandoff"> {
     return {
-      onVentureIdeas: () => this.pushIdeas(),
-      onVentureIdeaAdd: (p) => {
+      onVentureShelf: () => this.pushShelf(),
+      onVentureTopics: () => this.pushTopics(),
+      onVentureTopicAdd: (p) => {
         try {
-          addIdea(p.text, p.tags);
+          addTopic(p.text, p.tags);
         } catch (err) {
-          return this.ctx.push("command.refused", { verb: "venture.idea_add", reason: (err as Error).message.slice(0, 200) });
+          return this.ctx.push("command.refused", { verb: "venture.topic_add", reason: (err as Error).message.slice(0, 200) });
         }
-        this.pushIdeas();
+        this.pushTopics();
       },
       onVentureStart: (raw) => {
         const checked = checkStart(raw);
         if (!checked.ok) return this.ctx.push("venture.start_state", { state: "refused", reason: checked.reason });
         if (!ventureEnabled()) return this.ctx.push("venture.start_state", { state: "refused", reason: "Venture Studio is off. Turn it on at the computer with /venture on." });
+        const wanted = checked.params.buildFrom;
+        if (wanted) {
+          const item = scanShelf(this.ctx.outDir()).find((i) => i.runId === wanted.runId && i.slug === wanted.slug);
+          if (!item) return this.ctx.push("venture.start_state", { state: "refused", reason: "That idea is not on the shelf on your computer." });
+          if (item.status === "built") return this.ctx.push("venture.start_state", { state: "refused", reason: "That idea is already built." });
+        }
         const r = this.queue.offer({ kind: "venture", params: checked.params }, !this.ctx.idle());
         this.ctx.push("venture.start_state", r.state === "refused" ? { state: "refused", reason: r.reason } : { state: r.state });
         if (r.state === "starting") this.ctx.wake(WAKE_LINE);
@@ -104,13 +112,22 @@ export class PhoneVentureSession {
     };
   }
 
-  /** The saved business ideas, as the phone's start sheet lists them. A broken file is reported, not sent as an empty list. */
-  pushIdeas(): void {
+  /** The shelf: ideas that cleared the judges, newest first, those not built with their Inventor report. */
+  pushShelf(): void {
     try {
-      const ideas = readBacklog().ideas.slice(-100).map((i) => ({ id: i.id, text: i.text.slice(0, 600), tags: i.tags.slice(0, 6), status: i.status, createdAt: i.createdAt, ...(i.built ? { built: { runId: i.built.runId, slug: i.built.slug } } : {}) }));
-      this.ctx.push("venture.ideas", { ideas });
+      this.ctx.push("venture.shelf", { items: scanShelf(this.ctx.outDir()) });
     } catch (err) {
-      this.ctx.push("command.refused", { verb: "venture.ideas", reason: (err as Error).message.slice(0, 200) });
+      this.ctx.push("command.refused", { verb: "venture.shelf", reason: (err as Error).message.slice(0, 200) });
+    }
+  }
+
+  /** The saved topics, as the phone's start sheet lists them. A broken file is reported, not sent as an empty list. */
+  pushTopics(): void {
+    try {
+      const topics = readTopics().topics.slice(-100).map((t) => ({ id: t.id, text: t.text.slice(0, 600), tags: t.tags.slice(0, 6), status: t.status, createdAt: t.createdAt, runs: t.runs.length }));
+      this.ctx.push("venture.topics", { topics });
+    } catch (err) {
+      this.ctx.push("command.refused", { verb: "venture.topics", reason: (err as Error).message.slice(0, 200) });
     }
   }
 
@@ -166,7 +183,8 @@ export class PhoneVentureSession {
         },
       });
       this.leave(history, code);
-      this.pushIdeas();
+      this.pushTopics();
+      this.pushShelf();
       this.ctx.push("venture.start_state", code === 0 || code === 2 ? { state: "done" } : { state: "refused", reason: "The run could not start. See the computer's terminal." });
     } catch (err) {
       this.ctx.push("venture.start_state", { state: "refused", reason: String((err as Error).message ?? err).slice(0, 200) });

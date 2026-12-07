@@ -22,7 +22,7 @@ import { entryOf, loadHistory, noveltyOf, pickAngle, recentBuildLines, recordAng
 import { FloorStream } from "./floorStream.js";
 import type { YimpimEvent } from "../events.js";
 import { ideaReportOf } from "./ideaReport.js";
-import { chooseNames, domainLine, type DomainLookup } from "./domains.js";
+import { checkDomains, chooseNames, domainLine, type DomainLookup } from "./domains.js";
 import { writeNameCheck } from "./identity.js";
 import { namingPrompt, readNaming, type Conventions } from "./naming.js";
 import { candidatesOf, CANDIDATES_FILE, markBuilt, readCandidates, type Candidate, type CandidatesFile } from "./candidates.js";
@@ -1318,6 +1318,14 @@ export async function buildFromCandidate(opts: RunOptions & { buildFrom: { runId
   const cand = saved.candidates.find((c) => c.slug === opts.buildFrom.slug);
   if (!cand) throw new Error(`No candidate "${opts.buildFrom.slug}" in run ${opts.buildFrom.runId}. Saved: ${saved.candidates.map((c) => c.slug).join(", ") || "none"}.`);
   if (cand.built?.ok && fs.existsSync(path.join(runDir, cand.slug, "index.html"))) throw new Error(`${cand.slug} was already built (${cand.built.folder}). Remove that folder to build it again.`);
+  // The idea may have been found weeks ago: a name that was free then can be taken now, so its domains are looked at again before anything is built.
+  if (deps.domainLookup) {
+    const before = cand.idea.nameCheck?.domains ?? [];
+    const domains = await checkDomains(cand.name, conventionsOf(deps), deps.domainLookup);
+    const taken = domains.filter((d) => d.status === "registered" && before.find((b) => b.domain === d.domain)?.status === "available");
+    if (taken.length) deps.log(`[VENTURE] ${taken.map((d) => d.domain).join(", ")} was free when ${cand.name} was found and is taken now. You can rename it with /venture rename.`);
+    cand.idea.nameCheck = { name: cand.name, considered: cand.idea.nameCheck?.considered ?? [], domains, checkedAt: new Date().toISOString() };
+  }
   const budget = new Budget(opts.budget);
   const limits = stageLimits(opts.budget, opts.buildBudget);
   const ledger = RunLedger.forRun(runDir);

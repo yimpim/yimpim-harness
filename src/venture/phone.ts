@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { readCandidates, type Candidate } from "./candidates.js";
 import { MIN_OUTSIDE_BUILD } from "./funnel.js";
-import { findIdea } from "./ideas.js";
+import { findTopic } from "./topics.js";
 import { parseInvestAmount } from "./setup.js";
 
 export interface StartParams {
@@ -19,8 +19,10 @@ export interface StartParams {
   /** Find and judge only: nothing is built. */
   ideasOnly?: boolean;
   topic?: string;
-  /** A saved idea from the backlog (~/.yimpim/ideas.json) to start from: its text seeds the search, and it is marked built when something is built. */
-  ideaId?: string;
+  /** A saved topic (~/.yimpim/topics.json) to start from: its text seeds the search, and it is marked explored when the run ends. */
+  topicId?: string;
+  /** Build an idea from the shelf (one a run found and the judges passed) without a new search. */
+  buildFrom?: { runId: string; slug: string };
 }
 
 export interface TaskParams {
@@ -56,17 +58,24 @@ export function checkStart(raw: unknown): StartCheck {
     const topic = r.topic.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
     if (topic) params.topic = topic;
   }
-  if (r.ideaId !== undefined && r.ideaId !== null) {
-    if (typeof r.ideaId !== "string" || !/^i[0-9]{1,6}$/.test(r.ideaId)) return { ok: false, reason: "That is not a saved idea id." };
-    if (params.topic) return { ok: false, reason: "Start from a saved idea or give a topic, not both." };
+  if (r.topicId !== undefined && r.topicId !== null) {
+    if (typeof r.topicId !== "string" || !/^t[0-9]{1,6}$/.test(r.topicId)) return { ok: false, reason: "That is not a saved topic id." };
+    if (params.topic) return { ok: false, reason: "Start from a saved topic or give topic text, not both." };
     let found;
     try {
-      found = findIdea(r.ideaId);
+      found = findTopic(r.topicId);
     } catch (err) {
       return { ok: false, reason: (err as Error).message };
     }
-    if (!found) return { ok: false, reason: `There is no saved idea ${r.ideaId} on your computer.` };
-    params.ideaId = r.ideaId;
+    if (!found) return { ok: false, reason: `There is no saved topic ${r.topicId} on your computer.` };
+    params.topicId = r.topicId;
+  }
+  if (r.buildFrom !== undefined && r.buildFrom !== null) {
+    const bf = r.buildFrom as Record<string, unknown>;
+    const ok = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(v) && !v.includes("..");
+    if (!ok(bf.runId) || !ok(bf.slug)) return { ok: false, reason: "That is not an idea on the shelf." };
+    if (params.topic || params.topicId || params.ideasOnly || params.maxBuilds !== undefined) return { ok: false, reason: "Building a shelf idea takes only a budget: it has no search, topic or idea count." };
+    params.buildFrom = { runId: bf.runId, slug: bf.slug };
   }
   return { ok: true, params };
 }
@@ -78,7 +87,8 @@ export function startArgv(p: StartParams): string[] {
   if (p.maxBuilds !== undefined) argv.push("--survivors", String(p.maxBuilds));
   if (p.ideasOnly) argv.push("--ideas-only");
   if (p.topic) argv.push("--topic", p.topic);
-  if (p.ideaId) argv.push("--from-idea", p.ideaId);
+  if (p.topicId) argv.push("--from-topic", p.topicId);
+  if (p.buildFrom) argv.push("--build", `${p.buildFrom.runId}/${p.buildFrom.slug}`);
   return argv;
 }
 

@@ -325,7 +325,7 @@ test("a queued start runs when the session is free, with the phone's budget, and
     assert.equal(await t.s.runWaiting(), true);
     assert.deepEqual(calls[0]!.argv, ["--budget", "8", "--build-budget", "6", "--survivors", "2", "--topic", "scrap yards"]);
     assert.deepEqual(t.states(), ["queued", "starting", "done"]);
-    const wire = t.sent.filter((e) => e.kind.startsWith("venture.") && e.kind !== "venture.start_state" && e.kind !== "venture.ideas");
+    const wire = t.sent.filter((e) => e.kind.startsWith("venture.") && e.kind !== "venture.start_state" && e.kind !== "venture.topics" && e.kind !== "venture.shelf");
     assert.deepEqual(wire.map((e) => e.kind), ["venture.stage", "venture.handoff_ready"]);
     assert.ok(!JSON.stringify(wire).includes("secret"), "no local path goes to the phone");
     assert.match(asked[0]!.prompt, /Pitch time!/);
@@ -579,19 +579,19 @@ test("a finished run leaves one entry for the History list: titled by what it ma
   });
 });
 
-test("a start from the phone can name a saved idea: it must exist on this computer, cannot be mixed with a topic, and becomes --from-idea", async () => {
-  const { addIdea } = await import("../src/venture/ideas.js");
+test("a start from the phone can name a saved topic: it must exist on this computer, cannot be mixed with topic text, and becomes --from-topic", async () => {
+  const { addTopic } = await import("../src/venture/topics.js");
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "phone-idea-"));
   const was = process.env.YIMPIM_HOME;
   process.env.YIMPIM_HOME = home;
   try {
-    const idea = addIdea("label printer queue manager");
-    const ok = checkStart({ budget: 6, ideaId: idea.id });
-    assert.deepEqual(ok, { ok: true, params: { budget: 6, ideaId: idea.id } });
-    assert.deepEqual(startArgv((ok as { params: Parameters<typeof startArgv>[0] }).params), ["--budget", "6", "--from-idea", idea.id]);
-    assert.match(JSON.stringify(checkStart({ budget: 6, ideaId: "i99" })), /no saved idea i99/);
-    assert.match(JSON.stringify(checkStart({ budget: 6, ideaId: "../x" })), /not a saved idea id/);
-    assert.match(JSON.stringify(checkStart({ budget: 6, ideaId: idea.id, topic: "x" })), /not both/);
+    const idea = addTopic("label printer queue managers");
+    const ok = checkStart({ budget: 6, topicId: idea.id });
+    assert.deepEqual(ok, { ok: true, params: { budget: 6, topicId: idea.id } });
+    assert.deepEqual(startArgv((ok as { params: Parameters<typeof startArgv>[0] }).params), ["--budget", "6", "--from-topic", idea.id]);
+    assert.match(JSON.stringify(checkStart({ budget: 6, topicId: "t99" })), /no saved topic t99/);
+    assert.match(JSON.stringify(checkStart({ budget: 6, topicId: "../x" })), /not a saved topic id/);
+    assert.match(JSON.stringify(checkStart({ budget: 6, topicId: idea.id, topic: "x" })), /not both/);
   } finally {
     if (was === undefined) delete process.env.YIMPIM_HOME;
     else process.env.YIMPIM_HOME = was;
@@ -603,22 +603,22 @@ test("a run typed at the computer while the app is linked shows its progress in 
     let inner: Promise<number> | undefined;
     const t = session({
       runMain: async (argv, hooks: MainHooks) => {
-        assert.deepEqual(argv, ["--budget", "4", "--from-idea", "i1"]);
+        assert.deepEqual(argv, ["--budget", "4", "--from-topic", "t1"]);
         assert.equal(hooks.unattended, undefined, "someone is at the terminal, so it may ask");
         hooks.onFeed?.({ type: "stage", stage: "build", at: "x" } as never, "run-3");
         inner = t.s.runTyped(["--budget", "1"]);
         return 0;
       },
     });
-    assert.equal(await t.s.runTyped(["--budget", "4", "--from-idea", "i1"]), 0);
+    assert.equal(await t.s.runTyped(["--budget", "4", "--from-topic", "t1"]), 0);
     assert.equal(await inner, 1, "one run at a time from this session");
     assert.deepEqual(t.states(), ["starting", "done"]);
     assert.deepEqual(t.sent.filter((e) => e.kind === "venture.stage").length, 1);
   });
 });
 
-test("a phone can list the saved ideas and save one; a bad idea is refused with the reason, and a finished run sends the list again", async () => {
-  const { readBacklog } = await import("../src/venture/ideas.js");
+test("a phone can list the saved topics and save one; a bad topic is refused with the reason, and a finished run sends the list again", async () => {
+  const { readTopics } = await import("../src/venture/topics.js");
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "phone-ideas-"));
   const was = process.env.YIMPIM_HOME;
   process.env.YIMPIM_HOME = home;
@@ -626,24 +626,63 @@ test("a phone can list the saved ideas and save one; a bad idea is refused with 
     await withVentureOn(true, async () => {
       const t = session({ runMain: async () => 0 });
       const h = t.s.handlers();
-      h.onVentureIdeas!();
-      assert.deepEqual(t.sent.at(-1), { kind: "venture.ideas", payload: { ideas: [] } });
-      h.onVentureIdeaAdd!({ text: "  tree   risk app  ", tags: ["Arborist", "b2b"] });
-      const listed = t.sent.at(-1)!.payload.ideas as { id: string; text: string; tags: string[]; status: string }[];
-      assert.deepEqual(listed.map((i) => [i.id, i.text, i.tags, i.status]), [["i1", "tree risk app", ["arborist", "b2b"], "open"]]);
-      assert.equal(readBacklog().ideas.length, 1);
+      h.onVentureTopics!();
+      assert.deepEqual(t.sent.at(-1), { kind: "venture.topics", payload: { topics: [] } });
+      h.onVentureTopicAdd!({ text: "  tree   risk app  ", tags: ["Arborist", "b2b"] });
+      const listed = t.sent.at(-1)!.payload.topics as { id: string; text: string; tags: string[]; status: string }[];
+      assert.deepEqual(listed.map((i) => [i.id, i.text, i.tags, i.status]), [["t1", "tree risk app", ["arborist", "b2b"], "open"]]);
+      assert.equal(readTopics().topics.length, 1);
       const before = t.sent.length;
-      h.onVentureIdeaAdd!({ text: "x", tags: [] });
+      h.onVentureTopicAdd!({ text: "x", tags: [] });
       assert.equal(t.sent.length, before + 1);
       assert.equal(t.sent.at(-1)!.kind, "command.refused");
       assert.match(String(t.sent.at(-1)!.payload.reason), /few words/);
-      assert.equal(readBacklog().ideas.length, 1, "a refused idea is not saved");
-      h.onVentureStart!({ budget: 6, ideaId: "i1" });
+      assert.equal(readTopics().topics.length, 1, "a refused topic is not saved");
+      h.onVentureStart!({ budget: 6, topicId: "t1" });
       assert.equal(await t.s.runWaiting(), true);
-      assert.equal(t.sent.filter((e) => e.kind === "venture.ideas").length >= 3, true, "the list is sent again when the run ends");
+      assert.equal(t.sent.filter((e) => e.kind === "venture.topics").length >= 3, true, "the list is sent again when the run ends");
     });
   } finally {
     if (was === undefined) delete process.env.YIMPIM_HOME;
     else process.env.YIMPIM_HOME = was;
   }
+});
+
+// ------------------------------------------------------------------------------------------------ the shelf
+
+test("the shelf lists ideas that cleared the judges and are not built, with their report, and the built ones after them", async () => {
+  const { scanShelf } = await import("../src/venture/shelf.js");
+  const v = venture();
+  fs.rmSync(path.join(v.runDir, "menu-tamer", "index.html"));
+  const items = scanShelf(v.out);
+  assert.deepEqual(items.map((i) => [i.slug, i.status]), [["menu-tamer", "shelf"], ["scrapfly", "built"]]);
+  const [shelf, built] = items;
+  assert.equal(shelf!.runId, "run-1");
+  assert.ok(shelf!.report, "an idea on the shelf carries the Inventor's report");
+  assert.equal(built!.report, undefined, "a built one does not");
+  assert.equal(typeof shelf!.mean, "number");
+  assert.deepEqual(scanShelf(path.join(v.out, "nowhere")), []);
+});
+
+test("a phone can read the shelf, and build one idea from it with only a budget; an idea that is not on the shelf, or is already built, is refused", async () => {
+  await withVentureOn(true, async () => {
+    const t = session({ runMain: async () => 0 });
+    fs.rmSync(path.join(t.runDir, "menu-tamer", "index.html"));
+    t.s.handlers().onVentureShelf!();
+    const items = t.sent.at(-1)!.payload.items as { slug: string; status: string }[];
+    assert.equal(t.sent.at(-1)!.kind, "venture.shelf");
+    assert.deepEqual(items.map((i) => [i.slug, i.status]), [["menu-tamer", "shelf"], ["scrapfly", "built"]]);
+    assert.deepEqual(checkStart({ budget: 6, buildFrom: { runId: "run-1", slug: "menu-tamer" } }), { ok: true, params: { budget: 6, buildFrom: { runId: "run-1", slug: "menu-tamer" } } });
+    assert.deepEqual(startArgv({ budget: 6, buildBudget: 4, buildFrom: { runId: "run-1", slug: "menu-tamer" } }), ["--budget", "6", "--build-budget", "4", "--build", "run-1/menu-tamer"]);
+    for (const bad of [{ runId: "../x", slug: "a" }, { runId: "run-1", slug: ".." }, { runId: "run-1" }]) assert.equal(checkStart({ budget: 6, buildFrom: bad }).ok, false, JSON.stringify(bad));
+    assert.match(JSON.stringify(checkStart({ budget: 6, buildFrom: { runId: "run-1", slug: "a" }, topic: "x" })), /takes only a budget/);
+    const h = t.s.handlers();
+    h.onVentureStart!({ budget: 6, buildFrom: { runId: "run-1", slug: "nothing-here" } });
+    assert.equal(t.states().at(-1), "refused");
+    h.onVentureStart!({ budget: 6, buildFrom: { runId: "run-1", slug: "scrapfly" } });
+    assert.equal(t.states().at(-1), "refused");
+    assert.match(String(t.sent.at(-1)!.payload.reason), /already built/);
+    h.onVentureStart!({ budget: 6, buildFrom: { runId: "run-1", slug: "menu-tamer" } });
+    assert.equal(t.states().at(-1), "starting");
+  });
 });

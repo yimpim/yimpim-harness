@@ -10,9 +10,7 @@ import { rdapProvider } from "../src/studio/rdap.js";
 import { SecretStore } from "../src/studio/secrets.js";
 import { chooseNames, checkDomains, type DomainLookup } from "../src/venture/domains.js";
 import { checkName, readIdentity, writeNameCheck } from "../src/venture/identity.js";
-import { addIdea, findIdea, ideaCommand, listIdeas, readBacklog, recordRun } from "../src/venture/ideas.js";
 import { conventionProblems, DEFAULT_CONVENTIONS, namingProblems, namingPrompt, readNaming } from "../src/venture/naming.js";
-import { parseVentureArgs } from "../src/venture/cli.js";
 import { parseIdeas } from "../src/venture/funnel.js";
 
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), "naming-"));
@@ -30,76 +28,6 @@ const capture = (fn: () => number): { code: number; out: string; err: string } =
     console.error = error;
   }
 };
-
-// ---------------------------------------------------------------------------------------------------------------- backlog
-
-test("the backlog adds, lists, filters and marks ideas built, with ids that are never reused", () => {
-  const file = path.join(tmp(), ".yimpim", "ideas.json");
-  assert.deepEqual(readBacklog(file).ideas, []);
-  const a = addIdea("  a tool that   tidies print plates ", ["Print", "b2b", "print"], file, () => new Date("2026-12-06T00:00:00Z"));
-  assert.deepEqual({ id: a.id, text: a.text, tags: a.tags, status: a.status }, { id: "i1", text: "a tool that tidies print plates", tags: ["print", "b2b"], status: "open" });
-  addIdea("keychain maker", [], file);
-  assert.equal(listIdeas({}, file).length, 2);
-  assert.deepEqual(listIdeas({ tag: "PRINT" }, file).map((i) => i.id), ["i1"]);
-  assert.throws(() => addIdea("x", [], file), /few words/);
-  assert.throws(() => addIdea("fine idea", ["Bad Tag!"], file), /tag is lower-case/);
-  assert.throws(() => addIdea("y".repeat(700), [], file), /at most 600/);
-  const done = recordRun("i1", { runId: "2026-12-06T10-00-00", slug: "plate-tidy" }, file);
-  assert.equal(done!.status, "built");
-  assert.deepEqual(done!.built!.slug, "plate-tidy");
-  assert.deepEqual(listIdeas({ status: "open" }, file).map((i) => i.id), ["i2"]);
-  recordRun("i2", { runId: "r2" }, file);
-  assert.equal(findIdea("i2", file)!.status, "open");
-  assert.equal(findIdea("i2", file)!.runs[0]!.outcome, "nothing");
-  assert.equal(recordRun("i99", { runId: "x" }, file), undefined);
-  fs.writeFileSync(file, JSON.stringify({ ideas: [{ id: "i7", text: "old one" }] }));
-  assert.equal(addIdea("next one", [], file).id, "i8");
-  fs.writeFileSync(file, "{nope");
-  assert.throws(() => readBacklog(file), /not valid JSON/);
-});
-
-test("`idea add` and `idea list` print JSON a phone can read and append to, and plain lines for a person", () => {
-  const file = path.join(tmp(), "ideas.json");
-  const add = capture(() => ideaCommand(["add", "invoice", "nagger", "--tag", "money", "--json"], file));
-  assert.equal(add.code, 0);
-  const added = JSON.parse(add.out);
-  assert.equal(added.ok, true);
-  assert.equal(added.idea.id, "i1");
-  assert.deepEqual(added.idea.tags, ["money"]);
-  const list = JSON.parse(capture(() => ideaCommand(["list", "--json"], file)).out);
-  assert.equal(list.ideas.length, 1);
-  assert.equal(list.ideas[0].text, "invoice nagger");
-  const bad = capture(() => ideaCommand(["add", "x", "--json"], file));
-  assert.equal(bad.code, 1);
-  assert.equal(JSON.parse(bad.out).ok, false);
-  const plain = capture(() => ideaCommand(["list"], file));
-  assert.match(plain.out, /i1\s+open\s+invoice nagger \[money\]/);
-  assert.match(capture(() => ideaCommand(["add", "second idea"], file)).out, /--from-idea i2/);
-  assert.equal(capture(() => ideaCommand(["list", "--status", "weird"], file)).code, 1);
-  assert.equal(capture(() => ideaCommand(["nonsense"], file)).code, 2);
-  assert.match(capture(() => ideaCommand(["list", "--status", "built"], path.join(tmp(), "none.json"))).out, /No ideas that are built/);
-});
-
-test("--from-idea seeds the run with the idea's text, and refuses a missing idea or a second seed", () => {
-  const home = tmp();
-  const was = process.env.YIMPIM_HOME;
-  process.env.YIMPIM_HOME = home;
-  try {
-    const idea = addIdea("sticker sheet layout checker");
-    const ok = parseVentureArgs(["--from-idea", idea.id, "--ideas-only"]);
-    assert.ok(typeof ok !== "string");
-    if (typeof ok !== "string") {
-      assert.equal(ok.topic, "sticker sheet layout checker");
-      assert.equal(ok.fromIdea, idea.id);
-    }
-    assert.match(String(parseVentureArgs(["--from-idea", "i42"])), /no idea "i42"/);
-    assert.match(String(parseVentureArgs(["--from-idea", idea.id, "--topic", "x"])), /use one of them/);
-    assert.match(String(parseVentureArgs(["--from-idea", idea.id, "--build", "2026-12-02T18-40-10/a-b"])), /use one of them/);
-  } finally {
-    if (was === undefined) delete process.env.YIMPIM_HOME;
-    else process.env.YIMPIM_HOME = was;
-  }
-});
 
 // ---------------------------------------------------------------------------------------------------------------- conventions
 
@@ -273,10 +201,4 @@ test("what was looked up is kept in the idea's identity file, and survives a ren
   assert.equal(id.slug, "scrapfiler");
   assert.equal(id.name, "ScrapFiler");
   assert.deepEqual(id.domains!.domains[0], { domain: "scrapfiler.com", status: "available" });
-});
-
-test("a mistyped or incomplete --from-idea is an error, never a quiet unseeded run", () => {
-  assert.match(String(parseVentureArgs(["--from", "idea", "i1"])), /no --from flag.*--from-idea/);
-  assert.match(String(parseVentureArgs(["--from-idea"])), /needs an idea id/);
-  assert.match(String(parseVentureArgs(["--from-idea", "--ideas-only"])), /needs an idea id/);
 });

@@ -275,6 +275,22 @@ test("the funnel the phone gets carries the Inventor's report for an idea that c
   for (const i of funnel.ideas!.filter((x) => !x.survived)) assert.equal(i.report, undefined);
 });
 
+test("building a shelf idea looks at its domains again and says when one that was free has been taken since", async () => {
+  const out = tmp();
+  const found = studio({ rounds: [{ names: ["Fee Eater"], scores: [8, 7, 8] }] });
+  found.deps.domainLookup = async () => ({ status: "available" });
+  const first = await runVenture(options(out, { ideasOnly: true, rounds: 1, survivors: 1 }), found.deps);
+  const slug = readCandidates(first.runDir)!.candidates[0]!.slug;
+  assert.ok(readCandidates(first.runDir)!.candidates[0]!.idea.nameCheck!.domains.every((d) => d.status === "available"));
+  const later = studio({ rounds: [{ names: ["Never Used"], scores: [1, 1, 1] }] });
+  later.deps.domainLookup = async () => ({ status: "registered" });
+  const lines: string[] = [];
+  later.deps.log = (l: string) => void lines.push(l);
+  const built = await buildFromCandidate(options(out, { budget: 6, buildBudget: 5, buildFrom: { runId: "run1", slug }, screenshot: false }) as never, later.deps);
+  assert.ok(lines.some((l) => l.includes("fee-eater.com, fee-eater.app was free when Fee Eater was found and is taken now") || /[.]com, [a-z-]+[.]app was free when Fee Eater was found and is taken now/.test(l)), lines.join(" | "));
+  assert.ok(built.built[0]!.idea.nameCheck!.domains.every((d) => d.status === "registered"), "the new answer is what is kept");
+});
+
 test("a run that ends without a build says why in its feed, so the app is not left idle with no word", async () => {
   const out = tmp();
   const { deps } = harness({ rounds: [{ names: ["One"], scores: [5, 3, 3] }, { names: ["Two"], scores: [5, 3, 3] }, { names: ["Three"], scores: [5, 3, 3] }] });

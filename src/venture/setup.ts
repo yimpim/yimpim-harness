@@ -235,7 +235,8 @@ export function setVentureEnabled(on: boolean): string {
 export function phoneMayRun(words: string[]): boolean {
   const first = (words[0] ?? "").toLowerCase();
   // the backlog is plain reads and appends: nothing is asked and nothing long starts
-  if (first === "idea") return ["add", "list"].includes((words[1] ?? "").toLowerCase());
+  if (first === "shelf") return true;
+  if (first === "topic") return ["add", "list"].includes((words[1] ?? "").toLowerCase());
   return ["status", "on", "off", "help"].includes(first);
 }
 
@@ -246,7 +247,8 @@ const VENTURE_USAGE = [
   "  /venture status       Is it on, and is a Brave key saved",
   "  /venture on | off     Switch it on or off",
   "  /venture run [flags]  Start a run, for example: /venture run --budget 6 --remote",
-  "  /venture idea add \"<text>\" [--tag t] | idea list   Keep business ideas of your own; start a run from one with --from-idea <id> (--json for a phone)",
+  "  /venture topic add \"<text>\" [--tag t] | topic list   Keep niches to explore; start a run from one with --from-topic <id> (--json for a phone)",
+  "  /venture shelf [--all] [--json]   Ideas that cleared the judges, from every run: build one later with run --build <run-id>/<slug>",
   "  /venture rename <idea> <new name>   Change an idea's name (its folder and ledger stay as they are)",
   "  /venture help         This list (flags: /venture run --help)",
   "",
@@ -287,9 +289,13 @@ export async function ventureCommand(args: string[]): Promise<number> {
       return 1;
     }
   }
-  if (sub === "idea") {
-    const { ideaCommand } = await import("./ideas.js");
-    return ideaCommand(rest);
+  if (sub === "shelf") {
+    const { shelfCommand } = await import("./shelf.js");
+    return shelfCommand(rest, readOutDir());
+  }
+  if (sub === "topic") {
+    const { topicCommand } = await import("./topics.js");
+    return topicCommand(rest);
   }
   if (sub === "rename") {
     const out = renameFromWords(rest, readOutDir());
