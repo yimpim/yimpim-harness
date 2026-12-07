@@ -39,3 +39,9 @@ test("'None', 'Nothing' and 'No' said at the 'what would you like me to do' prom
   for (const t of ["None", "nothing", "No.", " nope ", "skip", "Never mind", "n/a", "-"]) assert.equal(isNothingReply(t), true, t);
   for (const t of ["No tests please", "Nothing but the header", "none of the buttons work", "add a page", ""]) assert.equal(isNothingReply(t), false, t);
 });
+
+test("the entry's task id is venture_<run id>, which is how the phone finds the run's Garage again", () => {
+  const h = new RunHistory();
+  feed(h, [{ type: "idea_cleared_bar", idea: "a", name: "A", round: 1 }]);
+  assert.equal(h.result({ code: 0, stopped: false }).taskId, "venture_run-1");
+});
