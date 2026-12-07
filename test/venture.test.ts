@@ -262,6 +262,18 @@ test("after three weak rounds the run is cancelled and nothing is built", async 
   assert.ok(r.spent < 1, "the rest of the budget is kept");
 });
 
+test("a run that ends without a build says why in its feed, so the app is not left idle with no word", async () => {
+  const out = tmp();
+  const { deps } = harness({ rounds: [{ names: ["One"], scores: [5, 3, 3] }, { names: ["Two"], scores: [5, 3, 3] }, { names: ["Three"], scores: [5, 3, 3] }] });
+  const heard: { type: string; role?: string; text?: string }[] = [];
+  deps.onFeed = (e) => heard.push(e as never);
+  await runVenture(options(out), deps);
+  const said = heard.filter((e) => e.type === "activity" && e.role === "judge").map((e) => e.text);
+  assert.deepEqual(said.slice(0, 2), ["Round 1: nothing cleared the bar of 6/10, so the search starts over.", "Round 2: nothing cleared the bar of 6/10, so the search starts over."]);
+  assert.ok(said.some((t) => t!.startsWith("No idea cleared the bar of 6/10 in 3 rounds.")), "the last word says why nothing was built");
+  assert.equal(heard.at(-1)!.type, "stage");
+});
+
 test("with --on-fail dossier, a rejected run leaves a research note on the best ideas instead of a build", async () => {
   const out = tmp();
   const { deps } = harness({ rounds: [{ names: ["One"], scores: [5, 3, 3] }] });

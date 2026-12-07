@@ -538,6 +538,7 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
           feedback = critique(round.ranked);
           addToBlacklist(blacklist, round.ranked);
           deps.log(`[VENTURE] Round ${n}: nothing cleared the bar of ${bar}.${n < maxRounds ? " Going back to the search." : ""}`);
+          feed.emit({ type: "activity", role: "judge", text: `Round ${n}: nothing cleared the bar of ${bar}/10${n < maxRounds ? ", so the search starts over" : ""}.` });
         }
       }
     } catch (err) {
@@ -562,13 +563,15 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
     for (const r of passed) feed.emit({ type: "idea_cleared_bar", idea: r.idea.id, name: r.idea.name, round: result.rounds.length });
     result.ranked = passed.length ? result.rounds.at(-1)!.ranked : [...everyone].sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
 
-    if (result.stopped) return finish(result, runDir, opts, budget, deps, `Stopped: ${result.stoppedBy}. What was found is saved in candidates.json; build any of it later with --build <run-id>/<idea-slug>.`);
+    // The phone shows a run's last word under the judges, so a run that ends without a build says why instead of just going idle.
+    const sayEnd = (reason: string): string => (feed.emit({ type: "activity", role: "judge", text: reason.split(/(?<=[.!?])s/)[0]!.slice(0, 200) }), reason);
+    if (result.stopped) return finish(result, runDir, opts, budget, deps, sayEnd(`Stopped: ${result.stoppedBy}. What was found is saved in candidates.json; build any of it later with --build <run-id>/<idea-slug>.`));
     if (passed.length === 0) {
       result.rejected = true;
       if (opts.onFail === "dossier" && everyone.length > 0) await dossier(result, runDir, find, opts, ask, deps);
-      return finish(result, runDir, opts, budget, deps, `No idea cleared the bar of ${bar}/10 in ${result.rounds.length} round${result.rounds.length === 1 ? "" : "s"}. Nothing was built.${opts.onFail === "dossier" ? " A research note on the best of them was written (DOSSIER.md)." : " The run was cancelled so the rest of the budget is kept."}`);
+      return finish(result, runDir, opts, budget, deps, sayEnd(`No idea cleared the bar of ${bar}/10 in ${result.rounds.length} round${result.rounds.length === 1 ? "" : "s"}. Nothing was built.${opts.onFail === "dossier" ? " A research note on the best of them was written (DOSSIER.md)." : " The run was cancelled so the rest of the budget is kept."}`));
     }
-    if (opts.ideasOnly) return finish(result, runDir, opts, budget, deps, "Ideas only: nothing was built. The ideas that cleared the bar are saved with their evidence in candidates.json; build one with --build <run-id>/<idea-slug>.");
+    if (opts.ideasOnly) return finish(result, runDir, opts, budget, deps, sayEnd("Ideas only: nothing was built. The ideas that cleared the bar are saved with their evidence in candidates.json; build one with --build <run-id>/<idea-slug>."));
 
     // ------------------------------------------------------------------ stages 2 and 3: build, write the launch kits and the hand-off pages
     const queue = opts.continueWithinBudget !== false ? candidates.filter((c) => c.clearedBar) : candidates.filter((c) => c.kept);
