@@ -161,7 +161,7 @@ import {
   QA_USAGE_SUBROLES,
 } from "./verifierTools.js";
 import {
-  failureSignature, isVisualOnlyFailure, evaluateRepairProgress, failuresUnrelatedToChange, buildWidenedScopeSection, computeRepairPlannerMaxRounds,
+  failureSignature, isCoverageOnlyFailure, isVisualOnlyFailure, evaluateRepairProgress, failuresUnrelatedToChange, buildWidenedScopeSection, computeRepairPlannerMaxRounds,
   extractPitfallSummary, shouldSkipRepairPlannerOnFirstAttempt,
 } from "./repairPolicy.js";
 import { AgentTools, plannerReadBudget, READ_ONLY_TOOLS_SCHEMA, PLANNER_TOOLS_SCHEMA, REPAIR_PLANNER_WIDENED_TOOLS_SCHEMA, DISCOVERY_TOOLS_SCHEMA, TOOLS_SCHEMA, REPAIR_RUN_TEST_TOOL, ManualStep } from "./agentTools.js";
@@ -3070,7 +3070,7 @@ ${instructions}${faviconNote(repoRoot, instructions)}`;
           client,
           config,
           agentTools,
-          models: config.models.repairPlanner ?? config.models.planner,
+          models: config.models.repairPlanner ?? (config.limits?.repairPlannerUsesRepairModel ? config.models.repair : undefined) ?? config.models.planner,
           agentName: "REPAIR_PLANNER",
           tools: PLANNER_TOOLS_SCHEMA,
           maxRoundsOverride: 12,
@@ -3276,6 +3276,9 @@ ${instructions}${faviconNote(repoRoot, instructions)}`;
   // the outer loop below is already bounded at maxRepairs attempts.
   let visualOnlyRepairs = 0;
   const maxVisualOnlyRepairs = config.limits?.maxVisualOnlyRepairAttempts ?? 3;
+  // Repairs spent while the requirement-coverage check was the only failure: past the cap that check stops blocking (it names a different unmet item each time).
+  let coverageOnlyRepairs = 0;
+  const maxCoverageOnlyRepairs = config.limits?.maxCoverageOnlyRepairAttempts ?? 2;
   let stopReason: "no_progress" | "visual_cap" | "environmental" | "declined" | "out_of_reach" | undefined;
   // Whether the last repair attempt wrote anything (undefined until one has run), and what was out of its reach when it stopped for that.
   let lastRepairEdited: boolean | undefined;
@@ -3340,7 +3343,7 @@ ${instructions}${faviconNote(repoRoot, instructions)}`;
       agentTools.getStagedDeletions(),
       preExistingDirty,
       verifyOnly,
-      { uiUnreachable, taskBaseSha: currentTaskBaseSha }
+      { uiUnreachable, taskBaseSha: currentTaskBaseSha, coverageAdvisory: coverageOnlyRepairs >= maxCoverageOnlyRepairs }
     );
 
     // Close the loop on the PREVIOUS repair attempt, if there was one: pair
@@ -3784,6 +3787,7 @@ Test hook just added: ${hookHowTo}` : hookHowTo;
       console.log(`\n⚠️ [HARD VERIFICATION FAILURE]`);
       console.log(`[REPAIR LOOP] Triggering repair attempt ${attempt} of ${maxRepairs}...`);
       if (visualOnlyFailure) visualOnlyRepairs++;
+      if (isCoverageOnlyFailure(result.blockingFailures)) coverageOnlyRepairs++;
 
       // Switch to the backup editor model(s) once EITHER signal says the
       // primary is stuck: the no-progress handling above already set
@@ -3991,7 +3995,7 @@ Instructions:
             client,
             config,
             agentTools,
-            models: config.models.repairPlanner ?? config.models.planner,
+            models: config.models.repairPlanner ?? (config.limits?.repairPlannerUsesRepairModel ? config.models.repair : undefined) ?? config.models.planner,
             agentName: "REPAIR_PLANNER",
             tools: needsWidenedSearch ? REPAIR_PLANNER_WIDENED_TOOLS_SCHEMA : PLANNER_TOOLS_SCHEMA,
             maxRoundsOverride: repairPlannerMaxRounds,

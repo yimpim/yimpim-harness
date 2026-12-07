@@ -41,6 +41,14 @@ export function failureSignature(blockingFailures?: BlockingFailure[]): string {
 }
 
 /** True only when every blocking failure is visual — the least reliable evidence tier. */
+/**
+ * Whether the requirement-coverage check is the only thing blocking. It is a model's reading of a long requirement list, and after each repair it tends to name a different
+ * one or two as unmet, so the usual "same failure twice" stop never sees it repeat.
+ */
+export function isCoverageOnlyFailure(blockingFailures?: BlockingFailure[]): boolean {
+  return (blockingFailures?.length ?? 0) > 0 && blockingFailures!.every((f) => f.gate === "requirement coverage");
+}
+
 export function isVisualOnlyFailure(blockingFailures?: BlockingFailure[]): boolean {
   return (blockingFailures?.length ?? 0) > 0 && blockingFailures!.every((f) => f.tier === "visual");
 }

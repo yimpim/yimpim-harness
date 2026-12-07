@@ -1511,3 +1511,31 @@ index 111..222 100644
     });
   });
 });
+
+describe("the requirement-coverage check stops blocking once repairs have had their go", () => {
+  const change = { diff: "--- a/app.kt\n+++ b/app.kt\n+val garageVisible = true\n", modified: ["app.kt"], added: [], deleted: [], renamed: [], isEmpty: false };
+  const missing = () => ({ content: JSON.stringify({ requirements: [{ requirement: "The toggle persists", status: "missing", evidence: "nothing saves it" }, { requirement: "Header shows", status: "satisfied", evidence: "ok" }], concerns: [], summary: "one gap" }) });
+  const run = async (advisory: boolean) => {
+    const { client } = fakeClient(missing);
+    const config = ConfigSchema.parse({ models: { verifier: ["v/one"], planner: ["base/planner"] } });
+    const verifier = new AutonomousVerifier(os.tmpdir(), client, {} as any, config);
+    const ledger = new EvidenceLedger();
+    await (verifier as any).semanticGate("Show the garage screen", change, ledger, advisory);
+    return ledger.all().find((e) => e.gate === "requirement coverage")!;
+  };
+
+  test("blocks while it still may, and lists what is unmet", async () => {
+    const entry = await run(false);
+    assert.equal(entry.blocking, true);
+    assert.equal(entry.status, "fail");
+    assert.match(entry.detail, /UNMET: The toggle persists/);
+  });
+
+  test("past the cap the same finding is an advisory note, with the reason, and does not block", async () => {
+    const entry = await run(true);
+    assert.equal(entry.blocking, false);
+    assert.equal(entry.status, "inconclusive");
+    assert.match(entry.detail, /advisory: repairs did not settle it/);
+    assert.match(entry.detail, /UNMET: The toggle persists/);
+  });
+});

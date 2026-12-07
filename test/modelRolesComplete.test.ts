@@ -119,7 +119,8 @@ describe("Existence follows Discovery, and the Repair Planner follows the Planne
   test("the code reads them with those fallbacks, and the repair planner is no longer hard-wired to the Planner", () => {
     const idx = src("src/index.ts");
     assert.match(idx, /config\.models\.existence \?\? config\.models\.discovery/);
-    assert.match(idx, /models: config\.models\.repairPlanner \?\? config\.models\.planner,\n\s*agentName: "REPAIR_PLANNER"/);
+    // the Repair Planner uses its own models; unset, the Planner's (or, when limits.repairPlannerUsesRepairModel is on, the cheaper Repair models)
+    assert.match(idx, /models: config\.models\.repairPlanner \?\? \(config\.limits\?\.repairPlannerUsesRepairModel \? config\.models\.repair : undefined\) \?\? config\.models\.planner,\n\s*agentName: "REPAIR_PLANNER"/);
     assert.doesNotMatch(idx, /models: config\.models\.planner,\n\s*agentName: "REPAIR_PLANNER"/);
   });
 

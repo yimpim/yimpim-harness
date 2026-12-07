@@ -992,7 +992,7 @@ export class AutonomousVerifier {
      * reachable in the running UI until a later phase — preserved across REPAIR
      * cycles so QA skips browser/UI screenshot probes on an unmounted component.
      */
-    opts?: { uiUnreachable?: boolean; taskBaseSha?: string }
+    opts?: { uiUnreachable?: boolean; taskBaseSha?: string; /** The requirement-coverage check reports its unmet items as advisory notes instead of blocking (see limits.maxCoverageOnlyRepairAttempts). */ coverageAdvisory?: boolean }
   ): Promise<VerificationResult> {
     this.unreachableStates = [];
     // QA never runs through agentLoop.ts's runToolAgent (it's a separate,
@@ -1086,7 +1086,7 @@ export class AutonomousVerifier {
       // skipped on a hard build failure below. A verify-only phase gets its
       // real evidence from build + runtime/visual instead.
       if (hasRealChange && !ledger.hasBlockingFailure()) {
-        await this.semanticGate(phaseGoal, change!, ledger);
+        await this.semanticGate(phaseGoal, change!, ledger, Boolean(opts?.coverageAdvisory));
       }
 
       // Tier 3 — runtime + visual. Skipped on a hard compile OR semantic
@@ -2605,7 +2605,7 @@ Respond ONLY with JSON: {"status": "PASS"|"DEFECT"|"INCONCLUSIVE"${isBrowserSurf
     }
   }
 
-  private async semanticGate(goal: string, change: ChangeSet, ledger: EvidenceLedger): Promise<void> {
+  private async semanticGate(goal: string, change: ChangeSet, ledger: EvidenceLedger, advisory = false): Promise<void> {
     // This runs before build/visual, so there is no runtime evidence yet to
     // weigh in — that gets gathered separately below when the project has a
     // build step or a UI surface. Keep the reviewer's job scoped to what the
@@ -2643,9 +2643,10 @@ Respond ONLY with JSON: {"status": "PASS"|"DEFECT"|"INCONCLUSIVE"${isBrowserSurf
         tier: "semantic",
         gate: "requirement coverage",
         method: "inspected",
-        status: "fail",
-        blocking: true,
-        detail: [coverageCounts(review.findings), ...missing.map((m) => `UNMET: ${m.requirement} — ${oneLine(m.evidence, 300)}`)].join("\n"),
+        // after the repairs this check was allowed, what it still lists is a note, not a block: it names a different item each time
+        status: advisory ? "inconclusive" : "fail",
+        blocking: !advisory,
+        detail: [advisory ? `${coverageCounts(review.findings)} (advisory: repairs did not settle it, so it no longer blocks)` : coverageCounts(review.findings), ...missing.map((m) => `UNMET: ${m.requirement} — ${oneLine(m.evidence, 300)}`)].join("\n"),
       });
       return;
     }

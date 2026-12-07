@@ -181,7 +181,7 @@ export function buildPrototype(o: {
     return out;
   };
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["--max-old-space-size=1536", ...entry.args, "run", "--repo", o.dir, "--yes", ...(o.onEvent ? ["--json"] : []), "--set", "interaction.autonomous=true", "--task", o.task], {
+    const child = spawn(process.execPath, ["--max-old-space-size=1536", ...entry.args, "run", "--repo", o.dir, "--yes", ...(o.onEvent ? ["--json"] : []), "--set", "interaction.autonomous=true", "--set", "limits.repairPlannerUsesRepairModel=true", "--task", o.task], {
       cwd: o.dir,
       env: o.env ?? childEnv(o.dir),
       stdio: ["ignore", "pipe", "pipe"],

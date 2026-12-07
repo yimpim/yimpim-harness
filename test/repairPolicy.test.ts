@@ -2,6 +2,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import {
   failureSignature,
+  isCoverageOnlyFailure,
   isVisualOnlyFailure,
   isNoProgress,
   evaluateRepairProgress,
@@ -281,5 +282,16 @@ describe("extractPitfallSummary — the fix for historicalPitfalls storing boile
   test("falls back to the raw text if stripping would leave nothing (e.g. the whole detail IS boilerplate)", () => {
     const allBoilerplate = "exited 1\n> pkg@1.0.0 test\n> jest";
     assert.equal(extractPitfallSummary(allBoilerplate, 200), allBoilerplate);
+  });
+});
+
+describe("isCoverageOnlyFailure", () => {
+  test("is true only when every blocking failure is the requirement-coverage check", () => {
+    const cov = { tier: "semantic", gate: "requirement coverage", detail: "UNMET: x" };
+    assert.equal(isCoverageOnlyFailure([cov]), true);
+    assert.equal(isCoverageOnlyFailure([cov, cov]), true);
+    assert.equal(isCoverageOnlyFailure([cov, { tier: "build", gate: "compile/build", detail: "error" }]), false);
+    assert.equal(isCoverageOnlyFailure([]), false);
+    assert.equal(isCoverageOnlyFailure(undefined), false);
   });
 });

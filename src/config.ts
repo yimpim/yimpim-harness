@@ -206,6 +206,13 @@ export const ConfigSchema = z.object({
        *  to prevent. Still can't exceed maxRepairAttemptsPerPhase in
        *  practice, since the overall repair loop is bounded by that too. */
       maxVisualOnlyRepairAttempts: z.number().int().min(0).default(3),
+      /** The "requirement coverage" check asks a model to compare the change with each stated requirement, and on a long list it keeps reporting a different one or two as unmet
+       *  after each repair (150 "uncertain" and one "unmet", then another one). After this many repair attempts where that is the ONLY blocking failure, what it still lists
+       *  is kept as advisory notes and no longer blocks the phase, so it cannot spend the whole repair budget on a moving target. 0 = never block on it. */
+      maxCoverageOnlyRepairAttempts: z.number().int().min(0).default(2),
+      /** Use the Repair models (the editing ones, far cheaper per token) for the Repair Planner's diagnosis too, when models.repairPlanner is not set. Off by default: the Planner's
+       *  models are used, as before. Venture builds turn it on. */
+      repairPlannerUsesRepairModel: z.boolean().default(false),
       // No fixed cap is ever truly "enough" — some file will always be
       // bigger than whatever number is picked here (real files well past
       // this have shown up in practice). The actual fix is read_file's

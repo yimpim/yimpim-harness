@@ -317,6 +317,18 @@ export const SETTINGS: SettingDef[] = [
     description: "Retries after a failed verification. Each retry costs a full editor pass.",
   },
   {
+    key: "limits.maxCoverageOnlyRepairAttempts",
+    type: "number",
+    group: "Limits",
+    description: "Repair attempts when the requirement-coverage check is the only thing failing. After that, what it still lists is advisory and no longer blocks. 0 = never block on it.",
+  },
+  {
+    key: "limits.repairPlannerUsesRepairModel",
+    type: "boolean",
+    group: "Limits",
+    description: "Use the Repair models (cheaper) for the Repair Planner's diagnosis when models.repairPlanner is not set. Off: the Planner's models are used.",
+  },
+  {
     key: "limits.maxVisualOnlyRepairAttempts",
     type: "number",
     group: "Limits",
