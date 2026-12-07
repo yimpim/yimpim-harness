@@ -2013,7 +2013,7 @@ async function connectRemote(
     outDir: () => path.resolve(".ventures"),
     stopReason: () => (runControl.isAborted ? "stopped from the phone" : undefined),
     // Asked on the terminal and the phone at once; "wait" means it is never answered for the person, however long it takes.
-    ask: (q) => askAnywhere({ id: `invest_${Date.now()}`, kind: "blocking", prompt: q.prompt, choices: q.choices, allowCustom: true, onNoAnswer: "wait", asWritten: true, fallback: q.fallback, askedAt: new Date().toISOString() }, `${q.prompt}\n(an amount such as 5, or no) > `),
+    ask: (q) => askAnywhere({ id: `invest_${Date.now()}`, kind: "blocking", prompt: q.prompt, choices: q.choices, allowCustom: true, onNoAnswer: q.timeoutMs ? "default" : "wait", asWritten: true, fallback: q.fallback, askedAt: new Date().toISOString() }, `${q.prompt}\n(an amount such as 5, or no) > `, q.timeoutMs ? { deadlineMs: q.timeoutMs } : {}),
     log: (line) => console.log(line),
     record: (r) => {
       const name = path.basename(repoRoot);

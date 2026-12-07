@@ -135,7 +135,13 @@ export class PhoneQueue {
 // ------------------------------------------------------------------------------------------------ putting more money in
 
 /** The question shown, on the terminal and on the phone, when the build allowance is spent with ideas waiting. Asked as written. */
-export function investQuestion(o: { next: { name: string }; waiting: { name: string }[]; remaining: number; suggested: number }): { prompt: string; choices: string[]; fallback: string } {
+/**
+ * How long the pitch-time question waits before it is taken as "No thanks". Only ever a no: an idea that is not built stays on the shelf, so waiting out the question costs nothing,
+ * and a run left overnight ends cleanly instead of waiting for an answer. A yes is never assumed.
+ */
+export const PITCH_TIMEOUT_MS = 15 * 60_000;
+
+export function investQuestion(o: { next: { name: string }; waiting: { name: string }[]; remaining: number; suggested: number }): { prompt: string; choices: string[]; fallback: string; timeoutMs: number } {
   const amounts = [...new Set([o.suggested, ...[5, 10, 20].filter((n) => n > o.suggested)])].slice(0, 3);
   const names = o.waiting.map((w) => w.name).join(", ");
   return {
@@ -144,9 +150,11 @@ export function investQuestion(o: { next: { name: string }; waiting: { name: str
       `${o.next.name} also cleared the bar, but the build allowance is spent ($${o.remaining.toFixed(2)} left).`,
       o.waiting.length > 1 ? `Still waiting: ${names}.` : "",
       "One more build usually needs $0.76 to $2.03. Nothing is spent unless you say so.",
+      `If you do not answer in ${PITCH_TIMEOUT_MS / 60_000} minutes it is taken as no, and ${o.waiting.length > 1 ? "they stay" : "it stays"} on your shelf to build later.`,
     ].filter(Boolean).join("\n"),
     choices: [...amounts.map((n) => `Invest $${n}`), "No thanks"],
     fallback: "No thanks",
+    timeoutMs: PITCH_TIMEOUT_MS,
   };
 }
 

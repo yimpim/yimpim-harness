@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { checkStart, ideaContext, ideaDir, investAnswer, investQuestion, PhoneQueue, startArgv, followUpTask } from "../src/venture/phone.js";
+import { checkStart, extendQuestion, ideaContext, ideaDir, investAnswer, investQuestion, PhoneQueue, startArgv, followUpTask } from "../src/venture/phone.js";
 import { checkName, copyRenameTask, readIdentity, renameIdea, scanNameMentions, tidyName } from "../src/venture/identity.js";
 import { PhoneVentureSession, WAKE_LINE, type PhoneCtx } from "../src/venture/phoneSession.js";
 import { runFollowUp } from "../src/venture/followup.js";
@@ -404,7 +404,10 @@ test("the wire lets a phone cancel what is waiting without any special right, bu
   for (const h of ["onVentureStart", "onVentureCancelStart", "onVentureTask", "onVentureRename"]) assert.match(client, new RegExp(`this\\.handlers\\?\\.${h}\\?\\.`), h);
   const index = fs.readFileSync("src/index.ts", "utf8").replace(/\r\n/g, "\n");
   assert.match(index, /phoneVentures\?\.clear\("stopped from the phone"\);\n\s+runControl\.requestAbort/, "Stop clears the queue first");
-  assert.match(index, /onNoAnswer: "wait", asWritten: true/, "the money question is never answered for the person");
+  // the money question waits for the person, except that the pitch-time one may time out, and only to a no (its fallback)
+  assert.ok(index.includes('onNoAnswer: q.timeoutMs ? "default" : "wait", asWritten: true'), "the money question is never answered for the person");
+  assert.equal(investAnswer(investQuestion({ next: { name: "B" }, waiting: [{ name: "B" }], remaining: 0, suggested: 2 }).fallback), null);
+  assert.equal(investAnswer(extendQuestion({ name: "A", spent: 3, limit: 4, phase: null }).fallback), null);
   assert.match(index, /if \(phoneVentures\?\.queue\.waiting\) \{\n\s+await phoneVentures\.runWaiting\(\);\n\s+continue;/);
 });
 
@@ -714,4 +717,29 @@ test("the phone is notified when ideas are ready and when the build ends: once f
   assert.deepEqual(await run(() => 1), ["stopped"]);
   // building a shelf idea has no search to report
   assert.deepEqual(await run((h) => (feed(h, { type: "run_started", mode: "build", budget: 6 }), 0)), ["venture_built"]);
+});
+
+test("the pitch-time question times out to 'No thanks' after 15 minutes and says so, while a build's own money question waits as long as it takes", async () => {
+  const { PITCH_TIMEOUT_MS } = await import("../src/venture/phone.js");
+  assert.equal(PITCH_TIMEOUT_MS, 15 * 60_000);
+  const q = investQuestion({ next: { name: "Beta" }, waiting: [{ name: "Beta" }, { name: "Gamma" }], remaining: 0.4, suggested: 2 });
+  assert.equal(q.fallback, "No thanks");
+  assert.equal(q.timeoutMs, PITCH_TIMEOUT_MS);
+  assert.match(q.prompt, /15 minutes it is taken as no, and they stay on your shelf/);
+  assert.equal(investAnswer(q.fallback), null, "a timeout is never a yes");
+  await withVentureOn(true, async () => {
+    const asked: { prompt: string; timeoutMs?: number }[] = [];
+    const t = session({
+      ask: async (x) => (asked.push(x), "No thanks"),
+      runMain: async (_argv, hooks) => {
+        await hooks.invest!({ next: { name: "Beta" } as never, waiting: [{ name: "Beta" }] as never, remaining: 0.4, suggested: 2 });
+        await hooks.extend!({ idea: { name: "Alpha" } as never, spent: 3, limit: 4, phase: null });
+        return 0;
+      },
+    });
+    t.s.handlers().onVentureStart!({ budget: 6 });
+    await t.s.runWaiting();
+    assert.equal(asked[0]!.timeoutMs, PITCH_TIMEOUT_MS, "the pitch question has the timeout");
+    assert.equal(asked[1]!.timeoutMs, undefined, "a build that is still running keeps waiting for its answer (it carries on meanwhile)");
+  });
 });

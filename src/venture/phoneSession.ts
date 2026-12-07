@@ -31,7 +31,7 @@ export interface PhoneCtx {
   /** A reason to stop now (a person pressed Stop), or nothing. */
   stopReason(): string | undefined;
   /** Asks a person, on every surface at once. It is never answered for them. */
-  ask(q: { prompt: string; choices: string[]; fallback: string }): Promise<string>;
+  ask(q: { prompt: string; choices: string[]; fallback: string; /** Taken as the fallback after this long without an answer; without it the question waits for as long as it takes. */ timeoutMs?: number }): Promise<string>;
   log(line: string): void;
   /** Leaves one entry for a finished run in the History list. */
   record?(r: RunRecord): void;
