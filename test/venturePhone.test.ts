@@ -325,7 +325,7 @@ test("a queued start runs when the session is free, with the phone's budget, and
     assert.equal(await t.s.runWaiting(), true);
     assert.deepEqual(calls[0]!.argv, ["--budget", "8", "--build-budget", "6", "--survivors", "2", "--topic", "scrap yards"]);
     assert.deepEqual(t.states(), ["queued", "starting", "done"]);
-    const wire = t.sent.filter((e) => e.kind.startsWith("venture.") && e.kind !== "venture.start_state");
+    const wire = t.sent.filter((e) => e.kind.startsWith("venture.") && e.kind !== "venture.start_state" && e.kind !== "venture.ideas");
     assert.deepEqual(wire.map((e) => e.kind), ["venture.stage", "venture.handoff_ready"]);
     assert.ok(!JSON.stringify(wire).includes("secret"), "no local path goes to the phone");
     assert.match(asked[0]!.prompt, /Pitch time!/);
@@ -615,4 +615,35 @@ test("a run typed at the computer while the app is linked shows its progress in 
     assert.deepEqual(t.states(), ["starting", "done"]);
     assert.deepEqual(t.sent.filter((e) => e.kind === "venture.stage").length, 1);
   });
+});
+
+test("a phone can list the saved ideas and save one; a bad idea is refused with the reason, and a finished run sends the list again", async () => {
+  const { readBacklog } = await import("../src/venture/ideas.js");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "phone-ideas-"));
+  const was = process.env.YIMPIM_HOME;
+  process.env.YIMPIM_HOME = home;
+  try {
+    await withVentureOn(true, async () => {
+      const t = session({ runMain: async () => 0 });
+      const h = t.s.handlers();
+      h.onVentureIdeas!();
+      assert.deepEqual(t.sent.at(-1), { kind: "venture.ideas", payload: { ideas: [] } });
+      h.onVentureIdeaAdd!({ text: "  tree   risk app  ", tags: ["Arborist", "b2b"] });
+      const listed = t.sent.at(-1)!.payload.ideas as { id: string; text: string; tags: string[]; status: string }[];
+      assert.deepEqual(listed.map((i) => [i.id, i.text, i.tags, i.status]), [["i1", "tree risk app", ["arborist", "b2b"], "open"]]);
+      assert.equal(readBacklog().ideas.length, 1);
+      const before = t.sent.length;
+      h.onVentureIdeaAdd!({ text: "x", tags: [] });
+      assert.equal(t.sent.length, before + 1);
+      assert.equal(t.sent.at(-1)!.kind, "command.refused");
+      assert.match(String(t.sent.at(-1)!.payload.reason), /few words/);
+      assert.equal(readBacklog().ideas.length, 1, "a refused idea is not saved");
+      h.onVentureStart!({ budget: 6, ideaId: "i1" });
+      assert.equal(await t.s.runWaiting(), true);
+      assert.equal(t.sent.filter((e) => e.kind === "venture.ideas").length >= 3, true, "the list is sent again when the run ends");
+    });
+  } finally {
+    if (was === undefined) delete process.env.YIMPIM_HOME;
+    else process.env.YIMPIM_HOME = was;
+  }
 });

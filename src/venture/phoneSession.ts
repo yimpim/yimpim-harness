@@ -10,6 +10,7 @@ import { runFollowUp } from "./followup.js";
 import { renameIdea } from "./identity.js";
 import { candidateIn, checkStart, extendQuestion, ideaDir, investAnswer, investQuestion, PhoneQueue, startArgv, type TaskParams } from "./phone.js";
 import { ventureEnabled } from "./setup.js";
+import { addIdea, readBacklog } from "./ideas.js";
 import { readHandoff, toWire } from "./wire.js";
 import { RunHistory, type RunRecord } from "./historyEntry.js";
 
@@ -45,8 +46,17 @@ export class PhoneVentureSession {
   constructor(private readonly ctx: PhoneCtx) {}
 
   /** Handlers to add to the session's phone handlers. */
-  handlers(): Pick<RemoteHandlers, "onVentureStart" | "onVentureCancelStart" | "onVentureTask" | "onVentureRename" | "onFetchHandoff"> {
+  handlers(): Pick<RemoteHandlers, "onVentureIdeas" | "onVentureIdeaAdd" | "onVentureStart" | "onVentureCancelStart" | "onVentureTask" | "onVentureRename" | "onFetchHandoff"> {
     return {
+      onVentureIdeas: () => this.pushIdeas(),
+      onVentureIdeaAdd: (p) => {
+        try {
+          addIdea(p.text, p.tags);
+        } catch (err) {
+          return this.ctx.push("command.refused", { verb: "venture.idea_add", reason: (err as Error).message.slice(0, 200) });
+        }
+        this.pushIdeas();
+      },
       onVentureStart: (raw) => {
         const checked = checkStart(raw);
         if (!checked.ok) return this.ctx.push("venture.start_state", { state: "refused", reason: checked.reason });
@@ -92,6 +102,16 @@ export class PhoneVentureSession {
         this.ctx.handoff(runId, idea, got);
       },
     };
+  }
+
+  /** The saved business ideas, as the phone's start sheet lists them. A broken file is reported, not sent as an empty list. */
+  pushIdeas(): void {
+    try {
+      const ideas = readBacklog().ideas.slice(-100).map((i) => ({ id: i.id, text: i.text.slice(0, 600), tags: i.tags.slice(0, 6), status: i.status, createdAt: i.createdAt, ...(i.built ? { built: { runId: i.built.runId, slug: i.built.slug } } : {}) }));
+      this.ctx.push("venture.ideas", { ideas });
+    } catch (err) {
+      this.ctx.push("command.refused", { verb: "venture.ideas", reason: (err as Error).message.slice(0, 200) });
+    }
   }
 
   /** Stop, or the end of the session: nothing waiting is run later. */
@@ -146,6 +166,7 @@ export class PhoneVentureSession {
         },
       });
       this.leave(history, code);
+      this.pushIdeas();
       this.ctx.push("venture.start_state", code === 0 || code === 2 ? { state: "done" } : { state: "refused", reason: "The run could not start. See the computer's terminal." });
     } catch (err) {
       this.ctx.push("venture.start_state", { state: "refused", reason: String((err as Error).message ?? err).slice(0, 200) });

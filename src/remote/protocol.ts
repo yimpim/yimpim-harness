@@ -172,12 +172,16 @@ export type RemoteVerb =
    */
   | { verb: "venture.task"; runId: string; idea: string; text: string; allowance: number }
   /** Tier 2 — changes an idea's name (its label only: the folder and everything keyed by it stay). Answered with `venture.renamed` or `command.refused`. */
-  | { verb: "venture.rename"; runId: string; idea: string; name: string };
+  | { verb: "venture.rename"; runId: string; idea: string; name: string }
+  /** Tier 1 — asks for the saved business ideas on this computer (~/.yimpim/ideas.json), answered with `venture.ideas`. A read only. */
+  | { verb: "venture.ideas" }
+  /** Tier 2 — saves a business idea to the backlog on this computer (3 to 600 characters, up to 6 short tags). Answered with the new `venture.ideas`, or `command.refused`. It starts nothing and spends nothing. */
+  | { verb: "venture.idea_add"; text: string; tags?: string[] };
 
 export type VerbName = RemoteVerb["verb"];
 
 /** Verbs that can never be disabled: stopping (and viewing something already produced) is always safe. */
-export const ALWAYS_ALLOWED: VerbName[] = ["abort", "ping", "hold_question", "fetch_diff", "fetch_history", "history_replay", "fetch_screenshot", "get_model_config", "get_roadmap", "get_usage", "list_models", "history.list", "venture.fetch_handoff", "venture.cancel_start"];
+export const ALWAYS_ALLOWED: VerbName[] = ["abort", "ping", "hold_question", "fetch_diff", "fetch_history", "history_replay", "fetch_screenshot", "get_model_config", "get_roadmap", "get_usage", "list_models", "history.list", "venture.fetch_handoff", "venture.cancel_start", "venture.ideas"];
 
 export interface RemoteCommand {
   id: string;
@@ -665,7 +669,9 @@ export type RemoteEvent =
   /** Where a `venture.task` stands, the same way, for one idea. */
   | { kind: "venture.task_state"; runId: string; idea: string; state: "queued" | "starting" | "refused" | "cancelled" | "done" | "failed"; reason?: string }
   /** An idea has a new name. `files` and `mentions` count where the old name still appears in the product's own files, which a follow-up task can update. */
-  | { kind: "venture.renamed"; runId: string; idea: string; name: string; previous: string; files: number; mentions: number };
+  | { kind: "venture.renamed"; runId: string; idea: string; name: string; previous: string; files: number; mentions: number }
+  /** The saved business ideas, newest last: sent when a phone asks (`venture.ideas`), after one is added, and when a run started from one ends. `built` is set once something was built from it. A run starts from one with `venture.start` and its `ideaId`. */
+  | { kind: "venture.ideas"; ideas: { id: string; text: string; tags: string[]; status: "open" | "built"; createdAt: string; built?: { runId: string; slug: string } }[] };
 
 /** One candidate model as shown to a device picking a primary/backup for a role — the wire shape of what `/model`'s own picker already computes from the OpenRouter catalog (see models.ts's `CatalogModel`/`formatModel`). */
 export interface ModelCatalogEntry {
