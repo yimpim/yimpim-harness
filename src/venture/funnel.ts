@@ -1,6 +1,7 @@
 /**
  * The shape of a venture run, with no model and no disk: what an idea is, how model replies become ideas and scores, and who survives.
  */
+import type { NameCheck } from "./domains.js";
 import type { Alternative, Cited } from "./evidence.js";
 
 /**
@@ -84,6 +85,10 @@ export interface Idea {
   pricing: string;
   mvpScope: string;
   demo: string;
+  /** Other names the Inventor offered, in case the first one is not usable (its domain is taken, or it breaks the naming rules). Gone once a name is chosen. */
+  nameAlternatives?: string[];
+  /** How the name was chosen: the names weighed and which domains were free. */
+  nameCheck?: NameCheck;
 }
 
 export interface Score {
@@ -280,6 +285,7 @@ export function parseIdeasChecked(reply: string): { ideas: RawIdea[]; rejected: 
     const bc = (r.businessCase ?? r.business_case ?? {}) as Record<string, unknown>;
     const idea: RawIdea = {
       name: str(r.name, 60),
+      ...(Array.isArray(r.nameAlternatives) ? { nameAlternatives: r.nameAlternatives.map((n) => str(n, 60)).filter(Boolean).slice(0, 3) } : {}),
       oneLiner: str(r.oneLiner ?? r.one_liner, 160),
       audience: str(r.audience ?? r.targetAudience),
       painPoint: str(r.painPoint ?? r.pain_point ?? r.pain),

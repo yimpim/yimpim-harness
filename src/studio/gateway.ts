@@ -30,6 +30,8 @@ export interface OpSpec {
 
 export interface Provider {
   id: string;
+  /** A public service that needs no token (a lookup of public records): it is still logged and stopped by the kill switch. */
+  noCredentials?: boolean;
   ops: Record<string, OpSpec>;
 }
 
@@ -99,7 +101,7 @@ export class Gateway {
     const spec = Object.prototype.hasOwnProperty.call(p.ops, op) ? p.ops[op] : undefined;
     if (!spec) return deny(`${provider}.${op} is not an allowed operation.`);
     const cred = this.o.store.credentials(provider);
-    if (Object.keys(cred).length === 0) return deny(`${provider} is not connected: no token is stored for it.`);
+    if (Object.keys(cred).length === 0 && !p.noCredentials) return deny(`${provider} is not connected: no token is stored for it.`);
     const r = this.resolve(provider, args);
     if ("error" in r) return deny(r.error);
     if (this.o.capUsd !== undefined && this.spent + spec.costUsd > this.o.capUsd) return deny(`This could cost $${spec.costUsd.toFixed(2)}, which would go over the $${this.o.capUsd.toFixed(2)} cap.`);

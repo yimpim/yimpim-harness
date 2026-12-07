@@ -243,6 +243,7 @@ const VENTURE_USAGE = [
   "  /venture status       Is it on, and is a Brave key saved",
   "  /venture on | off     Switch it on or off",
   "  /venture run [flags]  Start a run, for example: /venture run --budget 6 --remote",
+  "  /venture idea add \"<text>\" [--tag t] | idea list   Keep business ideas of your own; start a run from one with --from-idea <id> (--json for a phone)",
   "  /venture rename <idea> <new name>   Change an idea's name (its folder and ledger stay as they are)",
   "  /venture help         This list (flags: /venture run --help)",
   "",
@@ -282,6 +283,10 @@ export async function ventureCommand(args: string[]): Promise<number> {
       console.error(`Could not change it: ${(err as Error).message}`);
       return 1;
     }
+  }
+  if (sub === "idea") {
+    const { ideaCommand } = await import("./ideas.js");
+    return ideaCommand(rest);
   }
   if (sub === "rename") {
     const out = renameFromWords(rest, readOutDir());

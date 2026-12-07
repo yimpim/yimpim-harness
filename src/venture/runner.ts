@@ -21,6 +21,9 @@ import { visionPolish, visionReport, type Capturer } from "./vision.js";
 import { entryOf, loadHistory, noveltyOf, pickAngle, recentBuildLines, recordAngle, recordHistory, seedBlacklist, type HistoryFile } from "./history.js";
 import { FloorStream } from "./floorStream.js";
 import type { YimpimEvent } from "../events.js";
+import { chooseNames, domainLine, type DomainLookup } from "./domains.js";
+import { writeNameCheck } from "./identity.js";
+import { namingPrompt, readNaming, type Conventions } from "./naming.js";
 import { candidatesOf, CANDIDATES_FILE, markBuilt, readCandidates, type Candidate, type CandidatesFile } from "./candidates.js";
 import { Feed, type FeedEvent, type FunnelIdea } from "./feed.js";
 import { BuildPool, MIN_FURTHER_BUILD } from "./pool.js";
@@ -124,6 +127,10 @@ export interface Deps {
   research(queries: string[], startAt: number): Promise<Evidence[]>;
   /** One Scout turn: the model runs OpenRouter's search and fetch tools and what they retrieved comes back as results. Optional: without it there is no web scout. */
   scout?(o: { models: string[]; system: string; user: string; tools: Record<string, unknown>[]; reason: string }): Promise<{ text: string; results: WebResult[]; reportedCost: number }>;
+  /** Whether a domain is registered (RDAP, through the studio gateway). Without it names are only checked against the naming rules. */
+  domainLookup?: DomainLookup;
+  /** The naming rules; the person's ~/.yimpim/naming.json (or the defaults) when not given. */
+  naming?: Conventions;
   /** One Brave search, optionally limited to a site. The caller paces and caps them. */
   brave?(o: { query: string; site: string | null }): Promise<WebResult[]>;
   /** What already exists for a short description. */
@@ -185,6 +192,8 @@ export interface RunResult {
   /** The run was stopped by a person before it finished. */
   stopped?: boolean;
 }
+
+const conventionsOf = (deps: Deps): Conventions => deps.naming ?? readNaming().conventions;
 
 type Ask = (scope: Scope, role: Role, models: string[], system: string, user: string, reason: string) => Promise<string>;
 
@@ -381,8 +390,8 @@ export async function runVenture(opts: RunOptions, deps: Deps): Promise<RunResul
         allPosts.push(...posts);
         if (posts.length < 4) deps.log(`[VENTURE] Round ${n}: only ${posts.length} real post(s) found, so ideas here will have to rest on adjacent tools and scenarios.`);
 
-        const reply = await ask(find, "PLANNER", opts.models.generator, GENERATE_SYSTEM, generate(opts.ideas, posts, [...used], feedback, blacklist.incumbents, blacklistText(blacklist)), `Round ${n}: ideas from ${posts.length} real posts`);
-        const proposed = parseIdeas(reply);
+        const reply = await ask(find, "PLANNER", opts.models.generator, GENERATE_SYSTEM + " " + namingPrompt(conventionsOf(deps)), generate(opts.ideas, posts, [...used], feedback, blacklist.incumbents, blacklistText(blacklist)), `Round ${n}: ideas from ${posts.length} real posts`);
+        const proposed = await chooseNames(parseIdeas(reply), conventionsOf(deps), deps.domainLookup, (l) => deps.log(l));
         if (proposed.length === 0) deps.log(`[VENTURE] Round ${n}: no usable ideas in the reply: ${redactOutbound(reply).replace(/s+/g, " ").slice(0, 300)}`);
         round.proposed = proposed.length;
         if (proposed.length === 0) feed.emit({ type: "activity", role: "inventor", text: `Round ${n}: no usable ideas came back, so this round found nothing to judge.` });
@@ -628,8 +637,17 @@ async function dossier(result: RunResult, runDir: string, scope: Scope, opts: Ru
   if (notes.length > 2) writeSafe(path.join(runDir, "DOSSIER.md"), notes.join("\n"));
 }
 
+function writeIdentityDomains(b: Built): void {
+  try {
+    writeNameCheck(b.dir, b.idea.id, b.idea.nameCheck!);
+  } catch {
+    // the summary still carries the result
+  }
+}
+
 function finish(result: RunResult, runDir: string, opts: RunOptions, budget: Budget, deps: Deps, reason?: string, summaryName = "SUMMARY.md"): RunResult {
   result.spent = budget.spent;
+  for (const b of result.built) if (b.idea.nameCheck) writeIdentityDomains(b);
   writeSafe(path.join(runDir, summaryName), summary(result, opts, budget, reason, readRollup(runDir)));
   deps.log(`[VENTURE] Done. ${usd(budget.spent)} of ${usd(budget.cap)} spent. Read ${path.join(runDir, summaryName)}`);
   return result;
@@ -735,6 +753,11 @@ function summary(r: RunResult, opts: RunOptions, budget: Budget, reason?: string
     const b = r.built.find((y) => y.idea.id === x.idea.id);
     const result = x.survived ? (b?.build?.ok ? (b.build.needsEyes ? "needs your eyes: " + b.build.needsEyes[0] : b.build.notes ? "built with notes: " + b.build.notes[0] : "built") + (b.build.tests ? ` · ${b.build.tests.passed} unit test${b.build.tests.passed === 1 ? "" : "s"} passing${b.build.tests.failed ? `, ${b.build.tests.failed} failing` : ""}` : "") : b ? `build stopped${b.build?.stopped ? `: ${b.build.stopped}` : ""}` : "survived") : `killed: ${x.killReason ?? ""}`;
     lines.push(`| ${x.rank} | ${x.idea.name} | ${x.average.feasibility.toFixed(1)} | ${x.average.willingnessToPay.toFixed(1)} | ${x.average.differentiation.toFixed(1)} | ${result.replace(/\|/g, "/")} | ${b ? usd(budget.spentOn(`build:${x.idea.id}`) + b.launchSpent) : "-"} |`);
+  }
+  const named = r.ranked.filter((x) => x.idea.nameCheck);
+  if (named.length) {
+    lines.push("", "## Names and domains", "", "Looked up by RDAP; unknown means the registry did not answer, so check it by hand.", "", "| Idea | Domains | Names weighed |", "|---|---|---|");
+    for (const x of named) lines.push(`| ${x.idea.name} | ${x.idea.nameCheck!.domains.map(domainLine).join(", ")} | ${x.idea.nameCheck!.considered.map((c) => `${c.name} (${c.status === "not checked" ? c.problems.join("; ") || "not checked" : c.status})`).join(", ").replace(/|/g, "/")} |`);
   }
   lines.push("", "## Every idea");
   for (const x of r.ranked)

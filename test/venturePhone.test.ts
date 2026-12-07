@@ -135,7 +135,7 @@ test("renaming changes the name everywhere it is shown and touches nothing it is
   assert.ok(fs.existsSync(path.join(runDir, "scrapfly", "index.html")), "the folder stays where it was");
   assert.match(fs.readFileSync(path.join(runDir, "scrapfly", "index.html"), "utf8"), /ScrapFly/, "the product's own text is left for a reviewed task");
   assert.deepEqual(readIdentity(path.join(runDir, "scrapfly")), { slug: "scrapfly", name: "ScrapMasterT", renamedFrom: ["ScrapFly"], at: readIdentity(path.join(runDir, "scrapfly"))!.at });
-  const again = renameIdea(runDir, "scrapfly", "Scrap Master Two");
+  const again = renameIdea(runDir, "scrapfly", "Scrap Master");
   assert.ok(again.ok);
   assert.deepEqual(readIdentity(path.join(runDir, "scrapfly"))!.renamedFrom, ["ScrapFly", "ScrapMasterT"], "every earlier name is remembered");
   assert.equal(ideaDir(out, "run-1", "scrapfly") !== null, true);

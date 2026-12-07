@@ -6,6 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CANDIDATES_FILE, readCandidates } from "./candidates.js";
+import type { NameCheck } from "./domains.js";
+import { namingProblems, readNaming, type Conventions } from "./naming.js";
 
 export const IDENTITY_FILE = path.join(".venture", "identity.json");
 
@@ -15,6 +17,8 @@ export interface Identity {
   /** Every earlier name, oldest first. */
   renamedFrom: string[];
   at: string;
+  /** Which domains were free when the name was chosen (see domains.ts). They describe the name inside them, which is not the current name after a rename. */
+  domains?: NameCheck;
 }
 
 const SIMPLE = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -22,17 +26,27 @@ const SIMPLE = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "")
 /** A name tidied for use: spaces collapsed and trimmed. */
 export const tidyName = (name: string): string => name.replace(/\s+/g, " ").trim();
 
-export type NameCheck = { ok: true; name: string } | { ok: false; reason: string };
+export type NameCheckResult = { ok: true; name: string } | { ok: false; reason: string };
 
 /** Whether `name` may become this idea's name. `others` are the other ideas' names and slugs in the same venture. */
-export function checkName(name: string, others: readonly string[]): NameCheck {
+export function checkName(name: string, others: readonly string[], conventions?: Conventions): NameCheckResult {
   const clean = tidyName(name);
   if (clean.length < 2 || clean.length > 40) return { ok: false, reason: "A name is 2 to 40 characters." };
   if (!/^[A-Za-z0-9][A-Za-z0-9 ._&'-]*$/.test(clean)) return { ok: false, reason: "Use letters, numbers, spaces and . _ & ' - only, starting with a letter or number." };
   if (!/[A-Za-z0-9]{2,}/.test(clean)) return { ok: false, reason: "A name needs at least two letters or numbers together." };
   const same = others.find((o) => SIMPLE(o) === SIMPLE(clean));
   if (same !== undefined) return { ok: false, reason: `"${same}" is already taken in this venture (names are compared ignoring case and spaces).` };
+  const broken = conventions ? namingProblems(clean, conventions) : [];
+  if (broken.length) return { ok: false, reason: `"${clean}" breaks the naming rules: ${broken.join("; ")}. (The rules are in ~/.yimpim/naming.json.)` };
   return { ok: true, name: clean };
+}
+
+/** Keeps what was looked up for an idea's name in its identity file, making the file if the idea has none yet. */
+export function writeNameCheck(ideaDir: string, slug: string, check: NameCheck): void {
+  const before = readIdentity(ideaDir);
+  const identity: Identity = { slug, name: before?.name ?? check.name, renamedFrom: before?.renamedFrom ?? [], at: before?.at ?? check.checkedAt, domains: check };
+  fs.mkdirSync(path.join(ideaDir, ".venture"), { recursive: true });
+  fs.writeFileSync(path.join(ideaDir, IDENTITY_FILE), JSON.stringify(identity, null, 2));
 }
 
 export function readIdentity(ideaDir: string): Identity | null {
@@ -95,7 +109,7 @@ export function renameIdea(runDir: string, slug: string, newName: string): Renam
   const cand = saved.candidates.find((c) => c.slug === slug);
   if (!cand) return { ok: false, reason: `There is no idea "${slug}" in this venture.` };
   const others = saved.candidates.filter((c) => c.slug !== slug).flatMap((c) => [c.name, c.slug]);
-  const checked = checkName(newName, others);
+  const checked = checkName(newName, others, readNaming().conventions);
   if (!checked.ok) return checked;
   if (checked.name === cand.name) return { ok: false, reason: "That is already its name." };
   const ideaDir = path.join(runDir, slug);
@@ -105,7 +119,7 @@ export function renameIdea(runDir: string, slug: string, newName: string): Renam
   fs.writeFileSync(path.join(runDir, CANDIDATES_FILE), JSON.stringify(saved, null, 2));
   if (fs.existsSync(ideaDir)) {
     const before = readIdentity(ideaDir);
-    const identity: Identity = { slug, name: checked.name, renamedFrom: [...(before?.renamedFrom ?? []), previous], at: new Date().toISOString() };
+    const identity: Identity = { slug, name: checked.name, renamedFrom: [...(before?.renamedFrom ?? []), previous], at: new Date().toISOString(), ...(before?.domains ? { domains: before.domains } : {}) };
     fs.mkdirSync(path.join(ideaDir, ".venture"), { recursive: true });
     fs.writeFileSync(path.join(ideaDir, IDENTITY_FILE), JSON.stringify(identity, null, 2));
   }
