@@ -205,3 +205,53 @@ test("the board carries the Inventor's report, and an older board without one ge
   const bare = readHandoff(out, new Set(["run-1"]), "run-1", "scrapfly");
   assert.equal(JSON.parse((bare as { board: string }).board).report, undefined, "no saved candidates: the board is sent as it was");
 });
+
+test("`venture board <run>/<slug>` writes a built idea's board again with the pictures and the report, and says what it cannot do", async () => {
+  const { boardCommand } = await import("../src/venture/boardCommand.js");
+  const out = tmp();
+  const runDir = path.join(out, "run-9");
+  const buildDir = path.join(runDir, "scrapfly");
+  fs.mkdirSync(buildDir, { recursive: true });
+  fs.writeFileSync(path.join(buildDir, "index.html"), SAAS_PAGE);
+  fs.writeFileSync(path.join(runDir, "candidates.json"), JSON.stringify({ version: 1, runId: "run-9", createdAt: "2026-12-07T00:00:00.000Z", candidates: [candidate()] }));
+  const logs: string[] = [];
+  const errors: string[] = [];
+  const log = console.log;
+  const error = console.error;
+  console.log = (...a: unknown[]) => void logs.push(a.join(" "));
+  console.error = (...a: unknown[]) => void errors.push(a.join(" "));
+  try {
+    const tall = { ...shot("desktop"), height: 4960 };
+    assert.equal(await boardCommand(["run-9/scrapfly"], out, { capture: async () => ({ shots: [tall, { ...shot("mobile"), height: 7384 }] }) }), 0);
+    const board = JSON.parse(fs.readFileSync(path.join(buildDir, BOARD_FILE), "utf8"));
+    assert.deepEqual(board.screens.map((s: { viewport: string; height: number }) => [s.viewport, s.height]), [["desktop", 4960], ["mobile", 7384]]);
+    assert.ok(board.report, "the report is on the rewritten board");
+    assert.match(logs.join("\n"), /desktop 1440x4960, mobile 390x7384/);
+    assert.equal(await boardCommand([], out), 2);
+    assert.equal(await boardCommand(["run-9/nothing"], out), 1);
+    assert.equal(await boardCommand(["run-0/scrapfly"], out), 1);
+    fs.rmSync(path.join(buildDir, "index.html"));
+    assert.equal(await boardCommand(["run-9/scrapfly"], out), 1);
+    assert.match(errors.join("\n"), /has not been built/);
+  } finally {
+    console.log = log;
+    console.error = error;
+  }
+});
+
+test("the Inventor's report never has a field longer than the phone accepts, however long the idea's own text is", async () => {
+  const { ideaReportOf } = await import("../src/venture/ideaReport.js");
+  const long = "x".repeat(5000);
+  const idea = { ...candidate().idea, pricing: long, mvpScope: long, valueMoat: long, businessCase: { ...candidate().idea.businessCase, scenario: long, adjacent: long, buyer: long }, evidence: Array.from({ length: 9 }, () => ({ id: "E1", quote: long })), alternatives: Array.from({ length: 12 }, () => ({ name: "A", url: "u", about: long })) };
+  const r = ideaReportOf(idea as never, [long, long, long, long, long, long]);
+  assert.equal(r.scenario.length, 1000);
+  assert.equal(r.pricing.length, 400);
+  assert.equal(r.adjacent.length, 900);
+  assert.equal(r.buyer.length, 500);
+  assert.equal(r.quotes.length, 3);
+  assert.ok(r.quotes.every((q) => q.length <= 400));
+  assert.equal(r.alternatives.length, 5);
+  assert.ok(r.alternatives.every((a) => a.length <= 400));
+  assert.equal(r.notes.length, 3);
+  assert.ok(r.notes.every((n) => n.length <= 400));
+});

@@ -249,6 +249,7 @@ const VENTURE_USAGE = [
   "  /venture run [flags]  Start a run, for example: /venture run --budget 6 --remote",
   "  /venture topic add \"<text>\" [--tag t] | topic list   Keep niches to explore; start a run from one with --from-topic <id> (--json for a phone)",
   "  /venture shelf [--all] [--json]   Ideas that cleared the judges, from every run: build one later with run --build <run-id>/<slug>",
+  "  /venture board <run-id>/<slug>   Write a built idea's hand-off board again (whole-page pictures, the Inventor's report), for a build made before they were part of it",
   "  /venture rename <idea> <new name>   Change an idea's name (its folder and ledger stay as they are)",
   "  /venture help         This list (flags: /venture run --help)",
   "",
@@ -288,6 +289,10 @@ export async function ventureCommand(args: string[]): Promise<number> {
       console.error(`Could not change it: ${(err as Error).message}`);
       return 1;
     }
+  }
+  if (sub === "board") {
+    const { boardCommand } = await import("./boardCommand.js");
+    return boardCommand(rest, readOutDir());
   }
   if (sub === "shelf") {
     const { shelfCommand } = await import("./shelf.js");
