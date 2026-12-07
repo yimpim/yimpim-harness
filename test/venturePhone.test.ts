@@ -597,3 +597,22 @@ test("a start from the phone can name a saved idea: it must exist on this comput
     else process.env.YIMPIM_HOME = was;
   }
 });
+
+test("a run typed at the computer while the app is linked shows its progress in the app, is not unattended, and a second one is refused while it runs", async () => {
+  await withVentureOn(true, async () => {
+    let inner: Promise<number> | undefined;
+    const t = session({
+      runMain: async (argv, hooks: MainHooks) => {
+        assert.deepEqual(argv, ["--budget", "4", "--from-idea", "i1"]);
+        assert.equal(hooks.unattended, undefined, "someone is at the terminal, so it may ask");
+        hooks.onFeed?.({ type: "stage", stage: "build", at: "x" } as never, "run-3");
+        inner = t.s.runTyped(["--budget", "1"]);
+        return 0;
+      },
+    });
+    assert.equal(await t.s.runTyped(["--budget", "4", "--from-idea", "i1"]), 0);
+    assert.equal(await inner, 1, "one run at a time from this session");
+    assert.deepEqual(t.states(), ["starting", "done"]);
+    assert.deepEqual(t.sent.filter((e) => e.kind === "venture.stage").length, 1);
+  });
+});

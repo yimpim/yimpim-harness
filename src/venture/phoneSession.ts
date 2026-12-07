@@ -112,36 +112,54 @@ export class PhoneVentureSession {
     }
   }
 
+/**
+   * A run typed at the computer (/venture run ...) while this session is linked to the app: the same run as one started from the phone, so the app shows its progress, can
+   * stop it and is asked the same money questions (on the terminal and the phone at once). Returns the run's exit code, or 1 when another run is already going.
+   */
+  async runTyped(argv: string[]): Promise<number> {
+    if (this.running !== undefined) {
+      this.ctx.log?.("[VENTURE] A venture run or task is already going from this session; wait for it to finish.");
+      return 1;
+    }
+    return this.execute(argv, undefined, false);
+  }
+
+  private async execute(argv: string[], topic: string | undefined, unattended: boolean): Promise<number> {
+    this.running = "";
+    this.ctx.push("venture.start_state", { state: "starting" });
+    const history = new RunHistory(topic);
+    let code = 1;
+    try {
+      const run = this.ctx.runMain ?? (async (a: string[], hooks: import("./cli.js").MainHooks) => (await import("./cli.js")).main(a, hooks));
+      code = await run(argv, {
+        ...(unattended ? { unattended: true } : {}),
+        stopReason: () => this.ctx.stopReason(),
+        onFeed: (e, runId) => {
+          history.feed(e, runId);
+          const w = toWire(runId, e);
+          if (w) this.ctx.push(w.kind, w.payload);
+        },
+        extend: async (o) => investAnswer(await this.ctx.ask(extendQuestion({ name: o.idea.name, spent: o.spent, limit: o.limit, phase: o.phase }))),
+        invest: async (o) => {
+          const q = investQuestion({ next: o.next, waiting: o.waiting, remaining: o.remaining, suggested: o.suggested });
+          return investAnswer(await this.ctx.ask(q));
+        },
+      });
+      this.leave(history, code);
+      this.ctx.push("venture.start_state", code === 0 || code === 2 ? { state: "done" } : { state: "refused", reason: "The run could not start. See the computer's terminal." });
+    } catch (err) {
+      this.ctx.push("venture.start_state", { state: "refused", reason: String((err as Error).message ?? err).slice(0, 200) });
+    } finally {
+      this.running = undefined;
+    }
+    return code;
+  }
+
   async runWaiting(): Promise<boolean> {
     const job = this.queue.take();
     if (!job) return false;
     if (job.kind === "venture") {
-      this.running = "";
-      this.ctx.push("venture.start_state", { state: "starting" });
-      const history = new RunHistory(job.params.topic);
-      try {
-        const run = this.ctx.runMain ?? (async (argv, hooks) => (await import("./cli.js")).main(argv, hooks));
-        const code = await run(startArgv(job.params), {
-          unattended: true,
-          stopReason: () => this.ctx.stopReason(),
-          onFeed: (e, runId) => {
-            history.feed(e, runId);
-            const w = toWire(runId, e);
-            if (w) this.ctx.push(w.kind, w.payload);
-          },
-          extend: async (o) => investAnswer(await this.ctx.ask(extendQuestion({ name: o.idea.name, spent: o.spent, limit: o.limit, phase: o.phase }))),
-          invest: async (o) => {
-            const q = investQuestion({ next: o.next, waiting: o.waiting, remaining: o.remaining, suggested: o.suggested });
-            return investAnswer(await this.ctx.ask(q));
-          },
-        });
-        this.leave(history, code);
-        this.ctx.push("venture.start_state", code === 0 || code === 2 ? { state: "done" } : { state: "refused", reason: "The run could not start. See the computer's terminal." });
-      } catch (err) {
-        this.ctx.push("venture.start_state", { state: "refused", reason: String((err as Error).message ?? err).slice(0, 200) });
-      } finally {
-        this.running = undefined;
-      }
+      await this.execute(startArgv(job.params), job.params.topic, true);
       return true;
     }
     const t = job.params;

@@ -6345,9 +6345,13 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
           if (cameFromPhone() && !phoneMayRun(words)) {
             console.log("[VENTURE] That needs the terminal on your computer (it asks questions or starts a long run). Typed from the phone, /venture status, on, off, help and idea add/list work. To start a run from the phone, use the venture start screen in the app (it sends the budget you chose), not a typed /venture run.");
           } else {
+            // A run typed here while the app is linked goes through the phone session, so the app shows its progress and can stop it.
+            const first = (words[0] ?? "").toLowerCase();
+            const typedRun = !cameFromPhone() && phoneVentures && (first === "run" || first.startsWith("--"));
             pauseInput();
             try {
-              await ventureCommand(words);
+              if (typedRun) await phoneVentures!.runTyped(first === "run" ? words.slice(1) : words);
+              else await ventureCommand(words);
             } finally {
               resumeInput();
             }
