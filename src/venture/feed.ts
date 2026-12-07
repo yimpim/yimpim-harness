@@ -33,6 +33,32 @@ export type FeedEvent =
   | { type: "handoff_ready"; idea: string; file: string; bytes: number };
 
 /** One idea of a round, as the judges left it. */
+/** The Inventor's report on an idea that cleared the bar, for reading on the phone while it is built. Every field is plain text; lists are short. */
+export interface IdeaReport {
+  pricing: string;
+  mvp: string;
+  demo: string;
+  /** How it earns and what a copy cannot replicate (the value moat or the license gate). */
+  moat: string;
+  buyer: string;
+  adjacent: string;
+  scenario: string;
+  reach: string;
+  economics: string;
+  risks: string;
+  firstTest: string;
+  /** How well the Scout's posts back it: direct, partial or reasoned, with the number of verified quotes. */
+  grounding: string;
+  quotes: string[];
+  alternatives: string[];
+  /** What it costs to run, one line per service. */
+  costs: string[];
+  /** What each judge said was its weakest point. */
+  notes: string[];
+  /** Which domains were free for its name. */
+  domains: string[];
+}
+
 export interface FunnelIdea {
   idea: string;
   name: string;
@@ -47,6 +73,8 @@ export interface FunnelIdea {
   survived: boolean;
   /** Why it was kept (what the judges liked) or why it was dropped. */
   reason: string;
+  /** The Inventor's full report, only for an idea that cleared the bar. */
+  report?: IdeaReport;
 }
 
 export class Feed {

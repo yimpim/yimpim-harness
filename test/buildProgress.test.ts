@@ -130,4 +130,16 @@ describe("what goes to the phone about the plan, the funnel and the Build Judge"
     assert.equal((f.payload.ideas as unknown[]).length, 1, "an idea with a bad slug or an impossible score is dropped, not sent");
     assert.equal(toWire("run-1", { type: "funnel", round: 1, bar: 7, posts: 1, proposed: 1 } as never), null);
   });
+
+  test("a surviving idea's Inventor report goes to the phone as clipped text only; a dropped idea's never does", () => {
+    const base = { idea: "a", name: "Alpha", oneLiner: "o", audience: "au", pain: "p", model: "saas", feasibility: 8, willingnessToPay: 7, differentiation: 6, mean: 7, reason: "kept" };
+    const report = { pricing: "$49 one-time", mvp: "m".repeat(900), demo: "d", moat: "a key", buyer: "b", adjacent: "adj", scenario: "s", reach: "r", economics: "e", risks: "k", firstTest: "t", grounding: "direct, 2 verified quotes from 2 posts", quotes: ["q1", "q2", "q3", "q4"], alternatives: ["x"], costs: ["Pages (free): $0/mo at 10 users"], notes: ["weakest: pay"], domains: ["alpha.com free"], extra: "never sent" };
+    const f = toWire("run-1", { type: "funnel", round: 1, bar: 7, posts: 3, proposed: 2, ideas: [{ ...base, survived: true, report }, { ...base, idea: "b", survived: false, report }] } as never)!;
+    const [kept, dropped] = f.payload.ideas as { report?: Record<string, unknown> }[];
+    assert.equal((kept!.report!.mvp as string).length, 600);
+    assert.deepEqual(kept!.report!.quotes, ["q1", "q2", "q3"]);
+    assert.ok(!("extra" in kept!.report!));
+    assert.equal(kept!.report!.pricing, "$49 one-time");
+    assert.equal(dropped!.report, undefined);
+  });
 });

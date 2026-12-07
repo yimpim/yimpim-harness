@@ -262,6 +262,19 @@ test("after three weak rounds the run is cancelled and nothing is built", async 
   assert.ok(r.spent < 1, "the rest of the budget is kept");
 });
 
+test("the funnel the phone gets carries the Inventor's report for an idea that cleared the bar, and not for one that did not", async () => {
+  const out = tmp();
+  const { deps } = harness({ rounds: [{ names: ["Fee Eater", "Weak One"], scores: [8, 7, 7] }] });
+  const heard: { type: string; ideas?: { name: string; survived: boolean; report?: { pricing: string; buyer: string; grounding: string; notes: string[] } }[] }[] = [];
+  deps.onFeed = (e) => heard.push(e as never);
+  await runVenture(options(out, { survivors: 1 }), deps);
+  const funnel = heard.find((e) => e.type === "funnel")!;
+  const kept = funnel.ideas!.find((i) => i.survived)!;
+  assert.ok(kept.report, "a surviving idea has its report");
+  assert.ok(kept.report!.pricing.length > 0 && kept.report!.grounding.length > 0);
+  for (const i of funnel.ideas!.filter((x) => !x.survived)) assert.equal(i.report, undefined);
+});
+
 test("a run that ends without a build says why in its feed, so the app is not left idle with no word", async () => {
   const out = tmp();
   const { deps } = harness({ rounds: [{ names: ["One"], scores: [5, 3, 3] }, { names: ["Two"], scores: [5, 3, 3] }, { names: ["Three"], scores: [5, 3, 3] }] });

@@ -19,6 +19,15 @@ export const MAX_HANDOFF_BYTES = 3 * 1024 * 1024;
 const num = (v: unknown, max = 1_000_000): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 1_000_000) / 1_000_000 : null);
 const slug = (v: unknown): string | null => (typeof v === "string" && SLUG.test(v) ? v : null);
 const text = (v: unknown, max: number): string | null => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : null);
+const texts = (v: unknown, n: number, max: number): string[] => (Array.isArray(v) ? v.map((x) => text(x, max)).filter((x): x is string => !!x).slice(0, n) : []);
+
+/** The Inventor's report as the phone gets it: only text, each field and list cut to a size, nothing else carried over. */
+function reportOf(r: unknown): Record<string, unknown> | undefined {
+  if (!r || typeof r !== "object") return undefined;
+  const o = r as Record<string, unknown>;
+  const one = (k: string, max = 500): string => text(o[k], max) ?? "";
+  return { pricing: one("pricing", 300), mvp: one("mvp", 600), demo: one("demo", 400), moat: one("moat", 400), buyer: one("buyer", 300), adjacent: one("adjacent"), scenario: one("scenario", 700), reach: one("reach", 400), economics: one("economics", 500), risks: one("risks", 400), firstTest: one("firstTest", 400), grounding: one("grounding", 120), quotes: texts(o.quotes, 3, 300), alternatives: texts(o.alternatives, 5, 240), costs: texts(o.costs, 6, 160), notes: texts(o.notes, 3, 300), domains: texts(o.domains, 6, 60) };
+}
 
 export interface WireEvent {
   kind: string;
@@ -126,7 +135,7 @@ export function toWire(runId: string, e: FeedEvent): WireEvent | null {
         const name = text(i?.name, 80);
         const [f, w, d, mean] = [num(i?.feasibility, 10), num(i?.willingnessToPay, 10), num(i?.differentiation, 10), num(i?.mean, 10)];
         if (!idea || !name || f === null || w === null || d === null || mean === null || typeof i?.survived !== "boolean") continue;
-        ideas.push({ idea, name, oneLiner: text(i.oneLiner, 240) ?? "", audience: text(i.audience, 160) ?? "", pain: text(i.pain, 240) ?? "", model: i.model === "licensed_tool" ? "licensed_tool" : "saas", feasibility: f, willingnessToPay: w, differentiation: d, mean, survived: i.survived, reason: text(i.reason, 320) ?? "" });
+        ideas.push({ idea, name, oneLiner: text(i.oneLiner, 240) ?? "", audience: text(i.audience, 160) ?? "", pain: text(i.pain, 240) ?? "", model: i.model === "licensed_tool" ? "licensed_tool" : "saas", feasibility: f, willingnessToPay: w, differentiation: d, mean, survived: i.survived, reason: text(i.reason, 320) ?? "", ...(i.survived && reportOf(i.report) ? { report: reportOf(i.report) } : {}) });
       }
       return { kind: "venture.funnel", payload: { ...base, round, bar, posts, proposed, ideas } };
     }
