@@ -59,10 +59,14 @@ export class RunHistory {
   result(o: { code: number; stopped: boolean; at?: Date }): RunRecord {
     const nameOf = (slug: string): string => this.names.get(slug) ?? slug;
     const made = this.built.map(nameOf);
-    const title = this.topic ? `Venture: ${this.topic}` : made.length > 0 ? `Venture: ${made.join(", ")}` : "Venture run";
+    // ideas that cleared the judges and were not built (an ideas-only run, or ones left on the shelf): they are what the run found, so they name it
+    const onShelf = [...this.names.keys()].filter((slug) => !this.built.includes(slug) && !this.failed.includes(slug)).map(nameOf);
+    const named = made.length > 0 ? made : onShelf;
+    const title = this.topic ? `Venture: ${this.topic}` : named.length > 0 ? `Venture: ${named.slice(0, 3).join(", ")}${named.length > 3 ? ` and ${named.length - 3} more` : ""}` : "Venture run: no idea cleared the bar";
     const parts: string[] = [];
     for (const slug of this.built) parts.push(`${nameOf(slug)} ${this.eyes.has(slug) ? "needs your eyes" : this.noted.has(slug) ? "built with notes" : "built"}`);
     for (const slug of this.failed) parts.push(`${nameOf(slug)} did not finish`);
+    if (onShelf.length > 0) parts.push(`${onShelf.join(", ")} cleared the judges and ${onShelf.length === 1 ? "is" : "are"} on your shelf`);
     if (this.dropped > 0) parts.push(`${this.dropped} idea${this.dropped === 1 ? "" : "s"} dropped`);
     if (parts.length === 0) parts.push(o.code === 0 || o.code === 2 ? "no idea cleared the bar" : "the run did not finish");
     const costUsd = Math.round((this.discovery + Object.values(this.build).reduce((a, b) => a + b, 0)) * 10000) / 10000;

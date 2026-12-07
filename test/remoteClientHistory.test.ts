@@ -797,3 +797,26 @@ describe("RemoteSession register body", () => {
     assert.ok(!("proToken" in body));
   });
 });
+
+describe("what the durable log keeps of a venture", () => {
+  test("a venture's events are kept so an archived session can redraw the Garage, but the saved lists (shelf, topics) are snapshots and are not", async () => {
+    const repoRoot = await makeTempRepo();
+    const originalFetch = globalThis.fetch;
+    (globalThis as any).fetch = stubBrokerFetch();
+    try {
+    const session = await makeConnectedSession(repoRoot);
+    session.push("venture.funnel", { runId: "run-1", round: 1, bar: 6, posts: 3, proposed: 1, ideas: [] });
+    session.push("venture.shelf", { items: [] });
+    session.push("venture.topics", { topics: [] });
+    session.push("venture.stage", { runId: "run-1", stage: "build" });
+    const kinds = readHistoryBacklog(repoRoot).map((e) => e.kind);
+    assert.ok(kinds.includes("venture.funnel"), "the funnel (with the Inventor reports) is in the log");
+    assert.ok(kinds.includes("venture.stage"));
+    assert.ok(!kinds.includes("venture.shelf"), "the shelf is asked for live, never logged");
+    assert.ok(!kinds.includes("venture.topics"));
+    await session.stop("test");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

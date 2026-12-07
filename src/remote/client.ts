@@ -158,6 +158,10 @@ const NOT_PERSISTED_KINDS = new Set([
   "model.config",
   // Current state, replaced whole on every change: an old copy replayed into a new session would be stale.
   "roadmap.state",
+  // The saved lists (ideas on the shelf, with their Inventor reports; topics) are whole snapshots of files on the computer, asked for when needed: logging each one would grow the log
+  // by tens of kilobytes every time they are sent, and an old copy replayed would be stale.
+  "venture.shelf",
+  "venture.topics",
   // A snapshot of a moving total: replaying an old one into a new session
   // would show stale numbers. The ledger file is the durable copy.
   "usage.totals",

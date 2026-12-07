@@ -216,6 +216,7 @@ import {
   appendHistoryEntry,
 } from "./remote/historyLog.js";
 import { buildRemovalCommand } from "./cleanupCommand.js";
+import { isNothingReply } from "./nothingReply.js";
 import { runControl, AbortedError, askAnywhere, askChoice, setQuestionExplainer, setAnswerDeadline, setAssumptionRoot, setTimeoutResolver, setCountdownView, takeAutoAnswers } from "./remote/control.js";
 import { makeTimeoutResolver } from "./questionResolver.js";
 import { plainWordsFor } from "./plainWords.js";
@@ -6274,6 +6275,13 @@ ${result.ok ? "🎨" : "⚠️"} [DESIGN] ${result.text}`);
         }
 
         const trimmed = rawInput.trim();
+
+        // "None", "Nothing", "No" and the like, said to "What would you like me to do?", mean there is nothing to do. Taken as a task they run a model and leave a History entry called
+        // "None" (this showed up as "None" and "Nothing" in the phone's History), so they just go back to the prompt.
+        if (isNothingReply(trimmed)) {
+          console.log("[YIMPIM] Nothing to do. Back to the prompt.");
+          continue;
+        }
 
         // Nothing typed at this prompt — a slash command, a stray git error,
         // a bad model response, anything — should ever be able to take the
