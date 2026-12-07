@@ -2,6 +2,8 @@ import fs from "node:fs";
 import { readPin } from "../uiBank.js";
 import path from "node:path";
 import type { Candidate } from "./candidates.js";
+import type { IdeaReport } from "./feed.js";
+import { ideaReportOf } from "./ideaReport.js";
 import { allChecks, needsRuleTracking, readSite, type BuildCheck } from "./buildJudge.js";
 import { redactDeep } from "../outputRedaction.js";
 import type { Rollup } from "./ledger.js";
@@ -22,6 +24,10 @@ export const VIEWPORTS = {
   mobile: { width: 390, height: 844 },
 } as const;
 export type ViewportName = keyof typeof VIEWPORTS;
+
+/** The tallest page picture taken, in pixels, and the most a picture may weigh before its quality is lowered. */
+export const MAX_PAGE_HEIGHT = 8000;
+const MAX_SHOT_BYTES = 650_000;
 
 export interface BoardShot {
   viewport: ViewportName;
@@ -66,6 +72,8 @@ export interface Board {
     look?: { palette: string; mode: "dark" | "light"; heading: string; body: string; sections: string[]; chosen?: { n: number; of: number; role: string; why: string } };
   };
   judge: { ok: boolean; checks: { id: string; label: string; ok: boolean }[] };
+  /** The Inventor's report on the idea: what it is, who pays, the numbers, the risks and the first test. */
+  report?: IdeaReport;
   screens: BoardShot[];
   /** Why there are no pictures, when there are none: the board still carries everything else. */
   screensNote?: string;
@@ -184,7 +192,7 @@ export type Shots = { shots: BoardShot[]; note?: string };
 export async function captureShots(dir: string, timeoutMs = 20000): Promise<Shots> {
   const index = path.join(dir, "index.html");
   if (!fs.existsSync(index)) return { shots: [], note: "There is no index.html to take a picture of." };
-  type Page = { goto(u: string, o?: object): Promise<unknown>; screenshot(o?: object): Promise<Buffer>; waitForTimeout(ms: number): Promise<void> };
+  type Page = { goto(u: string, o?: object): Promise<unknown>; screenshot(o?: object): Promise<Buffer>; waitForTimeout(ms: number): Promise<void>; evaluate(expression: string): Promise<unknown> };
   type Ctx = { newPage(): Promise<Page>; route(p: string, h: (r: { request(): { url(): string }; continue(): Promise<void>; abort(): Promise<void> }) => unknown): Promise<void>; close(): Promise<void> };
   let pw: { chromium: { launch(o?: object): Promise<{ newContext(o?: object): Promise<Ctx>; close(): Promise<void> }> } };
   try {
@@ -208,13 +216,17 @@ export async function captureShots(dir: string, timeoutMs = 20000): Promise<Shot
         const page = await ctx.newPage();
         await page.goto(`file:///${index.replace(/\\/g, "/").replace(/^\//, "")}`, { timeout: timeoutMs, waitUntil: "load" });
         await page.waitForTimeout(300);
+        // The whole page, not just what is on screen at first: its real height (never less than the window, never more than MAX_PAGE_HEIGHT, so a page that grows forever cannot make a huge picture).
+        const found = Number(await page.evaluate("Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)"));
+        const height = Math.min(MAX_PAGE_HEIGHT, Math.max(v.height, Number.isFinite(found) ? Math.round(found) : v.height));
+        const take = (quality: number): Promise<Buffer> => page.screenshot({ type: "jpeg", quality, fullPage: true, clip: { x: 0, y: 0, width: v.width, height } });
         let quality = 62;
-        let png = await page.screenshot({ type: "jpeg", quality, fullPage: false });
-        while (png.length > 450_000 && quality > 30) {
+        let png = await take(quality);
+        while (png.length > MAX_SHOT_BYTES && quality > 30) {
           quality -= 16;
-          png = await page.screenshot({ type: "jpeg", quality, fullPage: false });
+          png = await take(quality);
         }
-        shots.push({ viewport: name, width: v.width, height: v.height, mime: "image/jpeg", data: png.toString("base64") });
+        shots.push({ viewport: name, width: v.width, height, mime: "image/jpeg", data: png.toString("base64") });
       } finally {
         await ctx.close();
       }
@@ -268,6 +280,7 @@ export async function buildBoard(i: BoardInput): Promise<Board> {
     grounding: c.grounding,
     design: { colors: extractColors(css), fonts: { heading: fonts.heading, body: fonts.body, stack: fonts.stack }, shell: fonts.shell, ...pinnedLook(i.dir) },
     judge: { ok: checks.every((k) => k.ok), checks: checks.map((k) => ({ id: k.id, label: k.label, ok: k.ok })) },
+    report: ideaReportOf(c.idea),
     screens: shots.shots,
     ...(shots.note ? { screensNote: shots.note } : {}),
   };

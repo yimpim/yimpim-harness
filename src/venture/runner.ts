@@ -21,6 +21,7 @@ import { visionPolish, visionReport, type Capturer } from "./vision.js";
 import { entryOf, loadHistory, noveltyOf, pickAngle, recentBuildLines, recordAngle, recordHistory, seedBlacklist, type HistoryFile } from "./history.js";
 import { FloorStream } from "./floorStream.js";
 import type { YimpimEvent } from "../events.js";
+import { ideaReportOf } from "./ideaReport.js";
 import { chooseNames, domainLine, type DomainLookup } from "./domains.js";
 import { writeNameCheck } from "./identity.js";
 import { namingPrompt, readNaming, type Conventions } from "./naming.js";
@@ -213,28 +214,7 @@ export function consoleLine(line: string): string | undefined {
 }
 
 export function ideaReport(r: Ranked): IdeaReport {
-  const i = r.idea;
-  const b = i.businessCase;
-  const n = (k: number, one: string): string => (k === 1 ? one : one + "s");
-  return {
-    pricing: i.pricing,
-    mvp: i.mvpScope,
-    demo: i.demo,
-    moat: i.valueMoat,
-    buyer: b.buyer,
-    adjacent: b.adjacent,
-    scenario: b.scenario,
-    reach: b.reach,
-    economics: b.economics,
-    risks: b.risks,
-    firstTest: b.firstTest,
-    grounding: `${i.grounding}, ${i.evidence.length} verified ${n(i.evidence.length, "quote")} from ${i.sources.length} ${n(i.sources.length, "post")}`,
-    quotes: i.evidence.slice(0, 3).map((q) => q.quote),
-    alternatives: i.alternatives.slice(0, 5).map((a) => `${a.name}${a.about ? `: ${a.about}` : ""}`),
-    costs: (b.runningCosts ?? []).slice(0, 6).map((c) => `${c.service} (${c.plan}): $${c.at10}/mo at 10 users, $${c.at100}/mo at 100`),
-    notes: r.scores.map((s) => s.note.trim()).filter(Boolean).slice(0, 3),
-    domains: (i.nameCheck?.domains ?? []).map((d) => `${d.domain} ${d.status === "available" ? "free" : d.status === "registered" ? "taken" : "unknown"}`),
-  };
+  return ideaReportOf(r.idea, r.scores.map((x) => x.note));
 }
 
 export function funnelIdeas(ranked: Ranked[]): FunnelIdea[] {

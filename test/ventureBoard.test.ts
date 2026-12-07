@@ -182,3 +182,26 @@ test("a pinned look appears on the board with who won the choice of three and wh
   assert.match(board.design.look!.chosen!.why, /Judged best/);
   assert.ok(JSON.stringify(board).length < MAX_BOARD_BYTES);
 });
+
+test("the board carries the Inventor's report, and an older board without one gets it from the run's saved candidates when it is fetched", async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "index.html"), SAAS_PAGE);
+  const board = await buildBoard({ candidate: candidate(), dir, runId: "run-1", rollup, screenshot: false });
+  assert.ok(board.report, "a new board has the report");
+  assert.equal(typeof board.report!.buyer, "string");
+  assert.deepEqual(Object.keys(board.report!).sort(), ["adjacent", "alternatives", "buyer", "costs", "demo", "domains", "economics", "firstTest", "grounding", "mvp", "moat", "notes", "pricing", "quotes", "reach", "risks", "scenario"].sort());
+  // an older board: written without the report, beside a saved candidates.json
+  const out = tmp();
+  const runDir = path.join(out, "run-1");
+  const buildDir = path.join(runDir, "scrapfly");
+  fs.mkdirSync(buildDir, { recursive: true });
+  const { report: _dropped, ...old } = board;
+  fs.writeFileSync(path.join(buildDir, BOARD_FILE), JSON.stringify(old));
+  fs.writeFileSync(path.join(runDir, "candidates.json"), JSON.stringify({ version: 1, runId: "run-1", candidates: [candidate()] }));
+  const got = readHandoff(out, new Set(["run-1"]), "run-1", "scrapfly");
+  assert.ok("board" in got);
+  assert.ok(JSON.parse((got as { board: string }).board).report, "the report was added on the way out");
+  fs.rmSync(path.join(runDir, "candidates.json"));
+  const bare = readHandoff(out, new Set(["run-1"]), "run-1", "scrapfly");
+  assert.equal(JSON.parse((bare as { board: string }).board).report, undefined, "no saved candidates: the board is sent as it was");
+});

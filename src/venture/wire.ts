@@ -7,6 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { FeedEvent } from "./feed.js";
 import { BOARD_FILE } from "./board.js";
+import { readCandidates } from "./candidates.js";
+import { ideaReportOf } from "./ideaReport.js";
 import { FLOOR_KINDS, MAX_FLOOR_EVENT_BYTES } from "./floorStream.js";
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -159,6 +161,19 @@ export function toWire(runId: string, e: FeedEvent): WireEvent | null {
  * The hand-off page a phone asked for, or why it cannot be had. Only a run this terminal is itself running, and a build folder inside
  * it, can be named; the path is built from two checked names and the file must be the hand-off page itself, small enough to send.
  */
+/** A board written before the Inventor's report was part of it: the report is read from the run's saved candidates and added, so an older build shows it too. Anything unreadable leaves the board as it was. */
+function withReport(text: string, runDir: string, slug: string): string {
+  try {
+    const board = JSON.parse(text) as Record<string, unknown>;
+    if (board.report) return text;
+    const cand = readCandidates(runDir)?.candidates.find((c) => c.slug === slug);
+    if (!cand) return text;
+    return JSON.stringify({ ...board, report: ideaReportOf(cand.idea) });
+  } catch {
+    return text;
+  }
+}
+
 export function readHandoff(outDir: string, knownRuns: ReadonlySet<string>, runId: string, idea: string): { board: string } | { reason: string } {
   if (!RUN_ID.test(runId) || !knownRuns.has(runId)) return { reason: "That is not a run this terminal is running." };
   if (!SLUG.test(idea)) return { reason: "That is not the name of a build." };
@@ -169,7 +184,8 @@ export function readHandoff(outDir: string, knownRuns: ReadonlySet<string>, runI
     const stat = fs.statSync(file);
     if (!stat.isFile()) return { reason: "No hand-off board has been written for that build." };
     if (stat.size > MAX_HANDOFF_BYTES) return { reason: `The hand-off board is ${(stat.size / 1024 / 1024).toFixed(1)} MB, more than can be sent.` };
-    return { board: fs.readFileSync(file, "utf8") };
+    const text = fs.readFileSync(file, "utf8");
+    return { board: withReport(text, path.resolve(root, runId), idea) };
   } catch {
     return { reason: "No hand-off board has been written for that build." };
   }
