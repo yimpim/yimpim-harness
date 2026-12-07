@@ -16,7 +16,7 @@ const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const ROLES = new Set(["scout", "inventor", "judge", "builder", "launch_writer"]);
 const STAGES = new Set(["discovery", "build", "launch", "done"]);
 
-export const MAX_HANDOFF_BYTES = 3 * 1024 * 1024;
+export const MAX_HANDOFF_BYTES = 10 * 1024 * 1024;
 
 const num = (v: unknown, max = 1_000_000): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 1_000_000) / 1_000_000 : null);
 const slug = (v: unknown): string | null => (typeof v === "string" && SLUG.test(v) ? v : null);

@@ -17,7 +17,7 @@ export const BOARD_FILE = "HANDOFF_BOARD.json";
 export const BOARD_VERSION = 1;
 
 /** The most the board may weigh on the wire, pictures included. */
-export const MAX_BOARD_BYTES = 2.5 * 1024 * 1024;
+export const MAX_BOARD_BYTES = 8 * 1024 * 1024;
 
 export const VIEWPORTS = {
   desktop: { width: 1440, height: 900 },
@@ -25,17 +25,37 @@ export const VIEWPORTS = {
 } as const;
 export type ViewportName = keyof typeof VIEWPORTS;
 
-/** The tallest page picture taken, in pixels, and the most a picture may weigh before its quality is lowered. */
+/** The tallest page picture taken, in CSS pixels. */
 export const MAX_PAGE_HEIGHT = 8000;
-const MAX_SHOT_BYTES = 650_000;
+/**
+ * Pictures are taken at twice the page's own pixel size (a phone has about 2.6 device pixels to each CSS pixel, so one pixel per CSS pixel looks soft the moment it is enlarged) and cut
+ * into strips of TILE_HEIGHT CSS pixels: one tall picture would be shrunk by the phone to fit its largest image size, which blurs it again. The strips are the same page, top to bottom.
+ */
+export const SHOT_SCALE = 2;
+export const TILE_HEIGHT = 1000;
+/** The most a viewport's strips may weigh together, in bytes, before their JPEG quality is lowered. */
+const MAX_VIEWPORT_BYTES: Record<string, number> = { desktop: 3_000_000, mobile: 1_800_000 };
+
+/** The strips a page of this height is cut into: [start, height] in CSS pixels. */
+export function tileRanges(pageHeight: number, tile: number = TILE_HEIGHT): [number, number][] {
+  const out: [number, number][] = [];
+  for (let y = 0; y < pageHeight; y += tile) out.push([y, Math.min(tile, pageHeight - y)]);
+  return out;
+}
 
 export interface BoardShot {
   viewport: ViewportName;
   width: number;
   height: number;
   mime: "image/jpeg" | "image/png";
-  /** The picture, base64. */
+  /** The picture, base64: the top of the page (the first strip), or the whole page for an older board or a short page. */
   data: string;
+  /** CSS pixels the `data` picture covers from the top, when it is only the first strip of a taller page. */
+  tileHeight?: number;
+  /** How many picture pixels there are to each CSS pixel (2 for the strips). */
+  scale?: number;
+  /** The rest of the page after the first strip, top to bottom. `y` and `h` are in CSS pixels. */
+  more?: { y: number; h: number; data: string }[];
 }
 
 export interface BoardColors {
@@ -210,7 +230,7 @@ export async function captureShots(dir: string, timeoutMs = 20000): Promise<Shot
   try {
     for (const name of Object.keys(VIEWPORTS) as ViewportName[]) {
       const v = VIEWPORTS[name];
-      const ctx = await browser.newContext({ viewport: { width: v.width, height: v.height }, deviceScaleFactor: 1, acceptDownloads: false, serviceWorkers: "block" });
+      const ctx = await browser.newContext({ viewport: { width: v.width, height: v.height }, deviceScaleFactor: SHOT_SCALE, acceptDownloads: false, serviceWorkers: "block" });
       try {
         await ctx.route("**/*", (r) => (/^(file:|data:|about:|blob:)/i.test(r.request().url()) ? r.continue() : r.abort()));
         const page = await ctx.newPage();
@@ -219,14 +239,28 @@ export async function captureShots(dir: string, timeoutMs = 20000): Promise<Shot
         // The whole page, not just what is on screen at first: its real height (never less than the window, never more than MAX_PAGE_HEIGHT, so a page that grows forever cannot make a huge picture).
         const found = Number(await page.evaluate("Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)"));
         const height = Math.min(MAX_PAGE_HEIGHT, Math.max(v.height, Number.isFinite(found) ? Math.round(found) : v.height));
-        const take = (quality: number): Promise<Buffer> => page.screenshot({ type: "jpeg", quality, fullPage: true, clip: { x: 0, y: 0, width: v.width, height } });
-        let quality = 62;
-        let png = await take(quality);
-        while (png.length > MAX_SHOT_BYTES && quality > 30) {
-          quality -= 16;
-          png = await take(quality);
+        const strips = tileRanges(height);
+        const takeAll = async (quality: number): Promise<Buffer[]> => {
+          const out: Buffer[] = [];
+          for (const [y, h] of strips) out.push(await page.screenshot({ type: "jpeg", quality, fullPage: true, clip: { x: 0, y, width: v.width, height: h } }));
+          return out;
+        };
+        let tiles: Buffer[] = [];
+        for (const quality of [80, 66, 52, 40]) {
+          tiles = await takeAll(quality);
+          if (tiles.reduce((n, b) => n + b.length, 0) <= (MAX_VIEWPORT_BYTES[name] ?? 2_000_000)) break;
         }
-        shots.push({ viewport: name, width: v.width, height, mime: "image/jpeg", data: png.toString("base64") });
+        const [first, ...rest] = tiles;
+        shots.push({
+          viewport: name,
+          width: v.width,
+          height,
+          mime: "image/jpeg",
+          data: first!.toString("base64"),
+          tileHeight: strips[0]![1],
+          scale: SHOT_SCALE,
+          ...(rest.length ? { more: rest.map((b, i) => ({ y: strips[i + 1]![0], h: strips[i + 1]![1], data: b.toString("base64") })) } : {}),
+        });
       } finally {
         await ctx.close();
       }
@@ -294,7 +328,8 @@ export function fitBoard(board: Board): Board {
   const size = (b: Board): number => Buffer.byteLength(JSON.stringify(b));
   let out = board;
   while (size(out) > MAX_BOARD_BYTES && out.screens.length > 0) {
-    const biggest = [...out.screens].sort((a, b) => b.data.length - a.data.length)[0]!;
+    const weight = (s: BoardShot): number => s.data.length + (s.more ?? []).reduce((n, t) => n + t.data.length, 0);
+    const biggest = [...out.screens].sort((a, b) => weight(b) - weight(a))[0]!;
     out = { ...out, screens: out.screens.filter((s) => s !== biggest), screensNote: `The ${biggest.viewport} picture was too large to send.` };
   }
   return out;

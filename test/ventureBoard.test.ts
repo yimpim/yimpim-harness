@@ -255,3 +255,23 @@ test("the Inventor's report never has a field longer than the phone accepts, how
   assert.equal(r.notes.length, 3);
   assert.ok(r.notes.every((n) => n.length <= 400));
 });
+
+test("a page is cut into strips top to bottom with nothing missing, and a board that is too heavy drops the heaviest picture counting all its strips", async () => {
+  const { tileRanges, TILE_HEIGHT, SHOT_SCALE } = await import("../src/venture/board.js");
+  assert.equal(SHOT_SCALE, 2);
+  assert.deepEqual(tileRanges(900), [[0, 900]]);
+  assert.deepEqual(tileRanges(2500), [[0, 1000], [1000, 1000], [2000, 500]]);
+  const r = tileRanges(7384);
+  assert.equal(r.length, 8);
+  assert.equal(r.reduce((n, [, h]) => n + h, 0), 7384, "the strips add up to the whole page");
+  assert.ok(r.every(([y], i) => y === i * TILE_HEIGHT));
+  const big = "A".repeat(5_000_000);
+  const heavy: BoardShot = { ...shot("desktop"), data: "QUJD", more: [{ y: 1000, h: 1000, data: big }] };
+  const light: BoardShot = { ...shot("mobile"), data: "QUJD" };
+  const fitted = fitBoard({ ...(await buildBoard({ candidate: candidate(), dir: (() => { const d = tmp(); fs.writeFileSync(path.join(d, "index.html"), SAAS_PAGE); return d; })(), runId: "r", rollup, screenshot: false })), screens: [heavy, light] });
+  assert.deepEqual(fitted.screens.map((s) => s.viewport), ["desktop", "mobile"], "5 MB of picture still fits under the larger cap");
+  const huge: BoardShot = { ...shot("desktop"), data: "QUJD", more: [{ y: 1000, h: 1000, data: "B".repeat(9_000_000) }] };
+  const dropped = fitBoard({ ...fitted, screens: [huge, light] });
+  assert.deepEqual(dropped.screens.map((s) => s.viewport), ["mobile"], "the picture with the heavy strips is the one dropped");
+  assert.match(dropped.screensNote ?? "", /desktop picture was too large/);
+});
