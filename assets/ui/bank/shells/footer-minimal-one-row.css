@@ -1,0 +1,1 @@
+.ft2{--r:0;display:flex;align-items:center;justify-content:space-between;gap:20px;height:56px;padding:0 24px;border-top:1px solid var(--border);color:var(--muted);font:400 13px system-ui}.ft2 b{color:var(--text);font-weight:600}.ft2 nav{display:flex;gap:20px}@media(max-width:560px){.ft2{height:auto;flex-direction:column;padding:16px;gap:8px}}

@@ -1,0 +1,1 @@
+.pf7{--r:14px;--pad:14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding-block:56px}.pf7 article{display:grid;gap:8px}.pf7-img{aspect-ratio:16/10;margin-bottom:6px}.pf7 b{color:var(--text);font-size:34px;letter-spacing:-.03em}@media(max-width:800px){.pf7{grid-template-columns:1fr}}

@@ -1,0 +1,1 @@
+.nv4{padding:18px 24px 0;border-bottom:1px solid var(--border)}.nv4 nav{display:flex;gap:22px;margin-top:14px}.nv4 nav a{padding:10px 0;color:var(--muted);font:500 14px/1 system-ui;border-bottom:2px solid transparent;margin-bottom:-1px}.nv4 nav a[aria-current]{color:var(--text);border-color:var(--accent)}.nv4 nav a:hover{color:var(--text)}

@@ -1,0 +1,1 @@
+.hr6{--r:20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px;align-items:center;padding-block:72px}.hr6-img{aspect-ratio:4/5}.hr6 .k-h1{margin:12px 0 14px;font-size:clamp(32px,4vw,52px)}.hr6 .k-p{margin-bottom:24px;max-width:40ch}@media(max-width:800px){.hr6{grid-template-columns:1fr;gap:28px}.hr6-img{aspect-ratio:16/10}}

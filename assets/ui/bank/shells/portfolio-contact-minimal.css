@@ -1,0 +1,1 @@
+.pt6{--r:0;display:grid;gap:18px;padding-block:96px}.pt6-mail{width:max-content;max-width:100%;padding-bottom:10px;border-bottom:1px solid var(--border);color:var(--text);font:600 clamp(28px,6vw,72px)/1 system-ui;letter-spacing:-.04em;overflow-wrap:anywhere}.pt6-mail:hover{border-color:var(--accent)}.pt6 div{display:flex;gap:22px;color:var(--text);font:500 15px system-ui}
