@@ -269,6 +269,15 @@ describe("a Python script's own project modules are shown to the reviewer, and n
     assert.deepEqual(rels(files), ["my_package/__init__.py", "my_package/sanitize.py"]);
   });
 
+  test("a one-liner whose statements are joined by semicolons is read statement by statement", () => {
+    write("my_package/__init__.py", "__version__ = '1'\n");
+    write("my_package/log_sanitizer.py", "def sanitize_text(t):\n    return t\n");
+    const code = "import my_package; from my_package import log_sanitizer; print('ok', my_package.__version__); print(log_sanitizer.sanitize_text('key ' + 'sk-' + 'x'))";
+    assert.deepEqual(rels(filesToRead(req(["python", "-c", code])).files), ["my_package/__init__.py", "my_package/log_sanitizer.py"]);
+    write("multi.py", "import os; import my_package.log_sanitizer as ls; x = 1\n");
+    assert.deepEqual(rels(filesToRead(req(["python", "multi.py"])).files), ["multi.py", "my_package/__init__.py", "my_package/log_sanitizer.py"]);
+  });
+
   test("a module that does not exist in the project, or sits outside it, is simply not shown", () => {
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), "outside-"));
     fs.writeFileSync(path.join(outside, "secret.py"), "TOKEN = 'x'\n");

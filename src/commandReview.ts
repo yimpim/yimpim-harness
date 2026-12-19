@@ -190,8 +190,10 @@ function resolveSpecifier(repoRoot: string, fromDir: string, spec: string): stri
 }
 
 /** The modules a piece of Python imports: `import a.b`, `import a, b as c`, `from a.b import c`, `from . import c`, `from ..x import y`. */
-export function pythonImports(code: string): { module: string; dots: number; names: string[] }[] {
+export function pythonImports(source: string): { module: string; dots: number; names: string[] }[] {
   const out: { module: string; dots: number; names: string[] }[] = [];
+  // statements can share a line (`import a; from a import b; print(1)`, the usual shape of python -c), so each is taken on its own line
+  const code = source.replace(/;/g, "\n");
   for (const m of code.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+([^\n#]+)/gm)) {
     const names = m[3]!.replace(/[()]/g, "").split(",").map((n) => n.trim().split(/\s+as\s+/)[0]!.trim()).filter((n) => n && n !== "*");
     out.push({ module: m[2]!, dots: m[1]!.length, names });

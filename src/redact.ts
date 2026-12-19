@@ -30,7 +30,7 @@ export function scrubCredentials(text: string): Redacted {
   for (const { name, re } of RULES) {
     out = out.replace(re, () => {
       hits[name] = (hits[name] ?? 0) + 1;
-      return `[REDACTED ${name}]`;
+      return `[HIDDEN BY HARNESS: ${name}]`;
     });
   }
   return { text: out, hits };

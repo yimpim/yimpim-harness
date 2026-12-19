@@ -84,6 +84,11 @@ describe("buildContextualSystemPrompt — nav map injection", () => {
     assert.match(persona, /LET'S RACE/);
   });
 
+  test("every agent is told what a [HIDDEN BY HARNESS] marker is", async () => {
+    const dir = await makeRepo();
+    for (const name of ["EDITOR", "DISCOVERY", "ADVISOR", "REPAIR", "QA"]) assert.match(buildContextualSystemPrompt(name, fakeConfig, dir), /HIDDEN VALUES: a marker like \[HIDDEN BY HARNESS\]/, name);
+  });
+
   test("says nothing about a nav map that doesn't exist yet", async () => {
     const dir = await makeRepo();
     const persona = buildContextualSystemPrompt("EDITOR", fakeConfig, dir);

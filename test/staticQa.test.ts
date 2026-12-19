@@ -338,6 +338,14 @@ describe("deterministicSignals", () => {
     assert.equal(deterministicSignals(change).length, 1);
   });
 
+  test("a phase's own focus tests are scaffolding: deleting them is not removing a test, but a permanent test deleted beside them still is", () => {
+    assert.equal(deterministicSignals(changeWith("", ["__tests__/_focus/test_phase2.py", "tests/_focus/test_a.py"])).length, 0);
+    const signals = deterministicSignals(changeWith("", ["__tests__/_focus/test_phase2.py", "tests/test_keep.py"]));
+    assert.equal(signals.length, 1);
+    assert.match(signals[0].message, /tests\/test_keep\.py/);
+    assert.ok(!signals[0].message.includes("_focus"));
+  });
+
   test("flags deleted test files as a hard defect", () => {
     const change = changeWith("", ["src/__tests__/foo.test.ts"]);
     const signals = deterministicSignals(change);

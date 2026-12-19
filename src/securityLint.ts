@@ -253,12 +253,12 @@ export function auditText(file: string, text: string): AuditHit[] {
  * The text with every secret in a known format replaced by [REDACTED], for anything that leaves the machine (a
  * model, a report). Generic assignments are replaced too, since a value that looks like a credential is treated as one.
  */
-export function redactSecrets(text: string): string {
+export function redactSecrets(text: string, mark = "[REDACTED]"): string {
   let out = text;
   for (const c of CHECKS) {
     if (!(c.id.startsWith("secret-") && c.id !== "secret-in-log") && c.id !== "db-url-password") continue;
     try {
-      out = out.replace(new RegExp(c.re.source, c.re.flags.includes("g") ? c.re.flags : c.re.flags + "g"), "[REDACTED]");
+      out = out.replace(new RegExp(c.re.source, c.re.flags.includes("g") ? c.re.flags : c.re.flags + "g"), mark);
     } catch {
       // keep the text rather than fail
     }

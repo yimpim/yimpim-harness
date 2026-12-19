@@ -20,7 +20,7 @@ import { ignoredDirs, setBlockedDirectories, DEFAULT_BLOCKED_DIRECTORIES, GENERA
 import { isTestPath, isScopeExemptPath } from "../src/focusTests.js";
 import { classifyFile } from "../src/securityReview.js";
 
-const src = (f: string) => fs.readFileSync(f, "utf8").replace(/\r\n/g, "\n");
+const src = (f: string) => fs.readFileSync(f, "utf8").replace(/[HIDDEN BY HARNESS: private key]\n/g, "\n");
 
 // Built at run time so this file itself holds no credential-shaped literal.
 const OR_KEY = "sk-or-" + "v1-" + "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6";
@@ -36,14 +36,14 @@ describe("outbound redaction", () => {
     for (const [secret, label] of [[OR_KEY, "OpenRouter key"], [PROJ_KEY, "OpenAI project key"], [AWS_KEY, "AWS access key id"], [GH_TOKEN, "GitHub token"]] as const) {
       const r = scrubCredentials(`token is ${secret} ok`);
       assert.ok(!r.text.includes(secret), label);
-      assert.match(r.text, new RegExp(`\\[REDACTED ${label}\\]`));
+      assert.match(r.text, new RegExp(`\\[HIDDEN BY HARNESS: ${label}\\]`));
       assert.equal(r.hits[label], 1);
     }
   });
   test("a private key block is replaced whole, and a block cut short is replaced without eating the message after it", () => {
     const whole = scrubCredentials(`before\n${PEM}\nafter`);
     assert.ok(!whole.text.includes("MIIEow"));
-    assert.match(whole.text, /^before\n\[REDACTED private key\]\nafter$/);
+    assert.match(whole.text, /^before\n\[HIDDEN BY HARNESS: private key\]\nafter$/);
     const cut = scrubCredentials("before\n-----BEGIN PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEeP\n\nThe rest of the message is not a key.");
     assert.ok(!cut.text.includes("MIIEow"));
     assert.match(cut.text, /The rest of the message is not a key\./);

@@ -572,7 +572,8 @@ export function deterministicSignals(change: ChangeSet): StaticSignal[] {
     }
   }
 
-  const deletedTests = change.deleted.filter((f) => TEST_PATH_RE.test(f) || TEST_FILE_RE.test(f));
+  // A phase's own focus tests (`<tests>/_focus/`) are scaffolding the harness retires between phases (focusTests.ts); deleting those is not removing a test.
+  const deletedTests = change.deleted.filter((f) => !/(^|\/)_focus\//.test(f.replace(/\\/g, "/")) && (TEST_PATH_RE.test(f) || TEST_FILE_RE.test(f)));
   if (deletedTests.length > 0) {
     signals.push({
       severity: "defect",

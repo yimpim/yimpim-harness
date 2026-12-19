@@ -2493,7 +2493,12 @@ export class AgentTools {
           hints.length > 0
             ? `\nNearest matching lines in ${filePath}:\n${hints.join("\n")}`
             : "";
-        throw new Error(`Search block not found in ${filePath}. Check indentation and whitespace.${hintSuffix}`);
+        // A line that carries a harness marker was shown to the model with a value taken out; the file itself has the real value, so the model's copy of that line cannot match.
+        const markerNote = /\[HIDDEN BY HARNESS/.test(find)
+          ? "\nYour search text contains a [HIDDEN BY HARNESS] marker. That marker is not in the file: the harness hid a credential-shaped value from you, and the file still holds it. " +
+            "Choose a search block that does not include that line (anchor on the lines around it), or rewrite the value so it is built at run time."
+          : "";
+        throw new Error(`Search block not found in ${filePath}. Check indentation and whitespace.${hintSuffix}${markerNote}`);
       }
     } else {
       const matches = content.split(find).length - 1;

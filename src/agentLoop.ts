@@ -6,6 +6,7 @@ import { OpenRouterClient, FunctionTool, ChatMessage } from "./openrouter.js";
 import { RepoTools } from "./repoTools.js";
 import { AgentConfig } from "./config.js";
 import { AgentTools, TOOLS_SCHEMA, PLANNER_TOOLS_SCHEMA, PendingQuestion } from "./agentTools.js";
+import { HARNESS_MARKER_NOTE } from "./outputRedaction.js";
 import { EDITOR_SYSTEM, DISCOVERY_SYSTEM, ADVISOR_SYSTEM, PLANNER_VERIFY_SYSTEM, plannerSystem } from "./prompts.js";
 import { events } from "./events.js";
 import { runControl, AbortedError, askAnywhere } from "./remote/control.js";
@@ -189,6 +190,9 @@ export function buildContextualSystemPrompt(
   if (agentName === "PLANNER" || agentName === "planner") {
     persona = `${persona}\n\n${verifyOnly ? PLANNER_VERIFY_SYSTEM : plannerSystem()}`;
   }
+
+  // Every agent that reads files or command output is told what a hidden-value marker is (outputRedaction.ts), so it never mistakes one for broken data.
+  persona += `\n\n${HARNESS_MARKER_NOTE}`;
 
   // The tools the project already has (its test runner, its scripts), so an editing agent uses them and does not guess one that is not installed.
   if (agentName === "EDITOR" || agentName === "REPAIR") {

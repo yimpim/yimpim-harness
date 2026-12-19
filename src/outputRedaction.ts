@@ -6,7 +6,17 @@
 import { redactSecrets } from "./securityLint.js";
 import { scrubbedEnv } from "./sandboxRunTest.js";
 
-const MARK = "[REDACTED]";
+/**
+ * What stands where a value was taken out, for text a model reads. Deliberately not the plain "[REDACTED]" an application's own masking prints: a model must be able to tell
+ * "the harness hid this on the way to me" from "the program under test hid it", or a sanitizer's test output becomes unreadable. See HARNESS_MARKER_NOTE.
+ */
+export const MARK = "[HIDDEN BY HARNESS]";
+/** Standing instruction for every model that reads what this file or redact.ts has touched. */
+export const HARNESS_MARKER_NOTE =
+  "HIDDEN VALUES: a marker like [HIDDEN BY HARNESS] or [HIDDEN BY HARNESS: OpenRouter key] means the harness removed a credential from the text before showing it to you. " +
+  "The real file or output still holds the value and is fine. Never treat a marker as missing or broken data, never copy one into a file or into a patch's search text, " +
+  "and never \"fix\" a file because it shows one. Build key-shaped test values at run time (for example \"sk-or-\" + \"v1-\" + \"a1b2\" * 8) so no complete key-shaped literal sits in a file. " +
+  "A plain [REDACTED] is different: that is text the program itself printed.";
 const SECRET_LINE = /\b((?:export\s+)?[A-Za-z0-9_.-]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE)[A-Za-z0-9_.-]*)(\s*[=:]\s*)(["']?)([^\s"']{8,})\3/gi;
 const EVENT_LINE = /\b((?:export\s+)?[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE)[A-Z0-9_]*)(\s*[=:]\s*)(["']?)([^\s"']{8,})\3/g;
 const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+\/-]{20,}=*/g;
@@ -28,7 +38,7 @@ export function redactForModel(text: string, source: NodeJS.ProcessEnv = process
   let out = text;
   for (const secret of heldSecrets(source, allow)) out = out.split(secret).join(MARK);
   out = out.replace(PRIVATE_KEY_BLOCK, MARK).replace(OPENROUTER_KEY, MARK);
-  out = redactSecrets(out).replace(BEARER, `$1${MARK}`);
+  out = redactSecrets(out, MARK).replace(BEARER, `$1${MARK}`);
   return out.replace(SECRET_LINE, (_m, name: string, sep: string, q: string) => `${name}${sep}${q}${MARK}${q}`);
 }
 

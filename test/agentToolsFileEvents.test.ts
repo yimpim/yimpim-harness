@@ -84,6 +84,19 @@ describe("AgentTools file.write event", () => {
     assert.equal(capture.events[0].path, "Patch.kt");
   });
 
+  test("a patch whose search text contains a harness marker is told the marker is not in the file", async () => {
+    const dir = await makeTempDir();
+    const tools = new AgentTools(dir, {} as AgentConfig);
+    tools.setActiveAgent("EDITOR");
+    await tools.writeFile("Target.kt", "val key = \"" + "sk-or-" + "v1-" + "0123456789abcdef".repeat(2) + "\"\n");
+    tools.beginPhase(["Target.kt"]);
+    await assert.rejects(
+      () => tools.patchFile("Target.kt", "val key = \"[HIDDEN BY HARNESS: OpenRouter key]\"", "val key = \"x\""),
+      /That marker is not in the file/
+    );
+    await assert.rejects(() => tools.patchFile("Target.kt", "no such text", "x"), (e: Error) => !/marker/.test(e.message));
+  });
+
   test("a failed patchFile throws and is NOT recorded as a written file", async () => {
     const dir = await makeTempDir();
     const tools = new AgentTools(dir, {} as AgentConfig);
