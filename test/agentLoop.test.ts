@@ -100,6 +100,18 @@ describe("buildContextualSystemPrompt — nav map injection", () => {
     assert.doesNotMatch(buildContextualSystemPrompt("DISCOVERY", fakeConfig, dir), /WORKING FILES/);
   });
 
+  test("the Editor is told tests must report what they found and where; Repair is told to locate the problem before editing", async () => {
+    const dir = await makeRepo();
+    const editor = buildContextualSystemPrompt("EDITOR", fakeConfig, dir);
+    const repair = buildContextualSystemPrompt("REPAIR", fakeConfig, dir);
+    assert.match(editor, /TESTS THAT EXPLAIN THEMSELVES/);
+    assert.match(editor, /the counts, the values and where/);
+    assert.match(repair, /LOCATE BEFORE YOU FIX/);
+    assert.match(repair, /Never loosen or remove the assertion/);
+    assert.doesNotMatch(editor, /LOCATE BEFORE YOU FIX/);
+    assert.doesNotMatch(buildContextualSystemPrompt("DISCOVERY", fakeConfig, dir), /TESTS THAT EXPLAIN|LOCATE BEFORE/);
+  });
+
   test("says nothing about a nav map that doesn't exist yet", async () => {
     const dir = await makeRepo();
     const persona = buildContextualSystemPrompt("EDITOR", fakeConfig, dir);

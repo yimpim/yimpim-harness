@@ -7,7 +7,7 @@ import { RepoTools } from "./repoTools.js";
 import { AgentConfig } from "./config.js";
 import { AgentTools, TOOLS_SCHEMA, PLANNER_TOOLS_SCHEMA, PendingQuestion } from "./agentTools.js";
 import { HARNESS_MARKER_NOTE } from "./outputRedaction.js";
-import { SCRATCH_NOTE, EDITOR_SYSTEM, DISCOVERY_SYSTEM, ADVISOR_SYSTEM, PLANNER_VERIFY_SYSTEM, plannerSystem } from "./prompts.js";
+import { SCRATCH_NOTE, EXPLAINING_TESTS_NOTE, LOCATE_BEFORE_FIXING_NOTE, EDITOR_SYSTEM, DISCOVERY_SYSTEM, ADVISOR_SYSTEM, PLANNER_VERIFY_SYSTEM, plannerSystem } from "./prompts.js";
 import { events } from "./events.js";
 import { runControl, AbortedError, askAnywhere } from "./remote/control.js";
 import { sanitizeAssertionDeltas, encodeAssertionDeltas } from "./assertionAudit.js";
@@ -196,6 +196,10 @@ export function buildContextualSystemPrompt(
 
   // Agents that run commands are told where their one-off files go, so a probe does not write to /tmp and get put to the user.
   if (agentName === "EDITOR" || agentName === "REPAIR" || agentName === "QA") persona += `\n\n${SCRATCH_NOTE}`;
+
+  // The writer of tests makes their failures say where; the repairer finds the place before changing code.
+  if (agentName === "EDITOR") persona += `\n\n${EXPLAINING_TESTS_NOTE}`;
+  if (agentName === "REPAIR") persona += `\n\n${LOCATE_BEFORE_FIXING_NOTE}`;
 
   // The tools the project already has (its test runner, its scripts), so an editing agent uses them and does not guess one that is not installed.
   if (agentName === "EDITOR" || agentName === "REPAIR") {

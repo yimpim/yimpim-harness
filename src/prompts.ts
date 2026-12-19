@@ -642,6 +642,16 @@ export const SCRATCH_NOTE =
   "never /tmp, your home folder or any other path outside the project: a command that writes outside the project is put to the user and is often refused. " +
   "In Python, tempfile.mkdtemp(dir=\".agent/tmp\") keeps a temporary folder inside it. A file the project keeps (a fixture generator, a build script) belongs in the project proper, not there.";
 
+/** For the agent that writes tests: a failure that only says THAT something is wrong sends whoever fixes it looking for WHERE. */
+export const EXPLAINING_TESTS_NOTE =
+  "TESTS THAT EXPLAIN THEMSELVES: when a test checks a measured or structural property, its failure message must report what was actually found, not only that it was wrong: " +
+  "the counts, the values and where (the response that came back, the rows that do not match, the elements or edges that are broken). Whoever fixes it may only see that message.";
+
+/** For the agent that repairs: find the place before changing code, and never get past a check by weakening it. */
+export const LOCATE_BEFORE_FIXING_NOTE =
+  "LOCATE BEFORE YOU FIX: if a failure says that something is wrong but not where, first write a small probe (under .agent/tmp/) that reports the exact offending items, run it, " +
+  "and only then edit the code. Never loosen or remove the assertion to get past it.";
+
 export const EDITOR_SYSTEM = `
 You are the Editor Agent. Your primary role is to inspect targets and apply surgical patches.
 
