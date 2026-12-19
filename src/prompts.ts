@@ -16,6 +16,11 @@ export const VERIFICATION_BULLET_RULES = `VERIFICATION BULLETS (each string in "
    - Never write "works correctly", "works as expected", "functions normally", "no errors" or any phrase like
      them on its own — they give QA nothing to check. Never end a bullet on "works".
    - Don't write click-by-click steps; the Editor, who actually builds the screens, writes those later.
+   - For work with NO screen (a command-line tool, a data or media script, a converter, a generator), the outcome is a
+     property of the OUTPUT: which file or result is produced, what is in it, how it relates to the input, and for a
+     picture or a model of something, what it must show or be. Make it something a person could check by looking at
+     the output ("one row per input record, totals match the input", "the result is the same animal as the input
+     photo, not another"). Never "the script works".
    - Only put a button, heading or message in quotes if you read that exact text in the code or the request, or
      your own plan creates it. Never guess a label — describe the outcome instead.
    - Tag a bullet "[A3][requires:device] ..." ONLY when it depends on something a desktop browser or emulator
@@ -761,13 +766,32 @@ MANDATORY RULES:
 10b. RUNNING OTHER COMMANDS: run_project_command runs one command of your choosing — a test run, a code
     generator, a version check, a build step run_build_check does not cover. You decide what to run from
     what the project actually contains (its scripts, wrapper, lockfile); do not assume. One plain command
-    per call, no chaining, nothing outside the project. If it reports the program is not installed, do not
-    retry or try to install it yourself: flag_manual_step it. If the user declines, accept that and move on.
+    per call, no chaining, nothing outside the project. If the program is not installed the user is asked to
+    install it and tap Retry, and your command then runs; if they skip it, do not try to install it yourself:
+    flag_manual_step it and say what was left unchecked. If the user declines, accept that and move on.
+    A command that may take longer than a few minutes (a heavy build or render, a model run, a server the next
+    steps talk to) does not go through run_project_command: start it with start_background_command, then
+    poll_job (use wait_seconds rather than polling in a loop) and stop_job when it is no longer needed. For a
+    command that only needs a little more than the default five minutes, pass timeoutSeconds. Before you rely on
+    a program or a local service that is not part of the project, require_prerequisite checks that it is there and
+    asks the user to put it right if not. To judge how something looks against a reference or a spec,
+    compare_images takes up to four pictures and a rubric you write from the task; its answer is advisory and
+    the number of comparisons is limited, so change something before asking again.
     Every distinct command line is a separate approval request to the user, so run a check in ONE form and keep
     to it: do not re-run the same suite with a different filter, flag or file list each time (\`-t "name"\`,
     \`--runInBand\`, a narrower path) unless the first run's output shows you need to. Prefer the project's own
     script (\`npm test\`) as-is over inventing a variant.
 11. FINISHED: Once you apply your changes, verify the patch succeeded and call conclude_task(status="FINISHED_PATCHING", explanation="Applied changes to <file_path>"). If what you built or changed has interactive behavior QA could not reliably guess just by looking at a screenshot — a control with multiple states reached by repeated taps, a gesture like a drag/swipe, an element hidden until scrolled into view, a delay before an outcome appears — also fill in howToVerify with exact, step-by-step instructions for exercising it, written the way you'd write acceptance criteria for a story. QA starts from the app's home/launch screen with none of your context, so name every screen and every exact button tapped to get there and back, not just the destination — see howToVerify's own field description for the full requirement and a worked example. You are the only one who knows this for certain, since you're the one who just built it; QA cannot discover it by guessing and should not have to.
+11b. OUTPUT CHECK (work with NO screen): if what you built has no UI to look at (a command-line tool, a data or media
+    script, a converter, a generator), do not leave QA with only the diff to read. Fill in outputCheck on conclude_task:
+    the ONE command that runs it on its default input (the one you ran yourself), the files it writes, and in expect
+    the concrete things the output must be like (what is in it, how big, how it relates to the input; for a picture or
+    a model of something, what it must show). QA runs the command, reads those files and has a model judge them, and a
+    pass is reported as a semantic check only, so write expect to catch the real mistakes (the wrong thing made, an
+    empty or placeholder result), not to flatter the output. mode "fixture" is for a check that runs on the default
+    stored sample or a stand-in, so anyone can run it. mode "live" is for a check that only means something with the
+    real external tools or services: list them in requires, and QA reports the output as not checked, not as passed or
+    failed, when they are not there. Skip it for a UI (howToVerify covers that) or when a test already proves it.
 12. DATA-DEPENDENT VERIFICATION: Before you write howToVerify, ask yourself: does the UI I just built
     only show anything interesting once some data already exists — rows in a list, a chart with points,
     a badge with a count? A screenshot of a fresh install has NONE of that yet, whatever the data source

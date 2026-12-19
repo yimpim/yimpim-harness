@@ -173,6 +173,8 @@ export const ConfigSchema = z.object({
   limits: z
     .object({
       maxToolRounds: z.number().int().min(1).default(40),
+      // The longest one command (or one background job) may run before it is stopped, in minutes. A command's own default stays 5 minutes; the agent may ask for longer, up to this.
+      maxCommandMinutes: z.number().int().min(5).max(720).default(60),
       // A real, well-diagnosed defect routinely needs more than 3 tries,
       // especially once a phase bundles several unrelated bugs — a phase
       // that aborts at attempt 4 over a genuine fix still in progress reads
@@ -297,6 +299,14 @@ export const ConfigSchema = z.object({
       iosSimulatorUdid: z.string().optional(),
       /** Skip probes by name: android, ios, web, desktop (capabilities.ts PROBE_GROUPS). */
       skipProbes: z.array(z.string()).default([]),
+      /** Things the project needs that are not part of it, checked before verification: a program that has to be installed, or a service on this computer that has to be running.
+       *  When one is missing the run stops and asks the person to put it right and tap Retry (on the terminal and a paired phone), instead of checking less. Example:
+       *  [{ program: "ffmpeg" }, { port: 8188 }]. Nothing is checked unless listed. */
+      requires: z
+        .array(z.union([z.object({ program: z.string().min(1) }), z.object({ port: z.number().int().min(1).max(65535) })]))
+        .default([]),
+      /** Folders outside the project an image may be read from by the image comparison (a photo kept elsewhere, a render folder). The project itself, `.agent/` included, always is. */
+      imageRoots: z.array(z.string()).default([]),
     })
     .prefault({}),
   memory: z

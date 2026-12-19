@@ -45,7 +45,7 @@ const TEXT_EXT = new Set([
 ]);
 
 /** 10 MB for one file. Big enough for a mockup or a spec, small enough to notice. */
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 /** Guards against a whole directory of specs quietly becoming a five-figure bill. */
 const MAX_TOTAL_TOKENS = 120_000;
 

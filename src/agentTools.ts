@@ -26,7 +26,11 @@ import {
   planPostInstallRebuild,
   readInstalledLifecycleScripts,
 } from "./nativeRebuild.js";
-import { javaAwareEnv, probeJava, winSafeCommand } from "./capabilities.js";
+import { javaAwareEnv, probeJava, refreshedEnv, winSafeCommand } from "./capabilities.js";
+import { BackgroundJobs, MAX_POLL_WAIT_MS } from "./backgroundJobs.js";
+import { formatImageCompare, loadImageInput, MAX_COMPARE_IMAGES, type ImageCompareRequest, type ImageCompareResult } from "./imageInputs.js";
+import { awaitPrerequisite, type AskPerson } from "./prerequisites.js";
+import { batchBudgetBytes, BINARY_PROBE_BYTES, clampLongLines, DEFAULT_MAX_FILE_BYTES, looksBinary, MAX_BATCH_FILES } from "./readLimits.js";
 import { redactForModel } from "./outputRedaction.js";
 import { scrubbedEnv } from "./sandboxRunTest.js";
 import {
@@ -115,6 +119,31 @@ export const TOOLS_SCHEMA = [
               "AND that map, say so explicitly rather than guessing a path — a wrong path sends QA somewhere " +
               "that doesn't exist, which is worse than a shorter but honest one.\n\n" +
               "This is a HINT about mechanics for QA. It does not change what the acceptance criteria require.",
+          },
+          outputCheck: {
+            type: "object",
+            description:
+              "Only for FINISHED_PATCHING, for work that has NO screen to look at: a command-line tool, a data or media " +
+              "script, a converter, a generator. Say how QA can see that it really works. QA runs `command`, reads the " +
+              "`files` it writes and has a model judge them against `expect`, so write `expect` as concrete, checkable " +
+              "things about the OUTPUT (what is in it, how big, which parts, how it relates to the input; for a picture " +
+              "or a model of something, what it must show), not 'it works'. Use `mode` \"fixture\" when the check runs " +
+              "on the default stored sample or a stand-in, so anyone can run it; use \"live\" when it only means " +
+              "something with the real external tools or services, and list them in `requires`: if they are not there " +
+              "QA reports the output as not checked instead of passing or failing it. Skip this for work with a UI " +
+              "(howToVerify covers that) or when a test already proves the behavior.",
+            properties: {
+              command: { type: "string", description: "ONE command line that runs what you built on its default input, the same one you ran yourself, e.g. `node convert.js sample.json`. Optional if the files already exist." },
+              files: { type: "array", items: { type: "string" }, description: "Files the run writes, relative to the project root." },
+              expect: { type: "string", description: "What the output must be like, as concrete checkable points, one per line." },
+              mode: { type: "string", enum: ["fixture", "live"], description: "fixture (default): runs on the default sample or stand-in. live: needs the real external tools or services listed in requires." },
+              requires: {
+                type: "array",
+                description: "For live: what it needs. Each item is {\"program\": \"name\"} or {\"port\": 8188} (a service on this computer).",
+                items: { type: "object", properties: { program: { type: "string" }, port: { type: "number" } } },
+              },
+            },
+            required: ["expect"],
           },
           testsNotNeeded: {
             type: "string",
@@ -563,8 +592,123 @@ export const TOOLS_SCHEMA = [
             description:
               "One short sentence on why this is needed, shown to the user in the approval prompt.",
           },
+          timeoutSeconds: {
+            type: "number",
+            description:
+              "Optional. How long this command may run before it is stopped, in seconds. The default is 300 (5 minutes). " +
+              "Ask for more only for a command that really needs it, and for anything that may take longer than a few " +
+              "minutes use start_background_command instead.",
+          },
         },
         required: ["command", "purpose"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "start_background_command",
+      description:
+        "Start ONE long-running command (a heavy build, a render, a local model run, a server the next steps talk to) and " +
+        "return at once with a job id, instead of waiting for it. It follows exactly the same rules and approval as " +
+        "run_project_command: one command, no shell, inside the project. Then use poll_job to see how it is doing " +
+        "(give wait_seconds to wait for it to finish rather than polling in a loop) and stop_job to end it. Use it for " +
+        "anything that may run longer than a few minutes or that must keep running while you do other things. A job is " +
+        "ended when the run ends, and after the longest time a command may run. Installs are not run this way.",
+      parameters: {
+        type: "object",
+        properties: {
+          command: { type: "string", description: "The single command line." },
+          cwd: { type: "string", description: "Directory to run in, relative to the project root. Defaults to the root." },
+          purpose: { type: "string", description: "One short sentence on why this is needed, shown to the user in the approval prompt." },
+        },
+        required: ["command", "purpose"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "poll_job",
+      description:
+        "See how a background job is doing: whether it is still running, its exit code once it has finished, how long it has " +
+        "run, and the last lines of its output. wait_seconds (at most 60) waits for it to finish before answering, so you do " +
+        "not need to call this in a tight loop; a longer wait is several calls.",
+      parameters: {
+        type: "object",
+        properties: {
+          job_id: { type: "string", description: "The id start_background_command returned." },
+          wait_seconds: { type: "number", description: "Optional. Wait up to this many seconds (0 to 60) for the job to finish. Default 0." },
+          tail_lines: { type: "number", description: "Optional. How many of the last output lines to return (1 to 200). Default 40." },
+        },
+        required: ["job_id"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "stop_job",
+      description: "Stop a background job and everything it started. Use it when the job is no longer needed or is stuck.",
+      parameters: {
+        type: "object",
+        properties: { job_id: { type: "string", description: "The id start_background_command returned." } },
+        required: ["job_id"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "require_prerequisite",
+      description:
+        "Check that a program or a local service this task depends on is available BEFORE you rely on it (for example an " +
+        "external tool that has to be installed, or a server on this computer that has to be running). If it is missing, " +
+        "the user is asked to install or start it and tap Retry, and you carry on once it is there. If the user chooses to " +
+        "skip it you are told so: then do not pretend anything that needed it ran or was checked, and say what was left " +
+        "unchecked. Use kind \"program\" with a name, or kind \"port\" with a port number on this computer.",
+      parameters: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["program", "port"], description: "What to check for." },
+          name: { type: "string", description: "For kind program: the program's name as it would be typed (no path, no arguments)." },
+          port: { type: "number", description: "For kind port: the port a service on this computer should be listening on." },
+          purpose: { type: "string", description: "One short sentence on what it is needed for, shown to the user." },
+        },
+        required: ["kind", "purpose"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "compare_images",
+      description:
+        "Have a vision model compare up to 4 pictures against a rubric you write, and tell you pass, fail or inconclusive for " +
+        "each criterion. Use it when the thing to judge is how something looks: a result against a reference, a drawing " +
+        "against a spec, a render against a mockup, a before against an after. Give each picture a short label that the " +
+        "rubric uses (\"reference\", \"output\"). Write the rubric yourself from what the task needs: a short list of concrete, " +
+        "checkable things to look for. Pictures must be image files inside the project (including .agent/) or in a folder the " +
+        "user allowed. The answer is one model's advisory reading, not proof, and the number of comparisons is limited: " +
+        "change something before asking again.",
+      parameters: {
+        type: "object",
+        properties: {
+          images: {
+            type: "array",
+            description: "The pictures, in the order the rubric refers to them.",
+            items: {
+              type: "object",
+              properties: {
+                path: { type: "string", description: "Image file path, relative to the project root." },
+                label: { type: "string", description: "A short name for it, such as reference or output." },
+              },
+              required: ["path", "label"],
+            },
+          },
+          rubric: { type: "string", description: "What to judge, as concrete criteria, in plain text." },
+        },
+        required: ["images", "rubric"],
       },
     },
   },
@@ -1123,7 +1267,7 @@ export class AgentTools {
    * phone, the same as every other question in this app — without this
    * class needing to know anything about remote control itself.
    */
-  private askFn: (question: string, fallback: string, kind?: "approval") => Promise<string>;
+  private askFn: AskPerson;
 
   /**
    * Lets index.ts wire in a callback that runs this project's own build/
@@ -1172,6 +1316,16 @@ export class AgentTools {
   private reviewerCoversElevated = false;
   /** Programs the project does not have that were already declined once (so asking for one again asks a person). */
   private missingToolRefused = new Set<string>();
+  /** Background jobs, created the first time one is started. */
+  private jobs?: BackgroundJobs;
+  /** Set by a caller that must not leave anything running after a command returns. */
+  private backgroundJobsDisabled = false;
+  /** Prerequisites the person chose to go on without, so they are not asked about again this run. */
+  private prerequisiteSkipped = new Set<string>();
+  /** The vision comparison (the verifier's), wired in by index.ts; and what has been asked of it. */
+  private imageComparer?: (req: ImageCompareRequest) => Promise<ImageCompareResult>;
+  private imageCompareCount = 0;
+  private imageCompareMemo = new Map<string, string>();
   private actionReviewer?: (a: ActionReview) => Promise<ReviewOutcome>;
 
   /**
@@ -1186,6 +1340,16 @@ export class AgentTools {
   /** The same review for a dependency install plan and for a package to add (see commandPanel.ts). */
   public setActionReviewer(fn: ((a: ActionReview) => Promise<ReviewOutcome>) | undefined): void {
     this.actionReviewer = fn;
+  }
+
+  /** Turns background jobs off for this run (a caller that cannot allow a process to outlive its command). */
+  public disableBackgroundJobs(): void {
+    this.backgroundJobsDisabled = true;
+  }
+
+  /** The vision comparison compare_images uses (the verifier's model chain). Without it the tool says it is not available. */
+  public setImageComparer(fn: ((req: ImageCompareRequest) => Promise<ImageCompareResult>) | undefined): void {
+    this.imageComparer = fn;
   }
 
   /** Set only on the AgentTools of a heal sandbox: what `run_test` does. */
@@ -1256,7 +1420,7 @@ export class AgentTools {
   constructor(
     repoRoot: string,
     config: AgentConfig,
-    askFn?: (question: string, fallback: string, kind?: "approval") => Promise<string>
+    askFn?: AskPerson
   ) {
     this.repoRoot = path.resolve(repoRoot);
     this.readLedger = new ReadLedger(this.repoRoot);
@@ -2014,7 +2178,7 @@ export class AgentTools {
     // Binary guard: a NUL byte in the first 4 KB means this is not text, and
     // loading e.g. a .dll or .png as UTF-8 would only inject noise.
     const stat = await fs.stat(fullPath);
-    const probe = Buffer.alloc(Math.min(4096, stat.size));
+    const probe = Buffer.alloc(Math.min(BINARY_PROBE_BYTES, stat.size));
     if (probe.length > 0) {
       const fh = await fs.open(fullPath, "r");
       try {
@@ -2022,27 +2186,16 @@ export class AgentTools {
       } finally {
         await fh.close();
       }
-      if (probe.includes(0)) {
+      if (looksBinary(probe)) {
         return `[BINARY FILE — ${filePath} (${stat.size} bytes) cannot be read as text. Do not retry; use a command or tool that understands the format.]`;
       }
     }
     const raw = await fs.readFile(fullPath, "utf-8");
     // Very long lines (minified bundles, inline SVG paths, base64 blobs) are
     // clamped: nobody can edit or reason over a 50,000-character line.
-    const MAX_LINE = 2000;
-    let clamped = 0;
-    const content = raw.includes("\n") || raw.length <= MAX_LINE
-      ? raw
-          .split("\n")
-          .map((l) => {
-            if (l.length <= MAX_LINE) return l;
-            clamped++;
-            return `${l.slice(0, 200)}...[line truncated, ${l.length} chars]`;
-          })
-          .join("\n")
-      : (clamped++, `${raw.slice(0, 200)}...[line truncated, ${raw.length} chars]`);
+    const { content, clamped } = clampLongLines(raw);
     const clampNote = clamped > 0 ? `\n\n[${clamped} very long line(s) were shortened; use search_code to locate what you need.]` : "";
-    const cap = this.config.limits?.maxFileBytes ?? 60_000;
+    const cap = this.config.limits?.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
 
     if (startLine !== undefined || endLine !== undefined) {
       const lines = content.split("\n");
@@ -2110,10 +2263,9 @@ export class AgentTools {
 
   /** Batched read_file: one round trip for several files instead of one call each. */
   public async readFiles(paths: string[]): Promise<string> {
-    const MAX_BATCH = 12;
-    const capped = paths.slice(0, MAX_BATCH);
+    const capped = paths.slice(0, MAX_BATCH_FILES);
     const overflow = paths.length - capped.length;
-    const maxBatchBytes = Math.max(this.config.limits?.maxFileBytes ?? 50_000, 50_000) * 3;
+    const maxBatchBytes = batchBudgetBytes(this.config.limits?.maxFileBytes);
 
     const rawParts = await Promise.all(
       capped.map(async (p) => {
@@ -2145,7 +2297,7 @@ export class AgentTools {
     }
     if (overflow > 0) {
       parts.push(
-        `\n... ${overflow} more path(s) were not read — batch capped at ${MAX_BATCH} files per call. ` +
+        `\n... ${overflow} more path(s) were not read — batch capped at ${MAX_BATCH_FILES} files per call. ` +
           `Issue a follow-up read_file call for the rest.`
       );
     }
@@ -2714,10 +2866,24 @@ export class AgentTools {
    * installed (so a missing tool never costs the user an approval prompt),
    * then ask, then run.
    */
-  public async runProjectCommand(args: { command?: unknown; cwd?: unknown; purpose?: unknown }): Promise<string> {
+  public async runProjectCommand(args: { command?: unknown; cwd?: unknown; purpose?: unknown; timeoutSeconds?: unknown }): Promise<string> {
+    return this.executeProjectCommand(args, false);
+  }
+
+  /** Backs start_background_command: the same policy and approval as run_project_command, then the command is left running and a job id is returned. */
+  public async startBackgroundCommand(args: { command?: unknown; cwd?: unknown; purpose?: unknown }): Promise<string> {
+    return this.executeProjectCommand(args, true);
+  }
+
+  private async executeProjectCommand(args: { command?: unknown; cwd?: unknown; purpose?: unknown; timeoutSeconds?: unknown }, background: boolean): Promise<string> {
     const command = typeof args.command === "string" ? args.command : "";
     const cwdArg = typeof args.cwd === "string" && args.cwd.trim() ? args.cwd.trim() : undefined;
-    const purpose = typeof args.purpose === "string" ? args.purpose.trim().slice(0, 200) : "";
+    // A longer allowance than the default is asked for by the agent and capped by the configuration; the person is told when they approve.
+    const maxMinutes = this.config.limits?.maxCommandMinutes ?? 60;
+    const askedSeconds = typeof args.timeoutSeconds === "number" && Number.isFinite(args.timeoutSeconds) && args.timeoutSeconds >= 1 ? args.timeoutSeconds : undefined;
+    const timeoutMs = !background && askedSeconds !== undefined ? Math.round(Math.min(askedSeconds, maxMinutes * 60) * 1000) : undefined;
+    const lengthNote = background ? " (runs in the background)" : timeoutMs !== undefined && timeoutMs > 5 * 60 * 1000 ? ` (may run up to ${Math.round(timeoutMs / 60000)} minutes)` : "";
+    const purpose = (typeof args.purpose === "string" ? args.purpose.trim().slice(0, 200) : "") + lengthNote;
 
     const decision = evaluateCommand(command, {
       repoRoot: this.repoRoot,
@@ -2727,11 +2893,14 @@ export class AgentTools {
       agentCreated: { files: [...this.agentCreatedFiles], dirs: [...this.agentCreatedDirs], trusted: this.plannedFiles },
     });
     if (decision.verdict === "deny") return `Not run — ${decision.reason}.`;
+    if (background && this.backgroundJobsDisabled) return "Not run — background jobs are not available in this run.";
+    if (background && decision.addsPackages && decision.addsPackages.length > 0) return "Not run — installs are run with run_project_command, not in the background.";
 
     const label = describeCommand(decision.argv, decision.cwdRel);
     const memoKey = `${JSON.stringify([decision.argv, decision.cwdRel])}#${this.writeEpoch}`;
     const earlier = this.commandMemo.get(memoKey);
-    if (earlier !== undefined) {
+    // A job is started afresh each time; only a refusal that was already given for this exact command is repeated.
+    if (earlier !== undefined && (!background || earlier.startsWith("Not run"))) {
       return (
         `Not re-run — this exact command already ran and nothing in the project changed since.\n` +
         `Its result was:\n${earlier}\nChange something (or the environment) before calling it again.`
@@ -2740,13 +2909,37 @@ export class AgentTools {
 
     // A command never sees this tool's own keys or tokens, whatever the model was told to run.
     const passEnv = this.config.safety?.passEnv ?? [];
-    const env = scrubbedEnv(javaAwareEnv(probeJava()), passEnv);
-    const found = resolveExecutable(decision.argv[0], decision.cwd, env);
+    let env = scrubbedEnv(javaAwareEnv(probeJava()), passEnv);
+    let found = resolveExecutable(decision.argv[0], decision.cwd, env);
+    let skippedMissing = false;
+    if (!found) {
+      // A program that is not installed: the run stops and the person is asked to install it and tap Retry (terminal and phone), then it carries on. A path inside the
+      // project is a typo, not something to install, so only a bare program name pauses.
+      const name = decision.argv[0];
+      const skipKey = `program:${name.toLowerCase()}`;
+      if (!/[\\/]/.test(name) && !this.prerequisiteSkipped.has(skipKey)) {
+        const outcome = await awaitPrerequisite(
+          { kind: "program", name },
+          {
+            ask: this.askFn,
+            purpose,
+            // each look sees the PATH as it is now: something just installed is not on the one this process started with
+            check: async () => (resolveExecutable(name, decision.cwd, refreshedEnv(env)) ? { ok: true, detail: `${name} found` } : { ok: false, detail: `${name} was not found in ${decision.cwdRel || "the project root"} or on PATH` }),
+          }
+        );
+        if (outcome.skipped) this.prerequisiteSkipped.add(skipKey);
+        if (outcome.available) {
+          env = refreshedEnv(env);
+          found = resolveExecutable(name, decision.cwd, env);
+        }
+      }
+      skippedMissing = this.prerequisiteSkipped.has(`program:${name.toLowerCase()}`);
+    }
     if (!found) {
       return (
         `Not run — \`${decision.argv[0]}\` was not found (looked in ${decision.cwdRel || "the project root"} and on ` +
-        `PATH). It is probably not installed. Do not retry it: report this as a manual step so the user can ` +
-        `install it.`
+        `PATH). ${skippedMissing ? "The user chose to go on without it. " : "It is probably not installed. "}Do not retry it: report this as a manual step so the user can ` +
+        `install it, and say what was left undone or unchecked because of it.`
       );
     }
 
@@ -2828,6 +3021,8 @@ export class AgentTools {
       if (decision.risk === "normal") this.commandApprovals.remember(this.repoRoot, decision.argv, decision.cwdRel, decision.fingerprint);
     }
 
+    if (background) return this.launchBackground({ found, argv: decision.argv, cwd: decision.cwd, env, label });
+
     const addsPackages = decision.addsPackages;
     const snapshotDirsList = [...new Set([decision.cwd, this.repoRoot])];
     const beforeSnapshot = addsPackages ? snapshotDirs(snapshotDirsList) : new Map<string, string>();
@@ -2849,6 +3044,7 @@ export class AgentTools {
       cwd: decision.cwd,
       env: runEnv,
       wrap: winSafeCommand,
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     });
     const headline = result.ok
       ? `[PASS] ${label}`
@@ -2879,6 +3075,100 @@ export class AgentTools {
       const extras = [check, rebuildNotes].filter(Boolean).join("\n\n");
       return extras ? `${text}\n\n${extras}` : text;
     }
+    return text;
+  }
+
+  private jobsInstance(): BackgroundJobs {
+    if (!this.jobs) this.jobs = new BackgroundJobs({ dir: path.join(this.repoRoot, ".agent", "jobs"), maxRuntimeMs: (this.config.limits?.maxCommandMinutes ?? 60) * 60_000 });
+    return this.jobs;
+  }
+
+  private launchBackground(req: { found: string; argv: string[]; cwd: string; env: NodeJS.ProcessEnv; label: string }): string {
+    const wrapped = winSafeCommand(req.found, req.argv.slice(1));
+    const started = this.jobsInstance().start({ bin: wrapped.bin, args: wrapped.args, cwd: req.cwd, env: req.env, label: req.label });
+    if (!started.ok) return `Not started — ${started.reason}`;
+    console.log(`[${this.activeAgent}] ⚙️ Started in the background (${started.id}): ${req.label}`);
+    return (
+      `[STARTED] ${req.label} as ${started.id}. It keeps running. Use poll_job (with wait_seconds to wait for it to finish) to see its output and exit code, and ` +
+      `stop_job to end it. It is ended when the run ends.`
+    );
+  }
+
+  /** Backs poll_job. */
+  public async pollJob(args: { job_id?: unknown; wait_seconds?: unknown; tail_lines?: unknown }): Promise<string> {
+    const id = typeof args.job_id === "string" ? args.job_id.trim() : "";
+    const waitMs = Math.min(MAX_POLL_WAIT_MS, Math.max(0, (typeof args.wait_seconds === "number" && Number.isFinite(args.wait_seconds) ? args.wait_seconds : 0) * 1000));
+    const lines = Math.min(200, Math.max(1, typeof args.tail_lines === "number" && Number.isFinite(args.tail_lines) ? Math.round(args.tail_lines) : 40));
+    const state = this.jobs ? await this.jobs.poll(id, { waitMs, tailLines: lines }) : undefined;
+    if (!state) return `No background job "${id}". Start one with start_background_command.`;
+    const passEnv = this.config.safety?.passEnv ?? [];
+    const secs = Math.round(state.elapsedMs / 1000);
+    const head = state.running
+      ? `[RUNNING] ${state.label} (${state.id}) — ${secs}s so far`
+      : state.endedBy
+        ? `[STOPPED: ${state.endedBy === "time" ? "it passed the longest time a command may run" : state.endedBy === "exit" ? "the run ended" : "by stop_job"}] ${state.label} (${state.id}) after ${secs}s`
+        : state.exitCode === 0
+          ? `[PASS] ${state.label} (${state.id}) — finished after ${secs}s`
+          : `[FAIL: exit ${state.exitCode}] ${state.label} (${state.id}) — finished after ${secs}s`;
+    const note = state.maybeOrphaned ? "\n[WARNING] A process of this job could not be confirmed gone after it was stopped; tell the user so they can check for a leftover process." : "";
+    return `${head}${note}\n${redactForModel(state.tail || "(no output yet)", process.env, passEnv)}`;
+  }
+
+  /** Backs stop_job. */
+  public stopJob(args: { job_id?: unknown }): string {
+    const id = typeof args.job_id === "string" ? args.job_id.trim() : "";
+    const state = this.jobs?.stop(id);
+    if (!state) return `No background job "${id}".`;
+    return `[STOPPED] ${state.label} (${state.id}) after ${Math.round(state.elapsedMs / 1000)}s${state.maybeOrphaned ? ". WARNING: a process of this job could not be confirmed gone; tell the user so they can check for a leftover process." : "."}`;
+  }
+
+  /** Backs require_prerequisite. */
+  public async requirePrerequisite(args: { kind?: unknown; name?: unknown; port?: unknown; purpose?: unknown }): Promise<string> {
+    const purpose = typeof args.purpose === "string" ? args.purpose.trim().slice(0, 200) : "";
+    let key: string;
+    let target: { kind: "program"; name: string } | { kind: "tcp"; port: number };
+    if (args.kind === "program" && typeof args.name === "string" && /^[A-Za-z0-9._+-]{1,64}$/.test(args.name.trim())) {
+      target = { kind: "program", name: args.name.trim() };
+      key = `program:${target.name.toLowerCase()}`;
+    } else if (args.kind === "port" && typeof args.port === "number" && Number.isInteger(args.port) && args.port >= 1 && args.port <= 65535) {
+      target = { kind: "tcp", port: args.port };
+      key = `tcp:${args.port}`;
+    } else {
+      return 'Not checked — give kind "program" with a plain program name, or kind "port" with a port number.';
+    }
+    if (this.prerequisiteSkipped.has(key)) return `[SKIPPED] The user already chose to go on without ${target.kind === "program" ? target.name : `the service on port ${target.port}`}. Do not pretend anything that needed it ran or was checked.`;
+    const outcome = await awaitPrerequisite(target, { ask: this.askFn, purpose });
+    if (outcome.available) return `[AVAILABLE] ${target.kind === "program" ? target.name : `the service on port ${target.port}`} is there${outcome.asked > 0 ? " now" : ""}. Carry on.`;
+    this.prerequisiteSkipped.add(key);
+    return `[SKIPPED] The user chose to go on without ${target.kind === "program" ? target.name : `the service on port ${target.port}`}. Do not pretend anything that needed it ran or was checked; report what was left unchecked.`;
+  }
+
+  /** Backs compare_images: pictures inside the project (or an allowed folder) judged against the agent's own rubric by a vision model. Advisory, and limited in number. */
+  public async compareImages(args: { images?: unknown; rubric?: unknown }): Promise<string> {
+    const cap = 6;
+    if (!this.imageComparer) return "compare_images is not available here.";
+    const rubric = typeof args.rubric === "string" ? args.rubric.trim().slice(0, 4000) : "";
+    const list = Array.isArray(args.images) ? args.images : [];
+    if (!rubric) return "Not run — write a rubric: the concrete things to look for.";
+    if (list.length < 1 || list.length > MAX_COMPARE_IMAGES) return `Not run — give between 1 and ${MAX_COMPARE_IMAGES} images.`;
+    const loaded: { label: string; dataUrl: string; real: string; size: number; scaledNote?: string }[] = [];
+    for (const item of list) {
+      const pathArg = typeof (item as any)?.path === "string" ? (item as any).path : "";
+      const label = typeof (item as any)?.label === "string" && (item as any).label.trim() ? (item as any).label.trim().slice(0, 40) : `image ${loaded.length + 1}`;
+      const img = await loadImageInput(pathArg, { repoRoot: this.repoRoot, extraRoots: this.config.verification?.imageRoots ?? [], blockedFilePatterns: this.config.safety?.blockedFilePatterns });
+      if (!img.ok) return `Not run — ${img.reason}.`;
+      loaded.push({ label, dataUrl: img.dataUrl, real: img.real, size: img.size, ...(img.scaledNote ? { scaledNote: img.scaledNote } : {}) });
+    }
+    const memoKey = JSON.stringify([rubric, loaded.map((l) => [l.label, l.real, l.size, fsSync.statSync(l.real).mtimeMs])]);
+    const earlier = this.imageCompareMemo.get(memoKey);
+    if (earlier !== undefined) return `Not re-run — these exact pictures and rubric were already compared. The answer was:\n${earlier}\nChange a picture or the rubric before asking again.`;
+    if (this.imageCompareCount >= cap) return `Not run — ${cap} image comparisons have been used this run. Decide from what you have, or ask the user.`;
+    this.imageCompareCount += 1;
+    console.log(`[${this.activeAgent}] 🖼️ Comparing ${loaded.length} image${loaded.length === 1 ? "" : "s"} against a rubric (${this.imageCompareCount} of ${cap})`);
+    const result = await this.imageComparer({ rubric, images: loaded.map((l) => ({ label: l.label, dataUrl: l.dataUrl })) });
+    const scaled = loaded.filter((l) => l.scaledNote).map((l) => `Note: ${l.label} was ${l.scaledNote}.`);
+    const text = [formatImageCompare(result, this.imageCompareCount, cap), ...scaled].join("\n");
+    this.imageCompareMemo.set(memoKey, text);
     return text;
   }
 

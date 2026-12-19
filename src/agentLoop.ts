@@ -17,6 +17,7 @@ import { designSystemForPrompt, detectUiStack } from "./uiDesign.js";
 import { coreRulesBlock } from "./uiKnowledge.js";
 import { securityForPrompt } from "./securityPlan.js";
 import { toolsHint } from "./projectTools.js";
+import { encodeOutputCheck, sanitizeOutputCheck } from "./outputCheck.js";
 
 /**
  * A short "→ N result(s)" suffix for a read-only tool's log line, built from
@@ -877,7 +878,9 @@ async function runToolAgentConversation(options: AgentRunOptions): Promise<strin
         // back out by extractHowToVerify) rather than a separate return
         // value, since every other caller of runToolAgent still expects a
         // plain string back.
-        const howToVerify = typeof args.howToVerify === "string" ? args.howToVerify.trim() : "";
+        // For work with no screen: how QA can see the output is right (the command, the files, what they must be like). It rides inside the how-to-verify text so it is saved and resumed with it.
+        const outputCheck = sanitizeOutputCheck(args.outputCheck);
+        const howToVerify = ((typeof args.howToVerify === "string" ? args.howToVerify.trim() : "") + (outputCheck ? encodeOutputCheck(outputCheck) : "")).trim();
         if (howToVerify) console.log(`[AGENT EXIT] How to verify: ${howToVerify}\n`);
         // Only IDs this agent was actually shown can be reported on; anything
         // else (a guessed or stale ID) is discarded by the sanitizer.
@@ -1070,6 +1073,18 @@ async function runToolAgentConversation(options: AgentRunOptions): Promise<strin
           // read streak is deliberately left where it is.
           console.log(`[${displayName}] ⚙️ Command requested: ${String(args.command ?? "").slice(0, 120)}`);
           toolOutput = await agentTools.runProjectCommand(args);
+        } else if (name === "start_background_command") {
+          console.log(`[${displayName}] ⚙️ Background command requested: ${String(args.command ?? "").slice(0, 120)}`);
+          toolOutput = await agentTools.startBackgroundCommand(args);
+        } else if (name === "poll_job") {
+          toolOutput = await agentTools.pollJob(args);
+        } else if (name === "stop_job") {
+          toolOutput = agentTools.stopJob(args);
+        } else if (name === "require_prerequisite") {
+          console.log(`[${displayName}] 🔌 Checking a prerequisite: ${String(args.name ?? args.port ?? "?")}`);
+          toolOutput = await agentTools.requirePrerequisite(args);
+        } else if (name === "compare_images") {
+          toolOutput = await agentTools.compareImages(args);
         } else if (name === "run_affected_tests" && EDITING_AGENTS.has(agentName)) {
           // A measurement, like run_test: neither an inspection nor an edit.
           console.log(`[${displayName}] 🧪 run_affected_tests`);

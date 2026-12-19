@@ -67,11 +67,12 @@ export interface Capabilities {
   screenCapture: Capability;
 }
 
-/** Cross-platform `which`, quiet on failure. */
-export function which(bin: string): string | null {
+/** Cross-platform `which`, quiet on failure. `env` is what the search sees (a fresher PATH than this process started with, for example). */
+export function which(bin: string, env?: NodeJS.ProcessEnv): string | null {
   const finder = process.platform === "win32" ? "where" : "which";
   try {
     const out = execFileSync(finder, [bin], {
+      ...(env ? { env } : {}),
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 5000,
@@ -84,6 +85,93 @@ export function which(bin: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** The PATH the machine and the person currently have set on Windows, read from the registry (machine, then user), with %VARIABLES% expanded. Undefined elsewhere or on failure. */
+function registryPath(): string | undefined {
+  if (process.platform !== "win32") return undefined;
+  const read = (key: string): string => {
+    try {
+      const out = execFileSync("reg", ["query", key, "/v", "Path"], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, windowsHide: true });
+      const m = /Path\s+REG(?:_EXPAND)?_SZ\s+(.*)$/im.exec(out);
+      return m ? m[1]!.trim() : "";
+    } catch {
+      return "";
+    }
+  };
+  const expand = (v: string): string => v.replace(/%([^%]+)%/g, (whole, name: string) => process.env[name] ?? process.env[name.toUpperCase()] ?? whole);
+  const parts = [read("HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"), read("HKCU\Environment")].filter(Boolean).map(expand);
+  return parts.length ? parts.join(";") : undefined;
+}
+
+/**
+ * The environment with an up-to-date PATH. A program installed while the harness is running is not on the PATH the harness started with (an installer changes the machine's and
+ * the person's settings, not the programs already running), so a Retry that only looked there would never find it. On Windows the current settings are read afresh and put
+ * with the PATH this process has now and the one the environment came with; elsewhere the last two are still put together, so a change made to this process's own PATH counts.
+ */
+export function refreshedEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const fresh = registryPath();
+  // An environment can hold the same variable under two spellings (Path and PATH, when something was started from a Unix-style shell on Windows), and which one a program
+  // reads is up to it; so every spelling is gathered, and one is written back.
+  const pathsOf = (env: NodeJS.ProcessEnv): string[] => Object.keys(env).filter((k) => k.toUpperCase() === "PATH").map((k) => env[k] ?? "");
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const list of [fresh ?? "", ...pathsOf(process.env), ...pathsOf(base)]) {
+    for (const dir of list.split(path.delimiter)) {
+      const norm = dir.trim().replace(/[\/]+$/, "").toLowerCase();
+      if (norm && !seen.has(norm)) {
+        seen.add(norm);
+        merged.push(dir.trim());
+      }
+    }
+  }
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(base)) if (k.toUpperCase() !== "PATH") out[k] = v;
+  out[process.platform === "win32" ? "Path" : "PATH"] = merged.join(path.delimiter);
+  return out;
+}
+
+/**
+ * Something a task needs that is not part of the project: a program that has to be installed, or a local service that has to be running. Nothing here knows what either is for.
+ * A service is checked on this computer only (loopback): the check is a plain connection, so it never contacts anything else.
+ */
+export type Prerequisite = { kind: "program"; name: string } | { kind: "tcp"; port: number; host?: string };
+
+export interface PrerequisiteResult {
+  ok: boolean;
+  /** What was looked for and what was found, in a line a person can read. */
+  detail: string;
+}
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+
+/** Names a prerequisite the way a person would say it ("blender", "port 8188"). */
+export function prerequisiteName(p: Prerequisite): string {
+  return p.kind === "program" ? p.name : `the local service on port ${p.port}`;
+}
+
+/** Whether the prerequisite is there right now. Never throws. */
+export async function probePrerequisite(p: Prerequisite): Promise<PrerequisiteResult> {
+  if (p.kind === "program") {
+    const name = p.name.trim();
+    if (!name || /[\s;&|<>`$"']/.test(name)) return { ok: false, detail: `"${name}" is not a program name` };
+    const bin = which(name, refreshedEnv());
+    return bin ? { ok: true, detail: `${name} found at ${bin}` } : { ok: false, detail: `${name} was not found on PATH` };
+  }
+  const host = p.host ?? "127.0.0.1";
+  if (!LOOPBACK_HOSTS.has(host)) return { ok: false, detail: `only services on this computer can be checked, not ${host}` };
+  if (!Number.isInteger(p.port) || p.port < 1 || p.port > 65535) return { ok: false, detail: `${p.port} is not a port` };
+  const net = await import("node:net");
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port: p.port });
+    const done = (ok: boolean, why: string): void => {
+      socket.destroy();
+      resolve({ ok, detail: ok ? `${host}:${p.port} is accepting connections` : `nothing is listening on ${host}:${p.port} (${why})` });
+    };
+    socket.setTimeout(1500, () => done(false, "timed out"));
+    socket.once("connect", () => done(true, ""));
+    socket.once("error", (e: NodeJS.ErrnoException) => done(false, e.code ?? "error"));
+  });
 }
 
 /** Try several binary names, return the first that resolves. */

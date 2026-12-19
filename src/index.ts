@@ -165,6 +165,7 @@ import {
   extractPitfallSummary, shouldSkipRepairPlannerOnFirstAttempt,
 } from "./repairPolicy.js";
 import { AgentTools, plannerReadBudget, READ_ONLY_TOOLS_SCHEMA, PLANNER_TOOLS_SCHEMA, REPAIR_PLANNER_WIDENED_TOOLS_SCHEMA, DISCOVERY_TOOLS_SCHEMA, TOOLS_SCHEMA, REPAIR_RUN_TEST_TOOL, ManualStep } from "./agentTools.js";
+import type { AskPerson } from "./prerequisites.js";
 import { testTierContext } from "./repairTestContext.js";
 import { repairRunTestFor, REPAIR_RUN_TEST_NOTE } from "./repairRunTest.js";
 import { extractTaskFindings, extractDiscoveryTargetFiles, parseDiscoveryJson, recoverDiscoveryOutput } from "./discoveryParsing.js";
@@ -5038,7 +5039,7 @@ async function main(): Promise<void> {
   // Routes ask_user (discovery/editor asking mid-task) through the same
   // terminal+phone race as every other question in this app, rather than a
   // second, phone-blind prompt path that only the terminal would ever see.
-  const agentTools = new AgentTools(repoRoot, config, (question, fallback, kind) =>
+  const askPerson: AskPerson = (question, fallback, kind, options) =>
     askAnywhere(
       {
         id: `ask_${Date.now()}_${Math.random().toString(36).slice(2)}`,
@@ -5046,11 +5047,17 @@ async function main(): Promise<void> {
         kind: kind === "approval" ? "approval" : "blocking",
         prompt: question,
         fallback,
+        // Buttons on the phone, and for a step that waits on the person to do something (install a program, start a service) a question that does not time out.
+        ...(options?.choices?.length ? { choices: options.choices } : {}),
+        ...(options?.wait ? { onNoAnswer: "wait" as const } : {}),
         askedAt: new Date().toISOString(),
       },
       "Your answer: "
-    )
-  );
+    );
+  const agentTools = new AgentTools(repoRoot, config, askPerson);
+  // The image comparison and the verification prerequisites: both belong to the verifier's vision chain and the same question path.
+  agentTools.setImageComparer((req) => verifier.compareImages(req));
+  verifier.setPrerequisiteAsk(askPerson);
   // A security model clears what is plainly harmless before a person is asked about a command; everything else still asks (commandReview.ts).
   if (config.security.commandReview) {
     // Several different models judge, and it runs only when all say safe (commandPanel.ts); they are taken from the configured security, planner and repair

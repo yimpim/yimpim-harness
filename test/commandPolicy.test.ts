@@ -382,17 +382,19 @@ describe("AgentTools.runProjectCommand", () => {
     assert.equal(asked, 0);
   });
 
-  test("a program that is not installed is reported before any prompt", async () => {
+  test("a program that is not installed is reported before any approval prompt: the only question is whether to install it and Retry, and 'yes' is not a Retry", async () => {
     const repo = tempDir();
-    let asked = 0;
-    const tools = new AgentTools(repo, config, async () => {
-      asked++;
+    const questions: string[] = [];
+    const tools = new AgentTools(repo, config, async (q) => {
+      questions.push(q);
       return "yes";
     });
     const out = await tools.runProjectCommand({ command: "definitely-not-installed-xyz --version", purpose: "x" });
     assert.match(out, /was not found/);
     assert.match(out, /manual step/);
-    assert.equal(asked, 0);
+    assert.equal(questions.length, 1);
+    assert.match(questions[0], /Missing dependency or unreachable service: definitely-not-installed-xyz/);
+    assert.doesNotMatch(questions[0], /Approve\?/);
   });
 
   test("a failing command is reported with its output and an identical retry is not re-run", async () => {

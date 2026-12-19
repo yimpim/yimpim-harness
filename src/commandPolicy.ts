@@ -30,6 +30,7 @@
  * arrive pre-approved.
  */
 
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -1457,7 +1458,7 @@ export async function runResolvedCommand(
         output: timedOut
           ? `[TIMED OUT AFTER ${Math.round(timeoutMs / 1000)}s — the command appears to be a long-running ` +
             `watcher/server or was waiting for input. Re-run it in a form that exits (e.g. --watch=false, ` +
-            `\`adb logcat -d\`, --no-daemon, a one-shot build) or report it as a manual step. Output so far:]\n${body}`
+            `\`adb logcat -d\`, --no-daemon, a one-shot build). If it really does need to keep running, or needs longer than this, start it with start_background_command (or ask for more time with timeoutSeconds); otherwise report it as a manual step. Output so far:]\n${body}`
           : body,
         timedOut,
       });
@@ -1476,14 +1477,39 @@ export async function runResolvedCommand(
     child.on("close", (code, signal) => finish(code ?? signal ?? "KILLED"));
     timer = setTimeout(() => {
       timedOut = true;
-      const pid = child.pid;
-      try {
-        if (!pid) child.kill("SIGKILL");
-        else if (win) spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-        else process.kill(-pid, "SIGKILL");
-      } catch {
-        child.kill("SIGKILL");
-      }
+      killProcessTree(child, win);
     }, timeoutMs);
   });
+}
+
+/**
+ * Ends a process and everything it started, so a stopped build or job leaves nothing running. POSIX: the child was started in its own process group, so the group is signalled.
+ * Windows: `taskkill /T /F` walks the process tree from the child (a `.cmd` launcher, then the program, then whatever that started). It cannot find a descendant whose parent had
+ * already exited, because Windows does not keep the link; that is the one case an orphan can survive, which is why callers that care check `processAlive` afterwards.
+ * Synchronous on purpose: it must also work from a process 'exit' handler, where nothing asynchronous runs.
+ */
+export function killProcessTree(child: { pid?: number; kill: (signal?: NodeJS.Signals | number) => boolean }, win: boolean = process.platform === "win32"): void {
+  const pid = child.pid;
+  try {
+    if (!pid) child.kill("SIGKILL");
+    else if (win) spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    else process.kill(-pid, "SIGKILL");
+  } catch {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+/** Whether a process with this id is still running (a signal of 0 only checks). */
+export function processAlive(pid: number | undefined): boolean {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
