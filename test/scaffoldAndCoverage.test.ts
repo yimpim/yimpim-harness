@@ -51,7 +51,7 @@ test("generated and design documents are not reviewed as code, but are still par
 
 test("the coverage line is counts only, the full review stays off the phone, and both prompts carry the rules", () => {
   const vt = src("src/verifierTools.ts");
-  assert.match(vt, /detail: coverageCounts\(review\.findings\),/);
+  assert.match(vt, /detail: coverageCounts\(review\.findings\)( [+] looked)?,/);
   assert.match(vt, /logLocal\(\`\[QA\] Static review \(full\):/);
   const idx = src("src/index.ts");
   assert.match(idx, /pinnedLibrariesSection\(readContextFile\(repoRoot\)\)\}\$\{faviconNote\(repoRoot, instructions\)\}/);

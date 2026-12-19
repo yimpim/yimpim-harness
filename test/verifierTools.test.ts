@@ -141,9 +141,28 @@ describe("AutonomousVerifier priority order", () => {
 
     const result = await verifier.runVerification("Add a header");
     assert.equal(result.passed, false);
-    assert.equal(calls.length, 1, "only the semantic reviewer should have been called");
+    assert.equal(calls.length, 2, "the semantic reviewer, then the second look at its one unmet item (nothing else: no build or visual call)");
     assert.ok(result.blockingFailures?.[0].detail.includes("Add a header"));
     assert.ok(result.blockingFailures?.[0].detail.includes("no <header> present"));
+  });
+
+  test("an unmet item the second look cannot back with a real line does not block", async () => {
+    const repo = await makeTempRepo();
+    await fs.writeFile(path.join(repo, "index.html"), "<html><body>old</body></html>\n");
+    await git(repo, ["add", "-A"]);
+    await git(repo, ["commit", "-q", "-m", "initial"]);
+    await fs.writeFile(path.join(repo, "index.html"), "<html><body>new</body></html>\n");
+    let n = 0;
+    const { client, calls } = fakeClient(() => {
+      n++;
+      return n === 1
+        ? { content: JSON.stringify({ requirements: [{ requirement: "Add a footer", status: "missing", evidence: "no footer" }], concerns: [], summary: "x" }) }
+        : { content: JSON.stringify({ verdict: "not_violated", reason: "the page has no content that needs a footer" }) };
+    });
+    const verifier = new AutonomousVerifier(repo, client, {} as any, config);
+    const result = await verifier.runVerification("Add a footer");
+    assert.ok(!(result.blockingFailures ?? []).some((f) => f.gate === "requirement coverage"), "the coverage gate no longer blocks");
+    assert.ok(calls.length >= 2);
   });
 
   test("a visual DEFECT is blocking: fails the run and does not surface as a human-sign-off advisory", async () => {

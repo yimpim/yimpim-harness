@@ -16,6 +16,7 @@ import { logLocal } from "./localLog.js";
 import { execFile, execFileSync } from "child_process";
 import fsSync from "fs";
 import path from "path";
+import { confirmUnmet } from "./unmetCheck.js";
 import process from "process";
 import { promisify } from "util";
 import { AgentConfig } from "./config.js";
@@ -2845,7 +2846,32 @@ Respond ONLY with JSON: {"status": "PASS"|"DEFECT"|"INCONCLUSIVE"${isBrowserSurf
       });
     }
 
-    const missing = review.findings.filter((f) => f.status === "missing");
+    let missing = review.findings.filter((f) => f.status === "missing");
+    // Each "unmet" is looked at once more, alone, before it can block and start a repair cycle: kept only with a quoted line that really breaks the requirement.
+    let looked = "";
+    if (review.defectFound && missing.length > 0) {
+      const files = [...new Set([...change.modified, ...change.added])]
+        .map((rel) => {
+          try {
+            const abs = path.join(this.repoRoot, rel);
+            return fsSync.statSync(abs).isFile() ? { rel, text: fsSync.readFileSync(abs, "utf8") } : undefined;
+          } catch {
+            return undefined;
+          }
+        })
+        .filter((f): f is { rel: string; text: string } => f !== undefined);
+      const second = await confirmUnmet(missing, files, (s, u) => this.askJson(s, u));
+      if (second.setAside.length > 0) {
+        for (const a of second.setAside) {
+          a.finding.status = "uncertain";
+          a.finding.evidence = `${a.finding.evidence} [set aside after a second look: ${a.why}]`;
+        }
+        console.log(`[QA] ${second.setAside.length} of ${second.looks} item(s) reported as unmet were not confirmed on a second look and no longer block: ${second.setAside.map((a) => oneLine(a.finding.requirement, 60)).join("; ")}`);
+        looked = ` (${second.setAside.length} more reported as unmet were set aside after a second look)`;
+      }
+      missing = missing.filter((f) => f.status === "missing");
+      if (missing.length === 0) review.defectFound = false;
+    }
     if (review.defectFound && missing.length > 0) {
       ledger.add({
         tier: "semantic",
@@ -2853,7 +2879,7 @@ Respond ONLY with JSON: {"status": "PASS"|"DEFECT"|"INCONCLUSIVE"${isBrowserSurf
         method: "inspected",
         status: "fail",
         blocking: true,
-        detail: [coverageCounts(review.findings), ...missing.map((m) => `UNMET: ${m.requirement} — ${oneLine(m.evidence, 300)}`)].join("\n"),
+        detail: [coverageCounts(review.findings) + looked, ...missing.map((m) => `UNMET: ${m.requirement} — ${oneLine(m.evidence, 300)}`)].join("\n"),
       });
       return;
     }
@@ -2868,7 +2894,7 @@ Respond ONLY with JSON: {"status": "PASS"|"DEFECT"|"INCONCLUSIVE"${isBrowserSurf
       status: uncertain > 0 && satisfied === 0 ? "inconclusive" : "pass",
       blocking: false,
       // Counts only: the reviewer's per-file prose stays in the terminal (/verbose), and only unmet items are ever listed.
-      detail: coverageCounts(review.findings),
+      detail: coverageCounts(review.findings) + looked,
     });
 
     for (const concern of review.concerns) {
