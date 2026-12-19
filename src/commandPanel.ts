@@ -49,7 +49,7 @@ export interface Vote {
 /** What a judge may ask to see before it decides: a few project files, a bounded amount of text, a bounded number of times (see makePanel). */
 const MAX_ASK_ROUNDS = 3;
 const MAX_EXTRA_FILES = 4;
-const MAX_EXTRA_CHARS = 60_000;
+const MAX_EXTRA_CHARS = 100_000;
 
 /** A file a judge asked for, or why it cannot be shown. */
 export type Provided = { rel: string; text: string; notice?: string } | { rel: string; refused: string; /** The file is not there at all: that is an answer, not a refusal. */ missing?: true };

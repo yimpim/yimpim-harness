@@ -504,6 +504,19 @@ describe("a judge that cannot decide without a project file may ask for it", () 
     assert.match(seen[1]!, /helper\.js/);
   });
 
+  test("a single large source file fits the budget: one under the per-file limit is shown, one over it is not", async () => {
+    w("large.js", "a".repeat(75_000));
+    w("huge.js", "a".repeat(90_000));
+    const ask = (file: string): Judge => ({
+      model: "x/one",
+      call: async (messages) => (messages[1].content.includes("shown because a judge asked to see it") ? SAFE : NEED(file)),
+    });
+    assert.equal((await makePanel([ask("large.js"), judge("y/two", SAFE), judge("z/three", SAFE)]).reviewCommand(req(["node", "--version"]))).allow, true);
+    const refused = await makePanel([ask("huge.js"), judge("y/two", SAFE), judge("z/three", SAFE)]).reviewCommand(req(["node", "--help"]));
+    assert.equal(refused.allow, false);
+    assert.match(refused.why, /too large/);
+  });
+
   test("it does not go on forever: a judge that keeps asking is stopped, and no more than the limit of files is shown", async () => {
     for (let i = 0; i < 8; i++) w(`m${i}.js`, `module.exports = ${i};\n`);
     let n = 0;
