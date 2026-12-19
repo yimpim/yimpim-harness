@@ -781,6 +781,14 @@ MANDATORY RULES:
     to it: do not re-run the same suite with a different filter, flag or file list each time (\`-t "name"\`,
     \`--runInBand\`, a narrower path) unless the first run's output shows you need to. Prefer the project's own
     script (\`npm test\`) as-is over inventing a variant.
+    Several steps in a row that each need a little code (building a few fixture files, probing a library) belong in ONE
+    script file in the project that you write once and run once, not a separate inline program (\`python -c\`,
+    \`node -e\`) for each: an inline program is a new command every time, written into the command line where it
+    cannot be reviewed as a file, and each one is judged and may be put to the user. A file is reviewed once, with
+    everything it imports shown, and the same file run again is not asked about again until it changes.
+    Name that helper for what it does (make_fixtures.py), not test_something.py, and keep it OUTSIDE the tests folder
+    (scripts/ or tools/): everything under a tests folder is treated as a test, so a helper there that is cleaned up
+    later would be reported as a deleted test, and QA would try to run it as one.
 11. FINISHED: Once you apply your changes, verify the patch succeeded and call conclude_task(status="FINISHED_PATCHING", explanation="Applied changes to <file_path>"). If what you built or changed has interactive behavior QA could not reliably guess just by looking at a screenshot — a control with multiple states reached by repeated taps, a gesture like a drag/swipe, an element hidden until scrolled into view, a delay before an outcome appears — also fill in howToVerify with exact, step-by-step instructions for exercising it, written the way you'd write acceptance criteria for a story. QA starts from the app's home/launch screen with none of your context, so name every screen and every exact button tapped to get there and back, not just the destination — see howToVerify's own field description for the full requirement and a worked example. You are the only one who knows this for certain, since you're the one who just built it; QA cannot discover it by guessing and should not have to.
 11b. OUTPUT CHECK (work with NO screen): if what you built has no UI to look at (a command-line tool, a data or media
     script, a converter, a generator), do not leave QA with only the diff to read. Fill in outputCheck on conclude_task:

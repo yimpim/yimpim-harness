@@ -33,3 +33,12 @@ describe("the model is told what the marker means", () => {
     for (const part of [/removed a credential/, /never treat a marker as missing or broken/i, /patch's search text/, /at run time/, /plain \[REDACTED\]/]) assert.match(HARNESS_MARKER_NOTE, part);
   });
 });
+
+describe("the Editor is told to prefer one script file over repeated inline programs", () => {
+  test("the instruction is in the Editor's prompt", async () => {
+    const { EDITOR_SYSTEM } = await import("../src/prompts.js");
+    assert.match(EDITOR_SYSTEM, /belong in ONE\s+script file in the project/);
+    assert.match(EDITOR_SYSTEM, /not a separate inline program/);
+    assert.match(EDITOR_SYSTEM, /keep it OUTSIDE the tests folder/);
+  });
+});
