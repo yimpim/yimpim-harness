@@ -104,7 +104,7 @@ describe("the vote: all judges must say safe", () => {
     }
   });
 
-  test("the judges are asked at the same time, not one after another", async () => {
+  test("one judge is asked first; when it is safe, the rest are asked at the same time, not one after another", async () => {
     const order: string[] = [];
     const slow = (name: string, ms: number): Judge => ({
       model: name,
@@ -116,7 +116,36 @@ describe("the vote: all judges must say safe", () => {
       },
     });
     await makePanel([slow("a", 30), slow("b", 20), slow("c", 10)]).reviewCommand(req(["node", "--version"]));
-    assert.deepEqual(order.slice(0, 3), ["start a", "start b", "start c"]);
+    assert.deepEqual(order.slice(0, 4), ["start a", "end a", "start b", "start c"]);
+  });
+
+  test("a judge that objects ends the asking: the others are not called and not paid for, and the person is told that", async () => {
+    const seen: string[] = [];
+    const out = await makePanel([judge("x/one", NOT, seen), judge("y/two", SAFE, seen), judge("z/three", SAFE, seen)]).reviewCommand(req(["node", "--version"]));
+    assert.equal(out.allow, false);
+    assert.equal(seen.length, 1, "only the first judge was called");
+    assert.equal(out.why, "security panel: 0 of 3 judges said safe. one said not safe: it deletes files (stopped at the first objection: 2 other judges were not asked)");
+  });
+
+  test("the judge that has objected most is asked first on the next action", async () => {
+    const asked: string[] = [];
+    const j = (model: string, reply: string): Judge => ({ model, call: async () => (asked.push(model), reply) });
+    const strict = j("s/strict", NOT);
+    const p = makePanel([j("a/easy", SAFE), strict, j("c/easy", SAFE)]);
+    await p.reviewCommand(req(["node", "--version"])); // a/easy, then strict and c/easy together: strict objects
+    assert.deepEqual(asked, ["a/easy", "s/strict", "c/easy"]);
+    asked.length = 0;
+    await p.reviewCommand(req(["node", "--help"])); // a different action, so not remembered
+    assert.deepEqual(asked, ["s/strict"], "asked first, objected, nobody else was asked");
+  });
+
+  test("a judge that failed to answer also ends the asking (it could not clear anything), and the audit record has only the judges that were asked", async () => {
+    const seen: string[] = [];
+    const out = await makePanel([judge("x/one", "", seen), judge("y/two", SAFE, seen), judge("z/three", SAFE, seen)]).reviewCommand(req(["node", "--version"]));
+    assert.equal(out.allow, false);
+    assert.equal(seen.length, 1);
+    const lines = fs.readFileSync(path.join(root, ".agent/command-decisions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    assert.deepEqual(lines[lines.length - 1].votes.map((v: any) => v.model), ["x/one"]);
   });
 
   test("a panel with no judges never allows", async () => {
@@ -241,7 +270,7 @@ describe("it is not asked twice, and it is recorded", () => {
     calls = 0;
     await q.reviewCommand(req(["node", "--version"]));
     await q.reviewCommand(req(["node", "--version"]));
-    assert.equal(calls, 3);
+    assert.equal(calls, 1, "one judge objected, the others were not asked, and the second ask was remembered");
   });
 
   test("a judge that could not answer is not remembered: the next ask tries again", async () => {
@@ -339,7 +368,7 @@ describe("in the harness: a command that used to ask a person is cleared by the 
     await tools.runProjectCommand({ command: "npx left-padz --help", purpose: "pad" });
     assert.equal(seen.length, 0, "declined first, with nobody asked");
     await tools.runProjectCommand({ command: "npx left-padz --version", purpose: "pad" });
-    assert.equal(seen.length, 3, "the panel was asked");
+    assert.equal(seen.length, 1, "the panel was asked (the first judge objected, so the others were not)");
     assert.match(seen[0], /Note from the harness: needs extra care: it downloads a package and runs it in one step/);
     assert.equal(asked.length, 1, "and since all said not safe, the person is asked");
 

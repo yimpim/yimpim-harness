@@ -206,13 +206,14 @@ function parseVote(model: string, text: string): Vote {
 
 const shortModel = (m: string) => m.split("/").pop() ?? m;
 
-/** What a person is told when the panel did not clear it: how many said safe, and who said what. */
-function whyNot(votes: Vote[]): string {
+/** What a person is told when the panel did not clear it: how many said safe, and who said what. `total` is the whole panel, `votes` the judges that were asked. */
+function whyNot(votes: Vote[], total: number = votes.length): string {
   const safe = votes.filter((v) => v.verdict === "safe").length;
   const lines = votes
     .filter((v) => v.verdict !== "safe")
     .map((v) => `${shortModel(v.model)} ${v.verdict === "none" ? "gave no usable answer" : v.verdict === "unsure" ? "was unsure" : "said not safe"}${v.reason ? `: ${v.reason}` : ""}`);
-  return `security panel: ${safe} of ${votes.length} judges said safe. ${lines.join("; ")}`;
+  const skipped = total - votes.length;
+  return `security panel: ${safe} of ${total} judges said safe. ${lines.join("; ")}${skipped > 0 ? ` (stopped at the first objection: ${skipped} other judge${skipped === 1 ? " was" : "s were"} not asked)` : ""}`;
 }
 
 function auditLog(repoRoot: string, entry: Record<string, unknown>): void {
@@ -236,6 +237,8 @@ export interface Panel {
 
 export function makePanel(judges: Judge[]): Panel {
   const memo = new Map<string, ReviewOutcome>();
+  /** How often each model has said anything but "safe" for this panel: the one that objects most is asked first. */
+  const objections = new Map<string, number>();
 
   const ask = async (kind: string, label: string, repoRoot: string, body: string): Promise<ReviewOutcome> => {
     const key = crypto.createHash("sha256").update(JSON.stringify([kind, label, body])).digest("hex");
@@ -257,22 +260,35 @@ export function makePanel(judges: Judge[]): Panel {
     let reasons: string[] = [];
     let summary = formatSecuritySummary(0, totalJudges, label, false);
     try {
-      // All judges at once, each on its own, each given exactly the same thing. One that fails is a vote that is not "safe", never a pass.
-      const votes = await Promise.all(
-        judges.map(async (j): Promise<Vote> => {
-          try {
-            return parseVote(j.model, await j.call(messages));
-          } catch (err: any) {
-            return { model: j.model, verdict: "none", reason: `could not run (${String(err?.message ?? err).slice(0, 80)})` };
-          }
-        })
-      );
+      // Each judge on its own, each given exactly the same thing. One that fails is a vote that is not "safe", never a pass. Everything must be "safe" to clear, so a
+      // single objection already sends it to a person: the judge that has objected most so far is asked first and, if it objects, the others are not paid for. If it
+      // is safe the rest are asked together.
+      const callJudge = async (j: Judge): Promise<Vote> => {
+        try {
+          return parseVote(j.model, await j.call(messages));
+        } catch (err: any) {
+          return { model: j.model, verdict: "none", reason: `could not run (${String(err?.message ?? err).slice(0, 80)})` };
+        }
+      };
+      const order = [...judges].sort((a, b) => (objections.get(b.model) ?? 0) - (objections.get(a.model) ?? 0));
+      const asked = new Map<Judge, Vote>();
+      if (order.length > 0) {
+        const lead = await callJudge(order[0]!);
+        asked.set(order[0]!, lead);
+        if (lead.verdict === "safe") {
+          const rest = await Promise.all(order.slice(1).map(callJudge));
+          order.slice(1).forEach((j, i) => asked.set(j, rest[i]!));
+        }
+      }
+      for (const v of asked.values()) if (v.verdict !== "safe") objections.set(v.model, (objections.get(v.model) ?? 0) + 1);
+      // in the panel's own order, whatever order they were asked in
+      const votes = judges.flatMap((j) => (asked.has(j) ? [asked.get(j)!] : []));
       safeCount = votes.filter((v) => v.verdict === "safe").length;
       reasons = votes.filter((v) => v.verdict !== "safe").map((v) => `${shortModel(v.model)}: ${v.reason || "gave no usable answer"}`.slice(0, 240));
       const allSafe = totalJudges > 0 && safeCount === totalJudges;
       outcome = allSafe
         ? { allow: true, why: `${totalJudges} of ${totalJudges} security judges said safe: ${votes[0].reason || "reviewed and judged safe"}` }
-        : { allow: false, why: whyNot(votes) };
+        : { allow: false, why: whyNot(votes, totalJudges) };
       summary = formatSecuritySummary(safeCount, totalJudges, label, outcome.allow);
       events.emit({
         type: "security.review",
