@@ -470,6 +470,40 @@ describe("a judge that cannot decide without a project file may ask for it", () 
     }
   });
 
+  test("a file the judge asks about that is not there is told so, and the judge decides: it is good news, not a refusal", async () => {
+    const seen: string[] = [];
+    const checker: Judge = {
+      model: "x/one",
+      call: async (messages) => {
+        const text = messages[1].content;
+        seen.push(text);
+        return text.includes("DO NOT EXIST in the project") ? SAFE : NEED("conftest.py", "tests/conftest.py");
+      },
+    };
+    const out = await makePanel([checker, judge("y/two", SAFE), judge("z/three", SAFE)]).reviewCommand(req(["node", "--version"]));
+    assert.equal(out.allow, true);
+    assert.equal(seen.length, 2, "asked, told neither exists, asked again");
+    assert.ok(seen[1]!.includes("DO NOT EXIST in the project"));
+    assert.ok(seen[1]!.includes("conftest.py, tests/conftest.py"));
+    assert.ok(!seen[1]!.includes("cannot be shown"), "it was not described as a refusal");
+  });
+
+  test("a mixed request: the file that is there is shown, the one that is not is reported absent, and the judge decides", async () => {
+    w("helper.js", "module.exports = 1;\n");
+    const seen: string[] = [];
+    const judgeMixed: Judge = {
+      model: "x/one",
+      call: async (messages) => {
+        seen.push(messages[1].content);
+        return messages[1].content.includes("module.exports = 1;") ? SAFE : NEED("helper.js", "conftest.py");
+      },
+    };
+    const out = await makePanel([judgeMixed, judge("y/two", SAFE), judge("z/three", SAFE)]).reviewCommand(req(["node", "--version"]));
+    assert.equal(out.allow, true);
+    assert.match(seen[1]!, /conftest\.py/);
+    assert.match(seen[1]!, /helper\.js/);
+  });
+
   test("it does not go on forever: a judge that keeps asking is stopped, and no more than the limit of files is shown", async () => {
     for (let i = 0; i < 8; i++) w(`m${i}.js`, `module.exports = ${i};\n`);
     let n = 0;
