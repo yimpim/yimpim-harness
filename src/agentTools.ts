@@ -33,6 +33,7 @@ import { awaitPrerequisite, type AskPerson } from "./prerequisites.js";
 import { batchBudgetBytes, BINARY_PROBE_BYTES, clampLongLines, DEFAULT_MAX_FILE_BYTES, looksBinary, MAX_BATCH_FILES } from "./readLimits.js";
 import { redactForModel } from "./outputRedaction.js";
 import { TrustedInterpreters, venvCreationDir } from "./trustedInterpreters.js";
+import { twinOf } from "./interpreterAlias.js";
 import { scrubbedEnv } from "./sandboxRunTest.js";
 import {
   ECOSYSTEMS,
@@ -2925,6 +2926,14 @@ export class AgentTools {
     const passEnv = this.config.safety?.passEnv ?? [];
     let env = scrubbedEnv(javaAwareEnv(probeJava()), passEnv);
     let found = resolveExecutable(decision.argv[0], decision.cwd, env);
+    // python3 where only python exists (Windows), pip3 for pip: the same program under its other name, so nobody is asked to install it.
+    if (!found && !/[\\/]/.test(decision.argv[0])) {
+      const twin = twinOf(decision.argv[0], (n) => resolveExecutable(n, decision.cwd, env));
+      if (twin) {
+        found = twin.bin;
+        console.log(`[${this.activeAgent}] \`${decision.argv[0]}\` is not on this machine, so \`${twin.name}\` (the same program) is used instead.`);
+      }
+    }
     let skippedMissing = false;
     if (!found) {
       // A program that is not installed: the run stops and the person is asked to install it and tap Retry (terminal and phone), then it carries on. A path inside the

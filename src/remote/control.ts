@@ -12,6 +12,20 @@
 
 import { PendingQuestion } from "./protocol.js";
 import { startPrompt } from "../terminalPrompt.js";
+
+/** The terminal prompt, replaceable so a test can type into it. */
+let promptStarter: typeof startPrompt = startPrompt;
+export function setPromptStarterForTest(fn: typeof startPrompt | null): void {
+  promptStarter = fn ?? startPrompt;
+}
+
+/**
+ * A question that waits for a person to DO something (install a program, start a service, then tap Retry or Skip) is not answered by an empty line: a stray Enter, or one
+ * typed ahead while the question was still being drawn, would otherwise pick Skip before anyone saw it and take the card off the phone.
+ */
+export function emptyLineIsNotAnAnswer(q: Pick<PendingQuestion, "onNoAnswer" | "choices">, line: string): boolean {
+  return line.trim() === "" && q.onNoAnswer === "wait" && (q.choices?.length ?? 0) > 0;
+}
 import { PLAIN_MARK, withPlainWords, type PlainExplanation } from "../plainWords.js";
 import { events } from "../events.js";
 import { logLocal } from "../localLog.js";
@@ -566,17 +580,28 @@ async function askRaw(question: PendingQuestion, promptText: string, interactive
   // startPrompt (not a raw rl.question): folds a pasted multi-line answer
   // into one response instead of splitting it on every embedded newline and
   // leaking the tail into whatever prompt reads stdin next.
-  const prompt = startPrompt(promptText);
+  let prompt = promptStarter(promptText);
   let by: "terminal" | "phone" | undefined;
-  const local = prompt.answer
-    .then((a) => {
-      by ??= "terminal";
-      // Feed the terminal answer through the same path so remote surfaces see
-      // the question disappear.
-      runControl.answer(question.id, a.trim(), "terminal");
-      return a.trim();
-    })
-    .catch(() => question.fallback);
+  const local = (async (): Promise<string> => {
+    try {
+      for (;;) {
+        const a = (await prompt.answer).trim();
+        if (emptyLineIsNotAnAnswer(question, a)) {
+          // not an answer: say so and ask again, leaving the card on the phone
+          logLocal("   (an empty line is not an answer to this: type retry or skip, or answer from the phone)");
+          prompt = promptStarter(promptText);
+          continue;
+        }
+        by ??= "terminal";
+        // Feed the terminal answer through the same path so remote surfaces see
+        // the question disappear.
+        runControl.answer(question.id, a, "terminal");
+        return a;
+      }
+    } catch {
+      return question.fallback;
+    }
+  })();
 
   try {
     const got = await Promise.race([local, remote.then((a) => ((by ??= "phone"), a)), deadline]);
