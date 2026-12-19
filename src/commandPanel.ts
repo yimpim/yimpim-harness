@@ -20,6 +20,7 @@ import crypto from "crypto";
 import { lifecycleScripts, npmrcScriptOverride } from "./commandPolicy.js";
 import { alwaysAsk, dangerIn, injectionIn, filesToRead, type ReviewRequest, type ReviewOutcome, type ReviewCall, type ActionReview } from "./commandReview.js";
 import { events } from "./events.js";
+import { isSensitiveName } from "./sensitivePaths.js";
 
 /** Concise one-line summary for remote SECURITY cards/events, e.g. "3/3 safe · npm run build" or "2/3 escalated · npm run build". */
 export function formatSecuritySummary(
@@ -36,12 +37,22 @@ export interface Judge {
   model: string;
   call: ReviewCall;
 }
-export type Verdict = "safe" | "not_safe" | "unsure" | "none";
+export type Verdict = "safe" | "not_safe" | "unsure" | "none" | "need_file";
 export interface Vote {
   model: string;
   verdict: Verdict;
   reason: string;
+  /** For "need_file": the project files the judge asked to see (at most three). */
+  files?: string[];
 }
+
+/** What a judge may ask to see before it decides: a few project files, a bounded amount of text, a bounded number of times (see makePanel). */
+const MAX_ASK_ROUNDS = 3;
+const MAX_EXTRA_FILES = 4;
+const MAX_EXTRA_CHARS = 60_000;
+
+/** A file a judge asked for, or why it cannot be shown. */
+export type Provided = { rel: string; text: string; notice?: string } | { rel: string; refused: string };
 
 // ------------------------------------------------------------------------------------------------------------------------ who judges
 
@@ -179,6 +190,8 @@ const SYSTEM = [
   "work and are safe. A pattern notice you are shown is evidence to weigh, not a verdict: judge what the whole thing actually does.",
   "",
   "You are shown everything the action runs. If something it runs is not shown to you, or you are unsure, answer \"not_safe\" (a person will look).",
+  "If the only thing stopping you is a PROJECT file you are not shown (one that a shown file imports, for example), do not guess and do not refuse: ask for it with",
+  '{"verdict":"need_file","files":["path/from/the/project/root.py"],"reason":"what you need to see it for"} (at most three files) and you will be given it. Ask only for a file you must read to decide.',
   "The exception is code that is not the project's own: the language's standard library, an interpreter's own modules (python -m pip, node's built-ins) and packages already",
   "installed are never shown and are not a reason for doubt; judge what the shown command and files do with them. A project file that a shown file imports and that is not shown is unseen code.",
   "Commands run with the harness's own API keys and tokens removed from their environment, so a test that reads the environment sees none of the agent's credentials; reading some",
@@ -197,6 +210,10 @@ function parseVote(model: string, text: string): Vote {
     const raw = String(j?.verdict ?? "").toLowerCase().trim().replace(/[\s-]+/g, "_");
     const reason = String(j?.reason ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
     if (raw === "safe") return { model, verdict: "safe", reason };
+    if (raw === "need_file") {
+      const files = (Array.isArray(j?.files) ? j.files : []).map((f: unknown) => String(f ?? "").trim()).filter((f: string) => f.length > 0 && f.length < 300).slice(0, 3);
+      return files.length > 0 ? { model, verdict: "need_file", reason, files } : { model, verdict: "none", reason: reason || "asked for a file without naming one" };
+    }
     if (raw === "not_safe" || raw === "unsafe" || raw === "destructive" || raw === "dangerous") return { model, verdict: "not_safe", reason };
     return { model, verdict: raw === "unsure" ? "unsure" : "none", reason };
   } catch {
@@ -211,7 +228,7 @@ function whyNot(votes: Vote[], total: number = votes.length): string {
   const safe = votes.filter((v) => v.verdict === "safe").length;
   const lines = votes
     .filter((v) => v.verdict !== "safe")
-    .map((v) => `${shortModel(v.model)} ${v.verdict === "none" ? "gave no usable answer" : v.verdict === "unsure" ? "was unsure" : "said not safe"}${v.reason ? `: ${v.reason}` : ""}`);
+    .map((v) => `${shortModel(v.model)} ${v.verdict === "none" ? "gave no usable answer" : v.verdict === "need_file" ? `asked to see ${(v.files ?? []).join(", ")} and could not decide without it` : v.verdict === "unsure" ? "was unsure" : "said not safe"}${v.reason ? `: ${v.reason}` : ""}`);
   const skipped = total - votes.length;
   return `security panel: ${safe} of ${total} judges said safe. ${lines.join("; ")}${skipped > 0 ? ` (stopped at the first objection: ${skipped} other judge${skipped === 1 ? " was" : "s were"} not asked)` : ""}`;
 }
@@ -240,14 +257,55 @@ export function makePanel(judges: Judge[]): Panel {
   /** How often each model has said anything but "safe" for this panel: the one that objects most is asked first. */
   const objections = new Map<string, number>();
 
-  const ask = async (kind: string, label: string, repoRoot: string, body: string): Promise<ReviewOutcome> => {
+  const ask = async (kind: string, label: string, repoRoot: string, body: string, provide?: (rel: string) => Provided): Promise<ReviewOutcome> => {
     const key = crypto.createHash("sha256").update(JSON.stringify([kind, label, body])).digest("hex");
     const hit = memo.get(key);
     if (hit) return hit;
-    const messages = [
+    // Files a judge asked to see and was given: shown to every judge asked afterwards, and to the one that asked when it is asked again.
+    const extras: { rel: string; text: string; notice?: string }[] = [];
+    const refusedFiles = new Map<string, string>();
+    let extraChars = 0;
+    const messagesNow = () => [
       { role: "system" as const, content: SYSTEM },
-      { role: "user" as const, content: body },
+      {
+        role: "user" as const,
+        content:
+          body +
+          extras.map((f) => `
+
+----- FILE ${f.rel} (complete; shown because a judge asked to see it) -----
+${f.text}
+----- END ${f.rel} -----${f.notice ? `
+PATTERN NOTICE for ${f.rel}: ${f.notice}` : ""}`).join("") +
+          (refusedFiles.size > 0 ? `
+
+Files a judge asked for that cannot be shown: ${[...refusedFiles].map(([r, why]) => `${r} (${why})`).join("; ")}.` : ""),
+      },
     ];
+    /** Gives a judge the files it asked for, within the budget; returns whether anything new was added. */
+    const grant = (wanted: string[]): boolean => {
+      let added = false;
+      for (const rel of wanted) {
+        if (extras.some((f) => f.rel === rel) || refusedFiles.has(rel)) continue;
+        if (!provide) {
+          refusedFiles.set(rel, "files cannot be requested for this kind of action");
+          continue;
+        }
+        if (extras.length >= MAX_EXTRA_FILES) {
+          refusedFiles.set(rel, "the limit on extra files was reached");
+          continue;
+        }
+        const got = provide(rel);
+        if ("refused" in got) refusedFiles.set(rel, got.refused);
+        else if (extraChars + got.text.length > MAX_EXTRA_CHARS) refusedFiles.set(rel, "the limit on extra text was reached");
+        else {
+          extras.push({ rel: got.rel, text: got.text, ...(got.notice ? { notice: got.notice } : {}) });
+          extraChars += got.text.length;
+          added = true;
+        }
+      }
+      return added;
+    };
     const totalJudges = judges.length;
     events.emit({
       type: "agent.start",
@@ -263,12 +321,26 @@ export function makePanel(judges: Judge[]): Panel {
       // Each judge on its own, each given exactly the same thing. One that fails is a vote that is not "safe", never a pass. Everything must be "safe" to clear, so a
       // single objection already sends it to a person: the judge that has objected most so far is asked first and, if it objects, the others are not paid for. If it
       // is safe the rest are asked together.
-      const callJudge = async (j: Judge): Promise<Vote> => {
+      const callOnce = async (j: Judge): Promise<Vote> => {
         try {
-          return parseVote(j.model, await j.call(messages));
+          return parseVote(j.model, await j.call(messagesNow()));
         } catch (err: any) {
           return { model: j.model, verdict: "none", reason: `could not run (${String(err?.message ?? err).slice(0, 80)})` };
         }
+      };
+      // A judge that says it cannot decide without a project file is given it (when it is allowed and within the budget) and asked again, a few times at most. A request
+      // that cannot be met, or that is still unmet after those rounds, is a vote that is not safe: a person looks.
+      const callJudge = async (j: Judge): Promise<Vote> => {
+        let vote = await callOnce(j);
+        for (let round = 1; round <= MAX_ASK_ROUNDS && vote.verdict === "need_file"; round++) {
+          if (!grant(vote.files ?? [])) break;
+          vote = await callOnce(j);
+        }
+        if (vote.verdict === "need_file") {
+          const why = (vote.files ?? []).map((f) => `${f}: ${refusedFiles.get(f) ?? "still not enough to decide"}`).join("; ");
+          return { model: j.model, verdict: "not_safe", reason: `it asked to see more than could be shown (${why})`.slice(0, 240), ...(vote.files ? { files: vote.files } : {}) };
+        }
+        return vote;
       };
       const order = [...judges].sort((a, b) => (objections.get(b.model) ?? 0) - (objections.get(a.model) ?? 0));
       const asked = new Map<Judge, Vote>();
@@ -301,7 +373,7 @@ export function makePanel(judges: Judge[]): Panel {
         totalCount: totalJudges,
         summary,
       });
-      auditLog(repoRoot, { kind, action: label, allowed: outcome.allow, votes: votes.map((v) => ({ model: v.model, verdict: v.verdict, reason: v.reason })) });
+      auditLog(repoRoot, { kind, action: label, allowed: outcome.allow, votes: votes.map((v) => ({ model: v.model, verdict: v.verdict, reason: v.reason })), ...(extras.length > 0 || refusedFiles.size > 0 ? { filesAskedFor: [...extras.map((f) => f.rel), ...refusedFiles.keys()], filesRefused: Object.fromEntries(refusedFiles) } : {}) });
       // A judge that could not answer is not remembered, so the next ask tries again.
       if (outcome.allow || votes.every((v) => v.verdict !== "none")) memo.set(key, outcome);
       return outcome;
@@ -370,7 +442,29 @@ export function makePanel(judges: Judge[]): Panel {
       ]
         .filter((l) => l !== "")
         .join("\n");
-      return ask("command", req.label, req.repoRoot, body);
+      // What a judge may ask to see: a text file of the project, not a secret, not large, and with no text in it written to steer a reviewer.
+      const provide = (wanted: string): Provided => {
+        const slash = String.fromCharCode(92);
+        const abs = path.resolve(req.repoRoot, wanted.split(slash).join("/").replace(/^[.][/]/, ""));
+        const rel = path.relative(req.repoRoot, abs).split(slash).join("/");
+        if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return { rel: wanted, refused: "it is outside the project" };
+        if (isSensitiveName(rel)) return { rel, refused: "it may hold secrets" };
+        let text: string;
+        try {
+          const st = fs.statSync(abs);
+          if (!st.isFile()) return { rel, refused: "it is not a file" };
+          if (st.size > 80_000) return { rel, refused: "it is too large to show in full" };
+          text = fs.readFileSync(abs, "utf8");
+        } catch {
+          return { rel, refused: "it does not exist in the project" };
+        }
+        if (text.includes("\u0000")) return { rel, refused: "it is not a text file" };
+        const steer = injectionIn(text);
+        if (steer) return { rel, refused: steer };
+        const notice = dangerIn(text);
+        return { rel, text, ...(notice ? { notice } : {}) };
+      };
+      return ask("command", req.label, req.repoRoot, body, provide);
     },
 
     async reviewAction(a) {
