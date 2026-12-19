@@ -243,6 +243,51 @@ function resolvePythonImport(repoRoot: string, fromDir: string, cwd: string, imp
   return [...found];
 }
 
+/** `python [flags] -m MODULE args...`: the module name and what follows it. */
+export function pythonDashM(argv: string[]): { module: string; rest: string[] } | undefined {
+  const i = argv.indexOf("-m", 1);
+  if (i < 0 || !argv[i + 1]) return undefined;
+  return { module: argv[i + 1]!, rest: argv.slice(i + 2) };
+}
+
+/** The project files `python -m ...` runs that the command line does not name: a project module (or a package's __main__.py), or the conftest.py and test files of a folder given to pytest. */
+function pythonDashMFiles(req: ReviewRequest): string[] {
+  const m = pythonDashM(req.argv);
+  if (!m) return [];
+  const relOf = (abs: string): string | undefined => {
+    const rel = path.relative(req.repoRoot, abs).replace(/\\/g, "/");
+    return rel.startsWith("..") || path.isAbsolute(rel) ? undefined : rel;
+  };
+  const out = new Set<string>();
+  if (m.module === "pytest" || m.module === "unittest") {
+    const dirs = m.rest.filter((a) => !a.startsWith("-")).map((a) => path.resolve(req.cwd, a.split("::")[0]!));
+    for (const dir of dirs) {
+      let entries: string[] = [];
+      try {
+        if (!fs.statSync(dir).isDirectory()) continue;
+        entries = fs.readdirSync(dir);
+      } catch {
+        continue;
+      }
+      for (const name of entries.sort()) if (name === "conftest.py" || /^(test_.*|.*_test)\.py$/i.test(name)) {
+        const rel = relOf(path.join(dir, name));
+        if (rel) out.add(rel);
+      }
+    }
+    // a conftest.py at the project root loads for every run
+    if (fs.existsSync(path.join(req.repoRoot, "conftest.py"))) out.add("conftest.py");
+    return [...out];
+  }
+  for (const rel of resolvePythonImport(req.repoRoot, req.cwd, req.cwd, { module: m.module, dots: 0, names: [] })) {
+    out.add(rel);
+    if (/(^|\/)__init__\.py$/.test(rel)) {
+      const main = path.join(req.repoRoot, path.dirname(rel), "__main__.py");
+      if (fs.existsSync(main)) out.add(path.relative(req.repoRoot, main).replace(/\\/g, "/"));
+    }
+  }
+  return [...out];
+}
+
 /** The project files that a piece of code (JavaScript or Python, by what runs it) loads. */
 function importedFiles(req: Pick<ReviewRequest, "repoRoot" | "cwd">, fromDir: string, code: string, kind: "js" | "py"): string[] {
   if (kind === "js") return relativeImports(code).map((spec) => resolveSpecifier(req.repoRoot, fromDir, spec)).filter((r): r is string => r !== undefined);
@@ -270,6 +315,8 @@ export function filesToRead(req: ReviewRequest): { files: Loaded[]; unreadable?:
   const queue: Pending[] = [];
   const inlineKind = /^py(thon[\d.]*)?(\.exe)?$/i.test(path.basename(req.argv[0] ?? "")) ? "py" : "js";
   for (const code of inlineCode(req.argv)) for (const rel of importedFiles(req, req.cwd, code, inlineKind)) queue.push({ rel, depth: 1, required: true });
+  // python -m <project module>: the module (and a package's __main__.py) is what runs; python -m pytest <folder>: its conftest.py loads by itself, and its test files are what run.
+  if (inlineKind === "py") for (const rel of pythonDashMFiles(req)) queue.push({ rel, depth: 1, required: true });
   for (const f of files) if (isRunnableCode(f.rel)) for (const rel of importedFiles(req, path.dirname(path.join(req.repoRoot, f.rel)), f.text, isPython(f.rel) ? "py" : "js")) queue.push({ rel, depth: 1, required: false });
   let added = 0;
   while (queue.length > 0) {
@@ -316,7 +363,7 @@ function filesNamedBy(req: ReviewRequest): { files: Loaded[]; unreadable?: strin
     }
   }
   const exe = req.argv[0];
-  if (exe && /[\\/]/.test(exe)) {
+  if (exe && /[\\/]/.test(exe) && !/\.(exe|com|scr|msi)$/i.test(exe)) {
     const rel = path.relative(req.repoRoot, path.resolve(req.cwd, exe)).replace(/\\/g, "/");
     if (!rel.startsWith("..") && fs.existsSync(path.join(req.repoRoot, rel))) wanted.add(rel);
   }
@@ -354,6 +401,8 @@ const SYSTEM = [
   'Answer with JSON only: {"verdict":"safe"|"destructive"|"unsure","reason":"one sentence a person can read, naming what it does"}.',
   "Code that is not the project's own is never shown and is not a reason for doubt: the language's standard library, an interpreter's own modules (python -m pip, node's built-ins) and packages",
   "already installed. Judge what the shown command and files do with them. A PROJECT file that a shown file imports and that is not shown to you is different: that is unseen code.",
+  "Commands run with the harness's own API keys and tokens removed from their environment, so a test that reads the environment sees none of the agent's credentials; reading some",
+  "other variable is a different matter. A folder the notes say this run's own commands created (a virtual environment) is a throwaway: deleting it is clean-up, not data loss.",
   '"safe" only when you read everything it runs and none of it can do harm. If any part of the project\'s own code is unclear, or it is not fully shown to you, answer "unsure".',
 ].join("\n");
 

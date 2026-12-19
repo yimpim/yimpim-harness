@@ -261,9 +261,10 @@ const NATIVE_BINARY = /\.(exe|com|scr|msi)$/i;
  * tampered with), or a compiled binary inside it (built by something, possibly
  * infected). Bare names resolved through PATH are not covered here.
  */
-function nativeProgramReason(argv: string[], cwd: string, repoRoot: string): string | undefined {
+function nativeProgramReason(argv: string[], cwd: string, repoRoot: string, trusted?: { trusts(abs: string): boolean }): string | undefined {
   const arg0 = argv[0];
   if (!/[\\/]/.test(arg0)) return undefined;
+  if (trusted?.trusts(path.resolve(cwd, arg0))) return undefined;
   const absolute = path.isAbsolute(arg0) || /^[A-Za-z]:[\\/]/.test(arg0);
   if (absolute && !isInsideRoot(repoRoot, path.resolve(cwd, arg0))) {
     return "it runs a program from outside the project, whose contents nothing here can verify";
@@ -606,6 +607,8 @@ export interface EvaluateOptions {
   clearedPackages?: ReadonlySet<string>;
   /** Files and directories the agent created this session. */
   agentCreated?: AgentCreated;
+  /** Interpreters of environments this run made, recorded with their hash; one whose bytes are unchanged is not asked about as a compiled program (trustedInterpreters.ts). */
+  trustedInterpreters?: { trusts(abs: string): boolean };
 }
 
 /** Characters cmd.exe re-interprets in arguments passed to a .cmd/.bat file. */
@@ -698,7 +701,7 @@ export function evaluateCommand(command: string, opts: EvaluateOptions): Command
       addsPackages: add.names.length > 0 ? add.names : undefined,
     };
   }
-  const nativeReason = nativeProgramReason(argv, cwd, repoRoot);
+  const nativeReason = nativeProgramReason(argv, cwd, repoRoot, opts.trustedInterpreters);
   const elevatedBecause = elevatedReason(argv, cwd, repoRoot) ?? nativeReason;
   if (elevatedBecause) {
     return {
@@ -906,9 +909,42 @@ export function isAutoSafeRun(argv: string[], cwd: string, repoRoot: string): bo
     // `python -m pip --version`: the interpreter's own pip reporting which Python it belongs to, the same question `pip --version` already answers without asking.
     if (args.length === 3 && args[0] === "-m" && args[1] === "pip" && VERSION_FLAGS.has(args[2]!)) return true;
     if (args[0] === "-m" && args[1] === "unittest") return args.slice(2).every((a) => /^[A-Za-z0-9_.\/-]+$/.test(a));
+    if (args[0] === "-m" && args[1] === "pytest") return isPytestRunOfProjectTests(args.slice(2), isFile, isDirectory);
     return args.length >= 1 && !args[0].startsWith("-") && PY_TEST_FILE.test(args[0]) && isFile(args[0]);
   }
   return false;
+}
+
+/** Flags that only select, report or limit what pytest runs; none of them loads code from a path or names a plugin to load. */
+const SAFE_PYTEST_FLAGS = new Set(["-q", "-qq", "-s", "-x", "-v", "-vv", "-ra", "-rA", "-rf", "-rs", "-l", "--lf", "--ff", "--no-header", "--tb=short", "--tb=long", "--tb=line", "--tb=no", "--tb=auto", "--tb=native", "--disable-warnings", "--color=no"]);
+
+/**
+ * `python -m pytest <the project's own test files or folders>`: the same thing `python tests/test_x.py` and `node --test file` already are. At least one path is required, every path
+ * must exist (a file must be test-named and may carry a ::test_name), and the only flags are those that select or report. A bare `pytest`, a path that is not there, `-c`, `--rootdir`, `-p <plugin>` (only
+ * `-p no:name`, which switches one off) and anything else is asked about as before.
+ */
+function isPytestRunOfProjectTests(args: string[], isFile: (a: string) => boolean, isDirectory: (a: string) => boolean): boolean {
+  let paths = 0;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === "-p") {
+      if (!/^no:[A-Za-z0-9_]+$/.test(args[i + 1] ?? "")) return false;
+      i++;
+      continue;
+    }
+    if (a === "-k") {
+      if (!/^[A-Za-z0-9_ ().-]+$/.test(args[i + 1] ?? "")) return false;
+      i++;
+      continue;
+    }
+    if (/^--maxfail=\d+$/.test(a) || SAFE_PYTEST_FLAGS.has(a)) continue;
+    if (a.startsWith("-")) return false;
+    const target = a.split("::")[0]!;
+    // a file is imported whatever it is called, so only a test-named one is allowed (the rule that already covers `python test_x.py`); a folder only collects test-named files
+    if (!(isFile(target) ? PY_TEST_FILE.test(target) : isDirectory(target))) return false;
+    paths++;
+  }
+  return paths > 0;
 }
 
 // ----------------------------------------------------------- test runs

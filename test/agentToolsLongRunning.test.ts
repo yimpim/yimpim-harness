@@ -144,6 +144,23 @@ describe("a missing program or service pauses the run and asks for Retry", () =>
     assert.match(asked[0]!, /tap Retry/);
   });
 
+  test("an everyday shell utility the machine lacks (grep on Windows) does not ask anyone to install it: the agent is pointed at its own tools", async () => {
+    process.env.PATH = tmp(); // a PATH with nothing on it, as a machine without grep
+    try {
+      const asked: string[] = [];
+      const tools = new AgentTools(tmp(), config(), person(asked, () => "Retry"));
+      for (const command of ["grep -rn config docs", "sed -n 1,5p README.md", "cat README.md"]) {
+        const out = await tools.runProjectCommand({ command, purpose: "read the spec" });
+        assert.match(out, /Not run/);
+        assert.match(out, /nobody needs to install it/);
+        assert.match(out, /search_code/);
+      }
+      assert.equal(asked.length, 0, "nobody was asked");
+    } finally {
+      process.env.PATH = savedPath;
+    }
+  });
+
   test("Skip carries on without it, says so, and is not asked again", async () => {
     process.env.PATH = savedPath;
     const asked: string[] = [];

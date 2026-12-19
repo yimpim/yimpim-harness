@@ -32,6 +32,7 @@ import { formatImageCompare, loadImageInput, MAX_COMPARE_IMAGES, type ImageCompa
 import { awaitPrerequisite, type AskPerson } from "./prerequisites.js";
 import { batchBudgetBytes, BINARY_PROBE_BYTES, clampLongLines, DEFAULT_MAX_FILE_BYTES, looksBinary, MAX_BATCH_FILES } from "./readLimits.js";
 import { redactForModel } from "./outputRedaction.js";
+import { TrustedInterpreters, venvCreationDir } from "./trustedInterpreters.js";
 import { scrubbedEnv } from "./sandboxRunTest.js";
 import {
   ECOSYSTEMS,
@@ -1205,6 +1206,11 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Everyday command-line utilities. When one is missing it is the machine's shell, not a program the project needs: the agent is pointed at its own tools and no one is asked to install it. */
+export const SHELL_UTILITIES = new Set([
+  "grep", "egrep", "fgrep", "rg", "sed", "awk", "cat", "head", "tail", "ls", "wc", "cut", "tr", "xargs", "tee", "touch", "which", "diff", "less", "more", "stat", "basename", "dirname",
+]);
+
 export class AgentTools {
   private repoRoot: string;
   private config: AgentConfig;
@@ -1310,6 +1316,8 @@ export class AgentTools {
   private clearedPackages = new Set<string>();
   private clearedFacts = new Map<string, { ecosystem: Ecosystem; facts: import("./dependencyFacts.js").PackageFacts }>();
   /** Files and directories the agent itself created this session (repo-relative). */
+  /** Interpreters of virtual environments a command of this run created, with their hash, and the folders so made (trustedInterpreters.ts). */
+  private readonly trustedInterpreters = new TrustedInterpreters();
   private agentCreatedFiles = new Set<string>();
   private agentCreatedDirs = new Set<string>();
   private commandReviewer?: (req: ReviewRequest) => Promise<ReviewOutcome>;
@@ -2896,6 +2904,7 @@ export class AgentTools {
       approvals: this.commandApprovals,
       clearedPackages: this.clearedPackages,
       agentCreated: { files: [...this.agentCreatedFiles], dirs: [...this.agentCreatedDirs], trusted: this.plannedFiles },
+      trustedInterpreters: this.trustedInterpreters,
     });
     if (decision.verdict === "deny") return `Not run — ${decision.reason}.`;
     if (background && this.backgroundJobsDisabled) return "Not run — background jobs are not available in this run.";
@@ -2922,6 +2931,13 @@ export class AgentTools {
       // project is a typo, not something to install, so only a bare program name pauses.
       const name = decision.argv[0];
       const skipKey = `program:${name.toLowerCase()}`;
+      // An everyday shell utility the machine happens not to have (grep on Windows) is not something to ask a person to install: the agent has its own tools for it.
+      if (SHELL_UTILITIES.has(name.toLowerCase().replace(/\.exe$/, ""))) {
+        return (
+          `Not run — \`${name}\` is a shell utility this machine does not have, and nobody needs to install it. Use your own tools instead: ` +
+          `search_code to search file contents, read_file to read a file (with a line range for part of it), list_files to list a folder. Do not retry \`${name}\`.`
+        );
+      }
       if (!/[\\/]/.test(name) && !this.prerequisiteSkipped.has(skipKey)) {
         const outcome = await awaitPrerequisite(
           { kind: "program", name },
@@ -2977,6 +2993,7 @@ export class AgentTools {
             ...(decision.risk === "elevated" && decision.elevatedBecause ? [`needs extra care: ${decision.elevatedBecause}`] : []),
             ...(decision.changedSinceApproval ? ["it was approved before, but files it runs have changed since"] : []),
             ...(decision.nativeProgram ? ["it is a compiled program, not a script"] : []),
+            ...this.trustedInterpreters.foldersRelativeTo(this.repoRoot).map((f) => `${f} is a virtual environment that a command of this run created earlier (a throwaway folder, not the project's own files)`),
           ],
         });
         if (review.allow) {
@@ -3063,6 +3080,11 @@ export class AgentTools {
     // Only a command that reached here through the approval store (just
     // approved, or approved earlier) is recorded, so read-only probes and
     // elevated one-offs stay out of the project's "ran successfully" list.
+    // A virtual environment this command has just made: its interpreter is remembered by hash, so the same unchanged file is not asked about as a compiled program each time it runs.
+    if (result.ok) {
+      const madeVenv = venvCreationDir(decision.argv, decision.cwd);
+      if (madeVenv && this.trustedInterpreters.recordVenv(madeVenv)) console.log(`[SECURITY] Remembered the interpreter of ${path.relative(this.repoRoot, madeVenv).replace(/\\/g, "/")} (a virtual environment this run created): the same unchanged file runs without asking.`);
+    }
     if (result.ok && decision.risk === "normal") {
       this.commandApprovals.markSucceeded(this.repoRoot, decision.argv, decision.cwdRel, decision.fingerprint);
     }
