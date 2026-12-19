@@ -1949,7 +1949,9 @@ export class AgentTools {
     // Writing into .git/hooks would be arbitrary code execution on the next commit.
     const blocked = this.config.safety?.blockedDirectories ?? [];
     const segments = path.relative(this.repoRoot, resolved).split(path.sep).filter(Boolean);
-    const hit = segments.find((s) => blocked.includes(s));
+    // .agent/tmp is the agents' own scratch folder (scratch.ts): never committed, emptied when a task ends. It alone is open to the file tools; the rest of .agent is not.
+    const inScratch = segments[0] === ".agent" && segments[1] === "tmp";
+    const hit = segments.slice(inScratch ? 2 : 0).find((s) => blocked.includes(s));
     if (hit) {
       throw new Error(`[ACCESS DENIED] "${hit}" is a blocked directory and may not be read or written.`);
     }

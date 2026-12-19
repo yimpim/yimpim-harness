@@ -7,7 +7,7 @@ import { RepoTools } from "./repoTools.js";
 import { AgentConfig } from "./config.js";
 import { AgentTools, TOOLS_SCHEMA, PLANNER_TOOLS_SCHEMA, PendingQuestion } from "./agentTools.js";
 import { HARNESS_MARKER_NOTE } from "./outputRedaction.js";
-import { EDITOR_SYSTEM, DISCOVERY_SYSTEM, ADVISOR_SYSTEM, PLANNER_VERIFY_SYSTEM, plannerSystem } from "./prompts.js";
+import { SCRATCH_NOTE, EDITOR_SYSTEM, DISCOVERY_SYSTEM, ADVISOR_SYSTEM, PLANNER_VERIFY_SYSTEM, plannerSystem } from "./prompts.js";
 import { events } from "./events.js";
 import { runControl, AbortedError, askAnywhere } from "./remote/control.js";
 import { sanitizeAssertionDeltas, encodeAssertionDeltas } from "./assertionAudit.js";
@@ -193,6 +193,9 @@ export function buildContextualSystemPrompt(
 
   // Every agent that reads files or command output is told what a hidden-value marker is (outputRedaction.ts), so it never mistakes one for broken data.
   persona += `\n\n${HARNESS_MARKER_NOTE}`;
+
+  // Agents that run commands are told where their one-off files go, so a probe does not write to /tmp and get put to the user.
+  if (agentName === "EDITOR" || agentName === "REPAIR" || agentName === "QA") persona += `\n\n${SCRATCH_NOTE}`;
 
   // The tools the project already has (its test runner, its scripts), so an editing agent uses them and does not guess one that is not installed.
   if (agentName === "EDITOR" || agentName === "REPAIR") {

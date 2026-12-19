@@ -89,6 +89,17 @@ describe("buildContextualSystemPrompt — nav map injection", () => {
     for (const name of ["EDITOR", "DISCOVERY", "ADVISOR", "REPAIR", "QA"]) assert.match(buildContextualSystemPrompt(name, fakeConfig, dir), /HIDDEN VALUES: a marker like \[HIDDEN BY HARNESS\]/, name);
   });
 
+  test("the agents that run commands are told to keep one-off files in .agent/tmp inside the project, not in /tmp", async () => {
+    const dir = await makeRepo();
+    for (const name of ["EDITOR", "REPAIR", "QA"]) {
+      const persona = buildContextualSystemPrompt(name, fakeConfig, dir);
+      assert.match(persona, /WORKING FILES: a one-off probe/, name);
+      assert.match(persona, /\.agent\/tmp\//, name);
+      assert.match(persona, /never \/tmp, your home folder/, name);
+    }
+    assert.doesNotMatch(buildContextualSystemPrompt("DISCOVERY", fakeConfig, dir), /WORKING FILES/);
+  });
+
   test("says nothing about a nav map that doesn't exist yet", async () => {
     const dir = await makeRepo();
     const persona = buildContextualSystemPrompt("EDITOR", fakeConfig, dir);

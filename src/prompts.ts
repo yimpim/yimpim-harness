@@ -633,6 +633,12 @@ Respond ONLY with the same single valid JSON plan object described above, reusin
 unless consolidation reveals a more accurate one.`;
 }
 
+/** Where an agent's one-off files go: inside the project, in the folder the harness already clears at the end of a task. */
+export const SCRATCH_NOTE =
+  "WORKING FILES: a one-off probe, a throwaway output or a temporary folder goes under .agent/tmp/ inside the project (never committed, emptied when the task ends), " +
+  "never /tmp, your home folder or any other path outside the project: a command that writes outside the project is put to the user and is often refused. " +
+  "In Python, tempfile.mkdtemp(dir=\".agent/tmp\") keeps a temporary folder inside it. A file the project keeps (a fixture generator, a build script) belongs in the project proper, not there.";
+
 export const EDITOR_SYSTEM = `
 You are the Editor Agent. Your primary role is to inspect targets and apply surgical patches.
 
