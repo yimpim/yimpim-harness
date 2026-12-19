@@ -166,6 +166,35 @@ import {
 } from "./repairPolicy.js";
 import { AgentTools, plannerReadBudget, READ_ONLY_TOOLS_SCHEMA, PLANNER_TOOLS_SCHEMA, REPAIR_PLANNER_WIDENED_TOOLS_SCHEMA, DISCOVERY_TOOLS_SCHEMA, TOOLS_SCHEMA, REPAIR_RUN_TEST_TOOL, ManualStep } from "./agentTools.js";
 import type { AskPerson } from "./prerequisites.js";
+import { ENVIRONMENT_FAILURE_MARKER, withInterpreterGuard } from "./interpreterMismatch.js";
+import { javaAwareEnv, probeJava } from "./capabilities.js";
+
+/** The terminal-and-phone question every step uses; also what a pause for a missing tool is asked through. */
+const askThePerson: AskPerson = (question, fallback, kind, options) =>
+  askAnywhere(
+    {
+      id: `ask_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+      // An approval (a command, an install, a package, a deletion) is marked as one: when nobody answers it is refused, whatever its fallback says.
+      kind: kind === "approval" ? "approval" : "blocking",
+      prompt: question,
+      fallback,
+      // Buttons on the phone, and for a step that waits on the person to do something (install a program, start a service) a question that does not time out.
+      ...(options?.choices?.length ? { choices: options.choices } : {}),
+      ...(options?.wait ? { onNoAnswer: "wait" as const } : {}),
+      askedAt: new Date().toISOString(),
+    },
+    "Your answer: "
+  );
+
+/** Installs run through this: a wrong-Python failure pauses for the right one instead of letting a manifest be edited to fit the machine (interpreterMismatch.ts). */
+const guardedInstall = withInterpreterGuard((command, cwd, env) => runInstallCommandCaptured(command, cwd, env), {
+  ask: askThePerson,
+  baseEnv: () => javaAwareEnv(probeJava()),
+});
+const guardedInstallOrThrow = async (command: string, cwd: string): Promise<void> => {
+  const result = await guardedInstall(command, cwd);
+  if (!result.ok) throw new Error(result.output);
+};
 import { testTierContext } from "./repairTestContext.js";
 import { repairRunTestFor, REPAIR_RUN_TEST_NOTE } from "./repairRunTest.js";
 import { extractTaskFindings, extractDiscoveryTargetFiles, parseDiscoveryJson, recoverDiscoveryOutput } from "./discoveryParsing.js";
@@ -2641,7 +2670,7 @@ async function runSetupPhaseInPipeline(
       console.log(`[SETUP] No interactive terminal and not autonomous — not running: ${summary}`);
       return false;
     },
-    runStep: (command, cwd) => runInstallCommandCaptured(command, cwd),
+    runStep: (command, cwd) => guardedInstall(command, cwd),
     isEditableManifest,
     applyEdit: async (edit) => {
       await agentTools.patchFile(edit.file, edit.search, edit.replace);
@@ -3145,6 +3174,7 @@ ${instructions}${faviconNote(repoRoot, instructions)}`;
       ? (message) => askDependencyInstallApproval(message, `depinstall_${phase.id ?? phaseName}_${Date.now()}`)
       : undefined,
     npmVersionVerifier: verifyAndFixNpmVersions,
+    executor: guardedInstallOrThrow,
   });
 
   // Post-phase interactive gate: the same problem seen from the other side.
@@ -3167,6 +3197,7 @@ ${instructions}${faviconNote(repoRoot, instructions)}`;
         ? (message) => askPostPhaseDependencyChoice(message, `depchoice_${phase.id ?? phaseName}_${Date.now()}`)
         : undefined,
       npmVersionVerifier: verifyAndFixNpmVersions,
+      executor: guardedInstallOrThrow,
     },
     // Don't ask twice for the same underlying change: this gate's own diff-
     // based detection commonly rediscovers the exact manifest the write-log-
@@ -3185,7 +3216,8 @@ ${instructions}${faviconNote(repoRoot, instructions)}`;
   // command(s) directly afterward — NOT through handlePostPhaseDependencies
   // again — so this doesn't re-ask the user for an install they already said
   // yes to once this phase.
-  if (postPhaseDeps.aborted && postPhaseDeps.reason === "install_failed" && postPhaseDeps.plan) {
+  // A failure that is the machine's (the wrong Python) is not a manifest to correct: the agent is not sent to edit one.
+  if (postPhaseDeps.aborted && postPhaseDeps.reason === "install_failed" && postPhaseDeps.plan && !(postPhaseDeps.errorDetail ?? "").includes(ENVIRONMENT_FAILURE_MARKER)) {
     console.log(
       `\n[DEPENDENCIES] Install failed — likely a wrong/nonexistent package version rather than a real ` +
         `code defect. Attempting one automatic repair before giving up on this phase.`
@@ -5039,21 +5071,7 @@ async function main(): Promise<void> {
   // Routes ask_user (discovery/editor asking mid-task) through the same
   // terminal+phone race as every other question in this app, rather than a
   // second, phone-blind prompt path that only the terminal would ever see.
-  const askPerson: AskPerson = (question, fallback, kind, options) =>
-    askAnywhere(
-      {
-        id: `ask_${Date.now()}_${Math.random().toString(36).slice(2)}`,
-        // An approval (a command, an install, a package, a deletion) is marked as one: when nobody answers it is refused, whatever its fallback says.
-        kind: kind === "approval" ? "approval" : "blocking",
-        prompt: question,
-        fallback,
-        // Buttons on the phone, and for a step that waits on the person to do something (install a program, start a service) a question that does not time out.
-        ...(options?.choices?.length ? { choices: options.choices } : {}),
-        ...(options?.wait ? { onNoAnswer: "wait" as const } : {}),
-        askedAt: new Date().toISOString(),
-      },
-      "Your answer: "
-    );
+  const askPerson: AskPerson = askThePerson;
   const agentTools = new AgentTools(repoRoot, config, askPerson);
   // The image comparison and the verification prerequisites: both belong to the verifier's vision chain and the same question path.
   agentTools.setImageComparer((req) => verifier.compareImages(req));
@@ -5121,7 +5139,7 @@ async function main(): Promise<void> {
   // can see the real result and iterate — see runDependencyInstallCheck's
   // own comment (orchestrator.ts) for why this exists.
   agentTools.setDependencyInstallRunner((writtenFiles, approve, memo) =>
-    runDependencyInstallCheck(writtenFiles, repoRoot, approve, undefined, memo)
+    runDependencyInstallCheck(writtenFiles, repoRoot, approve, (command, cwd) => guardedInstall(command, cwd), memo)
   );
 
   // A successful run used to always end the process here — correct for a

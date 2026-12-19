@@ -1174,12 +1174,14 @@ export function runInstallCommand(command: string, cwd: string): Promise<void> {
  */
 export function runInstallCommandCaptured(
   command: string,
-  cwd: string
+  cwd: string,
+  /** The environment to run in, when it is not the usual one (a different Python first on PATH). */
+  env?: NodeJS.ProcessEnv
 ): Promise<{ ok: boolean; output: string }> {
   return new Promise((resolve) => {
     exec(
       command,
-      { cwd, maxBuffer: 10 * 1024 * 1024, env: javaAwareEnv(probeJava()), timeout: INSTALL_COMMAND_TIMEOUT_MS },
+      { cwd, maxBuffer: 10 * 1024 * 1024, env: env ?? javaAwareEnv(probeJava()), timeout: INSTALL_COMMAND_TIMEOUT_MS },
       (err, stdout, stderr) => {
         const output = `${stdout ?? ""}\n${stderr ?? ""}`.trim();
         resolve({ ok: !err, output: output || (err ? String(err.message) : "(no output)") });

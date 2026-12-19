@@ -40,8 +40,17 @@ describe("runs that need no approval", () => {
       "python3 -m unittest discover -v",
       "node --version",
       "git --version",
+      "python --version",
+      "python -m pip --version",
+      "python3 -m pip --version",
     ]) {
       assert.equal(decide(r, c), "allow", c);
+    }
+  });
+  test("only the version question of pip is free: pip with anything else asks, as does any other module run with -m", () => {
+    const r = project();
+    for (const c of ["python -m pip install requests", "python -m pip list", "python -m pip --version --verbose", "python -m http.server", "python -m pip download x"]) {
+      assert.notEqual(decide(r, c), "allow", c);
     }
   });
   test("anything that fetches, installs, runs inline code or a non-test script still asks or is refused", () => {

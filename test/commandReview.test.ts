@@ -225,3 +225,63 @@ describe("what the reviewer is shown when the agent writes the code on the comma
     assert.doesNotMatch(seen, /names no file of the project/);
   });
 });
+
+describe("a Python script's own project modules are shown to the reviewer, and nothing else", () => {
+  const rels = (files: { rel: string }[]): string[] => files.map((f) => f.rel).sort();
+
+  test("a script importing its project's package shows that module; the standard library and installed packages are not looked for", () => {
+    write("my_package/__init__.py", "");
+    write("my_package/sanitize.py", "import re\n\ndef mask(text):\n    return re.sub('x', '*', text)\n");
+    write("_check.py", "import os, re\nimport requests\nfrom my_package.sanitize import mask\nprint(mask('x'))\n");
+    const { files, unreadable } = filesToRead(req(["python", "_check.py"]));
+    assert.equal(unreadable, undefined);
+    assert.deepEqual(rels(files), ["_check.py", "my_package/__init__.py", "my_package/sanitize.py"]);
+  });
+
+  test("a src layout is found, and so is a module imported by name from a package", () => {
+    write("src/my_package/__init__.py", "");
+    write("src/my_package/config.py", "WIDTH = 48\n");
+    write("run.py", "from my_package import config\nprint(config.WIDTH)\n");
+    assert.deepEqual(rels(filesToRead(req(["python", "run.py"])).files), ["run.py", "src/my_package/__init__.py", "src/my_package/config.py"]);
+  });
+
+  test("relative imports are followed from the importing file's own package", () => {
+    write("pkg/__init__.py", "");
+    write("pkg/main.py", "from .paths import clean\nfrom . import limits\nfrom ..outside import nope\n");
+    write("pkg/paths.py", "def clean(p):\n    return p\n");
+    write("pkg/limits.py", "MAX = 3\n");
+    assert.deepEqual(rels(filesToRead(req(["python", "pkg/main.py"])).files), ["pkg/limits.py", "pkg/main.py", "pkg/paths.py"]);
+  });
+
+  test("what those modules import is followed one more level, and no further", () => {
+    write("a.py", "import b\n");
+    write("b.py", "import c\n");
+    write("c.py", "import d\n");
+    write("d.py", "x = 1\n");
+    write("go.py", "import a\n");
+    assert.deepEqual(rels(filesToRead(req(["python", "go.py"])).files), ["a.py", "b.py", "go.py"]);
+  });
+
+  test("code written on the command line is read the same way when the program is python", () => {
+    write("my_package/__init__.py", "");
+    write("my_package/sanitize.py", "def mask(t):\n    return t\n");
+    const { files } = filesToRead(req(["python", "-c", "from my_package.sanitize import mask; print(mask('x'))"]));
+    assert.deepEqual(rels(files), ["my_package/__init__.py", "my_package/sanitize.py"]);
+  });
+
+  test("a module that does not exist in the project, or sits outside it, is simply not shown", () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "outside-"));
+    fs.writeFileSync(path.join(outside, "secret.py"), "TOKEN = 'x'\n");
+    write("tool.py", "import secret\nimport not_there\nfrom ... import secret\n");
+    assert.deepEqual(rels(filesToRead(req(["python", "tool.py"])).files), ["tool.py"]);
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
+
+  test("the judges are told that code which is not the project's own is not a reason for doubt", () => {
+    const review = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "commandReview.ts"), "utf8");
+    const panel = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "commandPanel.ts"), "utf8");
+    assert.match(review, /standard library/);
+    assert.match(panel, /standard library/);
+    assert.match(panel, /A project file that a shown file imports and that is not shown is unseen code/);
+  });
+});

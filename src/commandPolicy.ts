@@ -903,6 +903,8 @@ export function isAutoSafeRun(argv: string[], cwd: string, repoRoot: string): bo
 
   if (/^python3?(.d+)?$|^py$/.test(exe)) {
     const args = rest.filter((a) => a !== "-u" && a !== "-B");
+    // `python -m pip --version`: the interpreter's own pip reporting which Python it belongs to, the same question `pip --version` already answers without asking.
+    if (args.length === 3 && args[0] === "-m" && args[1] === "pip" && VERSION_FLAGS.has(args[2]!)) return true;
     if (args[0] === "-m" && args[1] === "unittest") return args.slice(2).every((a) => /^[A-Za-z0-9_.\/-]+$/.test(a));
     return args.length >= 1 && !args[0].startsWith("-") && PY_TEST_FILE.test(args[0]) && isFile(args[0]);
   }
