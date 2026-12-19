@@ -34,6 +34,23 @@ export interface OutputCheck {
 const PROGRAM_NAME = /^[A-Za-z0-9._+-]{1,64}$/;
 
 /** What the builder passed, made safe to use; undefined when it says nothing that could be checked. */
+/**
+ * What a failed command printed, cut to size without losing the part that says why. A test runner prints what passed first and what failed LAST, so keeping the start of its
+ * output hands a repair a list of passing tests and nothing to fix. Short output is returned as it is; long output keeps a little of the start, the lines that name a failure or
+ * an error from anywhere in it, and the end.
+ */
+export function failureExcerpt(output: string, max = 6000): string {
+  const text = output.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").replace(/\r/g, "").trim();
+  if (text.length <= max) return text;
+  const head = text.slice(0, 300);
+  const tail = text.slice(-Math.floor(max * 0.65));
+  // failure lines that the end does not already show (the first traceback of several is often in the middle)
+  const named = [...new Set(text.slice(300, text.length - tail.length).split("\n").filter((l) => /^(E |E$|FAILED |ERROR |Traceback |[A-Za-z_.]*(Error|Exception)\b)/.test(l)))]
+    .join("\n")
+    .slice(0, Math.floor(max * 0.25));
+  return `${head}\n… (${text.length - head.length - tail.length} characters left out)${named ? ` Failure lines from the part left out:\n${named}\n…` : ""}\n${tail}`;
+}
+
 export function sanitizeOutputCheck(raw: unknown): OutputCheck | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Record<string, unknown>;

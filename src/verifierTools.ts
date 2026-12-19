@@ -27,7 +27,7 @@ import { events } from "./events.js";
 import { Capabilities, describeCapabilities, probeCapabilities, probePrerequisite, prerequisiteName, winSafeCommand, javaAwareEnv, type Prerequisite } from "./capabilities.js";
 import { MAX_COMPARE_IMAGES, parseImageCompare, type ImageCompareRequest, type ImageCompareResult } from "./imageInputs.js";
 import { awaitPrerequisite, type AskPerson } from "./prerequisites.js";
-import { extractOutputCheck, readOutputFiles, type OutputCheck, type OutputFile } from "./outputCheck.js";
+import { extractOutputCheck, readOutputFiles, type OutputCheck, type OutputFile, failureExcerpt } from "./outputCheck.js";
 import { CommandApprovals, evaluateCommand, resolveExecutable, runResolvedCommand } from "./commandPolicy.js";
 import { scrubbedEnv } from "./sandboxRunTest.js";
 import { ProjectProfile, describeProfile, detectProject } from "./projectProfile.js";
@@ -1306,7 +1306,7 @@ The pictures follow, each introduced by its label.` },
         method: "executed",
         status: "fail",
         blocking: true,
-        detail: `\`${check.command}\` ${ran.timedOut ? "did not finish in time" : `exited with ${ran.code}`}.\n${oneLine(ran.output, 1500)}`,
+        detail: `\`${check.command}\` ${ran.timedOut ? "did not finish in time" : `exited with ${ran.code}`}.\n${failureExcerpt(ran.output)}`,
       });
       return;
     }
