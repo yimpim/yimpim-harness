@@ -110,7 +110,11 @@ describe("Existence follows Discovery, and the Repair Planner follows the Planne
     const m = ConfigSchema.parse({}).models as any;
     assert.equal(m.existence, undefined);
     assert.equal(m.repairPlanner, undefined);
-    assert.deepEqual(m.discovery, m.planner);
+    // the line-up a config with no models section gets: the same as the default team's, and every one of them can see pictures
+    assert.deepEqual(m.discovery, ["deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash"]);
+    assert.deepEqual(m.verifier, m.discovery);
+    assert.deepEqual(m.planner, ["z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash-1017"]);
+    assert.deepEqual(m.editor, ["deepseek/deepseek-v4.1-flash-1017", "openai/gpt-6-luna"]);
     assert.deepEqual(Object.keys(m).sort(), ["discovery", "editor", "planner", "verifier"]);
   });
 

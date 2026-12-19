@@ -6,7 +6,7 @@
  * Nothing here knows what the thing is for. The question is asked through whatever asks the person for the rest of the run (the same terminal-and-phone question every other
  * approval uses), so this file asks nobody itself.
  */
-import { prerequisiteName, probePrerequisite, type Prerequisite, type PrerequisiteResult } from "./capabilities.js";
+import { applyRefreshedPath, prerequisiteName, probePrerequisite, type Prerequisite, type PrerequisiteResult } from "./capabilities.js";
 
 /** What asks the person: the same shape as the agent tools' own question function, with the choices and a wait that does not time out. */
 export type AskPerson = (question: string, fallback: string, kind?: "approval", options?: { choices?: string[]; wait?: boolean }) => Promise<string>;
@@ -58,5 +58,13 @@ export async function awaitPrerequisite(
     if (!/^(retry|r)$/.test(answer)) return { available: false, skipped: true, asked };
     instant = Date.now() - askedAt < INSTANT_MS ? instant + 1 : 0;
     if (instant >= MAX_INSTANT_RETRIES) return { available: false, skipped: true, asked };
+    // Retry: the PATH this process started with is not the one a person's installer has since changed, so it is read again before the next check (and put back on this process, for the
+    // commands that run next), and what was added is said.
+    const added = applyRefreshedPath();
+    console.log(
+      added.length > 0
+        ? `[PREREQUISITES] PATH re-read before checking again: now also looking in ${added.slice(0, 4).join("; ")}${added.length > 4 ? ` and ${added.length - 4} more` : ""} (no restart needed).`
+        : "[PREREQUISITES] PATH re-read before checking again: nothing new on it."
+    );
   }
 }

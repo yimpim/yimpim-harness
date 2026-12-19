@@ -14,6 +14,7 @@ import path from "node:path";
 
 import { refreshedEnv, which } from "./capabilities.js";
 import { awaitPrerequisite, type AskPerson } from "./prerequisites.js";
+import { versionedPythonNames } from "./pythonNames.js";
 
 /** Put at the end of a failure that is the machine's. The code that hands failures to a repair agent looks for it and does not ask the agent to fix a manifest. */
 export const ENVIRONMENT_FAILURE_MARKER = "[ENVIRONMENT — NOT A CODE DEFECT]";
@@ -104,7 +105,7 @@ export function findInterpreter(spec: string, opts: { env?: NodeJS.ProcessEnv; r
   const env = opts.env ?? refreshedEnv();
   const run = opts.run ?? defaultRun;
   const platform = opts.platform ?? process.platform;
-  const names = ["python", "python3", ...[14, 13, 12, 11, 10, 9].map((minor) => `python3.${minor}`)];
+  const names = ["python", "python3", ...versionedPythonNames(env)];
   const candidates = new Map<string, string>(); // bin -> label
   for (const name of names) candidates.set(name, name);
   if (platform === "win32") {

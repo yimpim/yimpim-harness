@@ -8,6 +8,9 @@ export const VERIFICATION_BULLET_RULES = `VERIFICATION BULLETS (each string in "
    - Never assert anything about PROGRESS.md or QA_REVIEW.md: QA does not review them, so such a check can only fail.
    - A requirement about wording, voice or content (written in first person, names something) is checked in the phase that writes that text.
    - No style-tidiness checks ("no hard-coded pixel values") unless the task or the project's own rules ask for it, and never for hairlines.
+   - A version constraint in the project (requires-python = ">=X.Y", engines.node, a minimum SDK) is a MINIMUM, never an exact pick. Assert that the interpreter the project
+     really runs reports a version at or above it ("the active Python reports X.Y or newer"); never that a program named for that exact version (python3.X) exists or is
+     used. On Windows the interpreter is python (or py), not python3.X, and any newer one satisfies a lower bound.
    - Prefix every bullet with a sequential ID: "[A1] ...", "[A2] ...", counting across the whole plan (later
      phases continue the numbering). Later steps refer to an assertion by this ID.
    - State an OUTCOME someone could observe or measure: text or an element that is visible, a value that

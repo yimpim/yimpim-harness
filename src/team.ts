@@ -6,23 +6,27 @@
 import type { Persona } from "./models.js";
 
 const FLASH = "deepseek/deepseek-v4.1-flash-1017";
-const GEMINI = "google/gemini-3.8-flash";
+const GLM = "z-ai/glm-5.3-flash";
 const MINI = "openai/gpt-5.4-mini";
-const LUNA = "openai/gpt-6-luna-pro";
+const LUNA = "openai/gpt-6-luna";
+const HAIKU = "anthropic/claude-haiku-5.5";
+const QWEN_FLASH = "qwen/qwen3.8-flash";
 
 export const DEFAULT_TEAM: Partial<Record<Persona, string[]>> = {
-  discovery: [FLASH, GEMINI],
-  planner: [GEMINI, MINI],
-  editor: [FLASH, "particle-ai/particle-1"],
-  repair: [FLASH, GEMINI],
-  verifier: [FLASH, GEMINI],
-  repairPlanner: [GEMINI, LUNA],
-  intake: [FLASH, GEMINI],
-  advisor: [FLASH, GEMINI],
-  setup: [FLASH, GEMINI],
-  designer: [FLASH, MINI, "z-ai/glm-5.3-flash", "openai/gpt-5.6-luna", GEMINI, "qwen/qwen3-coder"],
-  designerVision: [FLASH, GEMINI, "qwen/qwen3.7-plus", LUNA],
-  security: ["google/gemini-4-hydrogen", LUNA],
+  discovery: [FLASH, GLM],
+  planner: [GLM, FLASH],
+  editor: [FLASH, LUNA],
+  repair: [FLASH, GLM],
+  verifier: [FLASH, GLM],
+  repairPlanner: [GLM, FLASH],
+  intake: [FLASH, GLM],
+  advisor: [FLASH, GLM],
+  setup: [FLASH, GLM],
+  designer: [FLASH, MINI, GLM, "openai/gpt-5.6-luna", QWEN_FLASH, "qwen/qwen3-coder"],
+  designerVision: [FLASH, GLM, "qwen/qwen3.7-plus", QWEN_FLASH],
+  security: [HAIKU, GLM],
+  // Three independent vendors vote (all must agree); the fourth is only used if the panel is made larger.
+  judges: [FLASH, LUNA, HAIKU, GLM],
   logoImage: ["openai/gpt-image-2.6-sunburst"],
   logoTrace: ["openai/gpt-6.2-sol"],
 };

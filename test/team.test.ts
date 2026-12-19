@@ -18,9 +18,32 @@ test("every role says what it does, and the default team is one a config accepts
   assert.deepEqual(roleInfoWire().find((r) => r.role === "editor")?.default, DEFAULT_TEAM.editor);
 });
 
+test("the default team is the agreed line-up, with no Gemini and no Pro tier in it", () => {
+  const FLASH = "deepseek/deepseek-v4.1-flash-1017";
+  const GLM = "z-ai/glm-5.3-flash";
+  const LUNA = "openai/gpt-6-luna";
+  const HAIKU = "anthropic/claude-haiku-5.5";
+  const QWEN = "qwen/qwen3.8-flash";
+  assert.deepEqual(DEFAULT_TEAM.planner, [GLM, FLASH]);
+  assert.deepEqual(DEFAULT_TEAM.repairPlanner, [GLM, FLASH]);
+  for (const role of ["intake", "discovery", "verifier", "repair", "setup", "advisor"] as const) assert.deepEqual(DEFAULT_TEAM[role], [FLASH, GLM], role);
+  assert.deepEqual(DEFAULT_TEAM.editor, [FLASH, LUNA]);
+  assert.deepEqual(DEFAULT_TEAM.security, [HAIKU, GLM]);
+  assert.deepEqual(DEFAULT_TEAM.judges!.slice(0, 3), [FLASH, LUNA, HAIKU], "three independent vendors vote");
+  assert.equal(DEFAULT_TEAM.judges![3], GLM, "the fallback");
+  assert.equal(new Set(DEFAULT_TEAM.judges!.slice(0, 3).map((m) => m.split("/")[0])).size, 3, "three vendors");
+  assert.equal(DEFAULT_TEAM.designer![0], FLASH);
+  assert.equal(DEFAULT_TEAM.designerVision![0], FLASH);
+  for (const role of ["designer", "designerVision"] as const) {
+    assert.ok(DEFAULT_TEAM[role]!.includes(GLM) && DEFAULT_TEAM[role]!.includes(QWEN), role);
+  }
+  const all = JSON.stringify(DEFAULT_TEAM);
+  assert.ok(!/gemini/i.test(all) && !/luna-pro/.test(all), "no Gemini and no Pro tier among the defaults");
+});
+
 test("the default team keeps only what the key can reach", () => {
-  const chains = teamChains(new Set(["google/gemini-3.8-flash"]));
-  assert.deepEqual(chains.planner, ["google/gemini-3.8-flash"]);
+  const chains = teamChains(new Set(["z-ai/glm-5.3-flash"]));
+  assert.deepEqual(chains.planner, ["z-ai/glm-5.3-flash"]);
   assert.deepEqual(chains.logoImage, []);
 });
 

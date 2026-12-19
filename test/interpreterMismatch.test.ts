@@ -4,6 +4,8 @@
  */
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   ENVIRONMENT_FAILURE_MARKER,
@@ -62,9 +64,16 @@ describe("finding a Python on the machine", () => {
   const fake = (installed: Record<string, string>) => (bin: string, args: string[]): string | undefined => (args[0] === "--version" && installed[bin] ? `Python ${installed[bin]}\n` : undefined);
 
   test("the highest version that satisfies is chosen, and the newest overall is reported", () => {
-    const r = findInterpreter(">=3.11", { run: fake({ python: "3.9.21", "python3.11": "3.11.5", "python3.12": "3.12.1" }), env: {}, platform: "linux" });
-    assert.equal(r.satisfying?.version, "3.12.1");
-    assert.equal(r.newest?.version, "3.12.1");
+    // the versioned programs are found by what is on PATH, not from a list in the harness
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "found-py-"));
+    try {
+      for (const f of ["python3.11", "python3.12"]) fs.writeFileSync(path.join(dir, f), "");
+      const r = findInterpreter(">=3.11", { run: fake({ python: "3.9.21", "python3.11": "3.11.5", "python3.12": "3.12.1" }), env: { PATH: dir }, platform: "linux" });
+      assert.equal(r.satisfying?.version, "3.12.1");
+      assert.equal(r.newest?.version, "3.12.1");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
   test("with nothing good enough, only the newest is reported", () => {
     const r = findInterpreter(">=3.11", { run: fake({ python: "3.9.21", python3: "3.9.21" }), env: {}, platform: "linux" });

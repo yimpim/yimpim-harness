@@ -21,7 +21,10 @@ function additive(builtIn: readonly string[]) {
  * most projects; everything else exists to be tightened, not to be required.
  */
 
-const DEFAULT_MODELS = ["google/gemini-3.8-flash"];
+// What a config with no models section gets (the same line-up the setup wizard offers: see team.ts). Every one of them can see pictures.
+const DEFAULT_MODELS = ["deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash"];
+const DEFAULT_PLANNER_MODELS = ["z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash-1017"];
+const DEFAULT_EDITOR_MODELS = ["deepseek/deepseek-v4.1-flash-1017", "openai/gpt-6-luna"];
 
 export const ConfigSchema = z.object({
   models: z
@@ -29,8 +32,8 @@ export const ConfigSchema = z.object({
       discovery: z.array(z.string()).min(1).default(DEFAULT_MODELS),
       // Optional: the cheaper models for the first look of the "what already exists" check. Unset = the discovery models.
       existence: z.array(z.string()).min(1).optional(),
-      planner: z.array(z.string()).min(1).default(DEFAULT_MODELS),
-      editor: z.array(z.string()).min(1).default(DEFAULT_MODELS),
+      planner: z.array(z.string()).min(1).default(DEFAULT_PLANNER_MODELS),
+      editor: z.array(z.string()).min(1).default(DEFAULT_EDITOR_MODELS),
       verifier: z.array(z.string()).min(1).default(DEFAULT_MODELS),
       // Dedicated vision-capable chains, used ONLY for the specific calls
       // that actually carry an image — discoveryVision when Discovery's own

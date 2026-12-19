@@ -12,6 +12,7 @@ import os from "os";
 import path from "path";
 import process from "process";
 import { readMachineRecord } from "./envSetup/machine.js";
+import { minimumPython, satisfyingPython } from "./interpreterAlias.js";
 import type { ProjectProfile } from "./projectProfile.js";
 
 export interface Capability {
@@ -92,16 +93,29 @@ function registryPath(): string | undefined {
   if (process.platform !== "win32") return undefined;
   const read = (key: string): string => {
     try {
-      const out = execFileSync("reg", ["query", key, "/v", "Path"], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, windowsHide: true });
-      const m = /Path\s+REG(?:_EXPAND)?_SZ\s+(.*)$/im.exec(out);
+      const out = execFileSync(path.join(process.env.SystemRoot ?? process.env.windir ?? "C:\\Windows", "System32", "reg.exe"), ["query", key, "/v", "Path"], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, windowsHide: true });
+      const m = /\bPath\s+REG(?:_EXPAND)?_SZ\s+(.*)$/im.exec(out);
       return m ? m[1]!.trim() : "";
     } catch {
       return "";
     }
   };
   const expand = (v: string): string => v.replace(/%([^%]+)%/g, (whole, name: string) => process.env[name] ?? process.env[name.toUpperCase()] ?? whole);
-  const parts = [read("HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"), read("HKCU\Environment")].filter(Boolean).map(expand);
+  const parts = [read("HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"), read("HKCU\\Environment")].filter(Boolean).map(expand);
   return parts.length ? parts.join(";") : undefined;
+}
+
+/** On macOS and Linux the folders a tool installed for the user usually lands in, when they exist: they are often missing from a PATH a service or a terminal started with. */
+function usualUserBins(): string {
+  if (process.platform === "win32") return "";
+  const home = os.homedir();
+  return [path.join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"].filter((d) => {
+    try {
+      return fsSync.statSync(d).isDirectory();
+    } catch {
+      return false;
+    }
+  }).join(path.delimiter);
 }
 
 /**
@@ -116,9 +130,9 @@ export function refreshedEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Proc
   const pathsOf = (env: NodeJS.ProcessEnv): string[] => Object.keys(env).filter((k) => k.toUpperCase() === "PATH").map((k) => env[k] ?? "");
   const seen = new Set<string>();
   const merged: string[] = [];
-  for (const list of [fresh ?? "", ...pathsOf(process.env), ...pathsOf(base)]) {
+  for (const list of [...pathsOf(process.env), ...pathsOf(base), fresh ?? "", usualUserBins()]) {
     for (const dir of list.split(path.delimiter)) {
-      const norm = dir.trim().replace(/[\/]+$/, "").toLowerCase();
+      const norm = dir.trim().replace(/[\\/]+$/, "").toLowerCase();
       if (norm && !seen.has(norm)) {
         seen.add(norm);
         merged.push(dir.trim());
@@ -129,6 +143,21 @@ export function refreshedEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Proc
   for (const [k, v] of Object.entries(base)) if (k.toUpperCase() !== "PATH") out[k] = v;
   out[process.platform === "win32" ? "Path" : "PATH"] = merged.join(path.delimiter);
   return out;
+}
+
+/**
+ * Re-reads the PATH (the registry on Windows, the usual user bin folders elsewhere) and puts it on THIS process, under every spelling it already has, so a program installed
+ * or added to PATH since the harness started is found by this and by every command it runs from now on. Returns the folders that were not on it before.
+ */
+export function applyRefreshedPath(): string[] {
+  const before = new Set(
+    Object.keys(process.env).filter((k) => k.toUpperCase() === "PATH").flatMap((k) => (process.env[k] ?? "").split(path.delimiter)).map((d) => d.trim().replace(/[\\/]+$/, "").toLowerCase()).filter(Boolean)
+  );
+  const fresh = refreshedEnv();
+  const value = fresh[process.platform === "win32" ? "Path" : "PATH"] ?? "";
+  const keys = Object.keys(process.env).filter((k) => k.toUpperCase() === "PATH");
+  for (const k of keys.length > 0 ? keys : [process.platform === "win32" ? "Path" : "PATH"]) process.env[k] = value;
+  return value.split(path.delimiter).filter((d) => d.trim() && !before.has(d.trim().replace(/[\\/]+$/, "").toLowerCase()));
 }
 
 /**
@@ -155,8 +184,14 @@ export async function probePrerequisite(p: Prerequisite): Promise<PrerequisiteRe
   if (p.kind === "program") {
     const name = p.name.trim();
     if (!name || /[\s;&|<>`$"']/.test(name)) return { ok: false, detail: `"${name}" is not a program name` };
-    const bin = which(name, refreshedEnv());
-    return bin ? { ok: true, detail: `${name} found at ${bin}` } : { ok: false, detail: `${name} was not found on PATH` };
+    const env = refreshedEnv();
+    const bin = which(name, env);
+    if (bin) return { ok: true, detail: `${name} found at ${bin}` };
+    // python3.11 stands for "3.11 or newer" (a project's requires-python is a minimum), and on Windows the interpreter is python or py, never python3.11
+    const min = minimumPython(name);
+    const python = min ? satisfyingPython(min, (n) => which(n, env) ?? undefined) : undefined;
+    if (python) return { ok: true, detail: `${name} is a minimum: Python ${python.version} (${python.name}) at ${python.bin} satisfies it` };
+    return { ok: false, detail: `${name} was not found on PATH` };
   }
   const host = p.host ?? "127.0.0.1";
   if (!LOOPBACK_HOSTS.has(host)) return { ok: false, detail: `only services on this computer can be checked, not ${host}` };
