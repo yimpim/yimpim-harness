@@ -916,7 +916,7 @@ export function isAutoSafeRun(argv: string[], cwd: string, repoRoot: string): bo
 }
 
 /** Flags that only select, report or limit what pytest runs; none of them loads code from a path or names a plugin to load. */
-const SAFE_PYTEST_FLAGS = new Set(["-q", "-qq", "-s", "-x", "-v", "-vv", "-ra", "-rA", "-rf", "-rs", "-l", "--lf", "--ff", "--no-header", "--tb=short", "--tb=long", "--tb=line", "--tb=no", "--tb=auto", "--tb=native", "--disable-warnings", "--color=no"]);
+const SAFE_PYTEST_FLAGS = new Set(["-q", "-qq", "-s", "-x", "-v", "-vv", "-ra", "-rA", "-rf", "-rs", "-l", "--lf", "--ff", "--no-header", "--tb=short", "--tb=long", "--tb=line", "--tb=no", "--tb=auto", "--tb=native", "--disable-warnings", "--color=no", "--collect-only", "--co"]);
 
 /**
  * `python -m pytest <the project's own test files or folders>`: the same thing `python tests/test_x.py` and `node --test file` already are. At least one path is required, every path

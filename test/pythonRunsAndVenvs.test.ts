@@ -43,6 +43,8 @@ describe("python -m pytest on the project's own tests needs no approval", () => 
       "python -m pytest tests -q -s -x -p no:cacheprovider",
       "python -m pytest tests/test_cli.py::test_doctor -v --tb=short",
       "python3 -m pytest tests -k doctor --maxfail=2",
+      "python -m pytest --collect-only -q -p no:cacheprovider --no-header tests/test_config.py",
+      "python -m pytest --co tests",
     ]) assert.equal(verdict(r, c), "allow", c);
   });
   test("a bare run, a path that is not there, other flags and plugins, and anything else still ask (or are refused outright when the path leaves the project)", () => {

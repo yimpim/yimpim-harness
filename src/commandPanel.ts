@@ -52,7 +52,7 @@ const MAX_EXTRA_FILES = 4;
 const MAX_EXTRA_CHARS = 60_000;
 
 /** A file a judge asked for, or why it cannot be shown. */
-export type Provided = { rel: string; text: string; notice?: string } | { rel: string; refused: string };
+export type Provided = { rel: string; text: string; notice?: string } | { rel: string; refused: string; /** The file is not there at all: that is an answer, not a refusal. */ missing?: true };
 
 // ------------------------------------------------------------------------------------------------------------------------ who judges
 
@@ -264,6 +264,7 @@ export function makePanel(judges: Judge[]): Panel {
     // Files a judge asked to see and was given: shown to every judge asked afterwards, and to the one that asked when it is asked again.
     const extras: { rel: string; text: string; notice?: string }[] = [];
     const refusedFiles = new Map<string, string>();
+    const absentFiles = new Set<string>();
     let extraChars = 0;
     const messagesNow = () => [
       { role: "system" as const, content: SYSTEM },
@@ -277,6 +278,9 @@ export function makePanel(judges: Judge[]): Panel {
 ${f.text}
 ----- END ${f.rel} -----${f.notice ? `
 PATTERN NOTICE for ${f.rel}: ${f.notice}` : ""}`).join("") +
+          (absentFiles.size > 0 ? `
+
+Files a judge asked about that DO NOT EXIST in the project (so there is nothing in them to load or run): ${[...absentFiles].join(", ")}.` : "") +
           (refusedFiles.size > 0 ? `
 
 Files a judge asked for that cannot be shown: ${[...refusedFiles].map(([r, why]) => `${r} (${why})`).join("; ")}.` : ""),
@@ -286,7 +290,7 @@ Files a judge asked for that cannot be shown: ${[...refusedFiles].map(([r, why])
     const grant = (wanted: string[]): boolean => {
       let added = false;
       for (const rel of wanted) {
-        if (extras.some((f) => f.rel === rel) || refusedFiles.has(rel)) continue;
+        if (extras.some((f) => f.rel === rel) || refusedFiles.has(rel) || absentFiles.has(rel)) continue;
         if (!provide) {
           refusedFiles.set(rel, "files cannot be requested for this kind of action");
           continue;
@@ -296,7 +300,11 @@ Files a judge asked for that cannot be shown: ${[...refusedFiles].map(([r, why])
           continue;
         }
         const got = provide(rel);
-        if ("refused" in got) refusedFiles.set(rel, got.refused);
+        if ("refused" in got && got.missing) {
+          // a file that is not there (a conftest.py a judge wanted to rule out) is good news, not a refusal: the judge is told and asked again
+          absentFiles.add(rel);
+          added = true;
+        } else if ("refused" in got) refusedFiles.set(rel, got.refused);
         else if (extraChars + got.text.length > MAX_EXTRA_CHARS) refusedFiles.set(rel, "the limit on extra text was reached");
         else {
           extras.push({ rel: got.rel, text: got.text, ...(got.notice ? { notice: got.notice } : {}) });
@@ -337,7 +345,7 @@ Files a judge asked for that cannot be shown: ${[...refusedFiles].map(([r, why])
           vote = await callOnce(j);
         }
         if (vote.verdict === "need_file") {
-          const why = (vote.files ?? []).map((f) => `${f}: ${refusedFiles.get(f) ?? "still not enough to decide"}`).join("; ");
+          const why = (vote.files ?? []).map((f) => `${f}: ${refusedFiles.get(f) ?? (absentFiles.has(f) ? "it does not exist in the project" : "still not enough to decide")}`).join("; ");
           return { model: j.model, verdict: "not_safe", reason: `it asked to see more than could be shown (${why})`.slice(0, 240), ...(vote.files ? { files: vote.files } : {}) };
         }
         return vote;
@@ -456,7 +464,7 @@ Files a judge asked for that cannot be shown: ${[...refusedFiles].map(([r, why])
           if (st.size > 80_000) return { rel, refused: "it is too large to show in full" };
           text = fs.readFileSync(abs, "utf8");
         } catch {
-          return { rel, refused: "it does not exist in the project" };
+          return { rel, refused: "it does not exist in the project", missing: true };
         }
         if (text.includes("\u0000")) return { rel, refused: "it is not a text file" };
         const steer = injectionIn(text);
